@@ -1,0 +1,47 @@
+[
+  {
+    "cdnjs": "pdf.js",
+    "npm": "pdfjs-dist",
+    "version": "6.5.438"
+  },
+  {
+    "cdnjs": "pdf-lib",
+    "npm": "pdf-lib",
+    "version": "1.17.1"
+  },
+  {
+    "cdnjs": "jszip",
+    "npm": "jszip",
+    "version": "3.10.2"
+  },
+  {
+    "dir": "tesseract.js",
+    "npm": "tesseract.js",
+    "version": "7.0.0",
+    "sub": "dist/"
+  },
+  {
+    "dir": "tesseract.js-core",
+    "npm": "tesseract.js-core",
+    "version": "7.0.0",
+    "sub": ""
+  },
+  {
+    "dir": "tesseract-eng",
+    "npm": "@tesseract.js-data/eng",
+    "version": "1.0.0",
+    "sub": ""
+  },
+  {
+    "dir": "citeproc",
+    "npm": "citeproc",
+    "version": "2.5.0",
+    "sub": ""
+  },
+  {
+    "dir": "qrcode-generator",
+    "npm": "qrcode-generator",
+    "version": "2.0.4",
+    "sub": "dist/"
+  }
+]
