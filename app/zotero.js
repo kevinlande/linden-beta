@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.08';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -1958,7 +1958,7 @@ function zotSay() {
   store.set('zotWaitSeen', u.seen);
   zotTell(u.n);
 }
-const zotTell = n => toast(zotPlural(n, 'change', 'changes') + ' from Zotero', 30000, [{ label: 'Review', run: () => zotReview() }]);
+const zotTell = n => toast(zotPlural(n, 'change', 'changes') + ' from Zotero', 0, [{ label: 'Review', run: () => zotReview() }]);
 // Check for changes (the toolbar's, start.js), with both ways on: a sync
 // now. Null when it's off; else { n } how many changes wait (said each time
 // it's asked, seen before or not), { held } (its own message is up) or
@@ -1984,7 +1984,7 @@ async function zotLook() {
 // Tools), which stays until they're reviewed.
 // (And in memory: a device's storage can be full.)
 // What Automatic has made and nobody's looked at yet: said there too.
-const zotUnseen = () => { const m = store.get('zotMade', null); return m && !m.seen ? zotMadeN() : 0; };
+const zotUnseen = () => { const m = zotMade(); return m.works.concat(m.added, m.trashed).filter(x => !x.seen).length; };
 const zotWaiting = () => (ZUI.waits != null ? ZUI.waits : store.get('zotWait', 0));
 function zotWaitSet(n) {
   if (n === zotWaiting()) return;
@@ -2031,7 +2031,7 @@ async function zotReview() {
   $('#toast').classList.remove('show');
   if (!$('#setup').hidden && !$('#setHead').hidden) $('#setClose').click();
   const w = ZUI.wait || { incoming: [], news: [], gone: [], raw: new Map() }, waits = w.incoming.length + w.news.length + w.gone.length;
-  if (has) { store.set('zotMade', Object.assign(made, { seen: true })); renderGroups(); }
+  if (has) { made.works.concat(made.added, made.trashed).forEach(x => { x.seen = true; }); store.set('zotMade', made); renderGroups(); }
   const cols = '<div class="zr-cols" aria-hidden="true"><span></span><span>In the .bib</span><span>In Zotero</span></div>';
   const head = (x, why) => '<div class="zr-t">' + esc(x.title || x.key || 'Untitled') + '</div><div class="zr-m">' + esc(x.who || x.key || '') + (why ? ' \u00b7 <span class="zr-why">' + esc(why) + '</span>' : '') + '</div>';
   const field = (i, c, both, attr) => {
@@ -2166,12 +2166,12 @@ async function zotByItself() {
     return true;
   } finally { ZUI.doing = false; }
 }
-// What Automatic made, for a week: { seen, works: [{ key, title, who, zkey,
+// What Automatic made, for a week (seen: looked at in Review): { works: [{ key, title, who, zkey,
 // changes, raw: the entry before, set, put, wasType, type, data, parsed }],
 // added: [{ key, zkey, title, who }], trashed: [{ id, key, zkey, title, who }] }.
 function zotMade() {
   const m = store.get('zotMade', null) || {}, now = x => Date.now() - x.at < ZOT_KEPT;
-  return { seen: !!m.seen, works: (m.works || []).filter(now), added: (m.added || []).filter(x => now(x) && BYKEY.has(x.key)), trashed: (m.trashed || []).filter(x => now(x) && !BYKEY.has(x.key)) };
+  return { works: (m.works || []).filter(now), added: (m.added || []).filter(x => now(x) && BYKEY.has(x.key)), trashed: (m.trashed || []).filter(x => now(x) && !BYKEY.has(x.key)) };
 }
 const zotMadeN = () => { const m = zotMade(); return m.works.length + m.added.length + m.trashed.length; };
 // One of works without some of its changes (null: none left). put: what the
@@ -2182,6 +2182,18 @@ function zotRest(x, drop, wrote) {
   const e = LLZotero.buildEntry(x.data, x.raw, rest.map(c => c.field), ZUI.schema, x.parsed);
   Object.keys(e.set).forEach(n => { put[n] = wrote && n in wrote ? wrote[n] : n in x.put ? x.put[n] : e.set[n]; });
   return Object.assign({}, x, { changes: rest, set: e.set, put, type: e.type !== x.raw[0] ? e.type : null });
+}
+// Said of what Automatic has made and nobody's looked at yet, not only the
+// last of it (a message soon after another takes its place), but not again
+// once its message has been closed (told): one or two by
+// name, with the fields edited; more, counted.
+function zotNews() {
+  const m = zotMade(), un = list => list.filter(x => !x.seen && !x.told), edits = new Map(), added = un(m.added), gone = un(m.trashed);
+  un(m.works).forEach(x => { const e = edits.get(x.key) || { title: (BYKEY.get(x.key) || { f: {} }).f.title || x.title, f: new Set() }; x.changes.forEach(c => e.f.add(zotName(c.field).toLowerCase())); edits.set(x.key, e); });
+  const name = x => '\u201c' + shortTitle(x.title || x.key || 'Untitled') + '\u201d';
+  if (edits.size + added.length + gone.length <= 2) return [...edits.values()].map(e => name(e) + ' edited (' + (e.f.size > 3 ? e.f.size + ' fields' : [...e.f].join(', ')) + ')')
+    .concat(added.map(x => name(x) + ' added'), gone.map(x => name(x) + ' to the Trash')).join('; ');
+  return [edits.size ? zotPlural(edits.size, 'work', 'works') + ' edited' : '', added.length ? zotN(added.length) + ' added' : '', gone.length ? zotN(gone.length) + ' to the Trash' : ''].filter(Boolean).join(', ');
 }
 function zotMadePut(m) {
   // (Newest first; a field edited again there: the later edit's.)
@@ -2317,13 +2329,18 @@ async function zotDo(w, decide, inbox, trash, ui) {
       made.works = edits.map(e => { const x = w.incoming.find(y => y.key === e.key); return Object.assign(about(x), { changes: x.changes, raw: w.raw.get(x.key), set: e.set, put: e.put, type: e.type || null, data: x.data, parsed: x.parsed }); }).concat(made.works);
       made.added = added.map(a => Object.assign(about(a.x), { key: a.key })).concat(made.added);
       made.trashed = moved.map(t => Object.assign(about(ui.gone.find(x => x.key === t.key)), { id: t.id })).concat(made.trashed);
-      made.seen = false;
       zotMadePut(made);
     }
     const left = ui.left + skipped.length + trash.length - moved.length;
     // (Another window or device had made them already: nothing to say.)
     ZUI.said = !!bits.length;
-    if (bits.length && moved.length === trash.length) toast('From Zotero: ' + bits.join(', ') + (left ? '; ' + zotN(left) + ' to review' : ''), 30000, did || left ? [{ label: 'Review', run: () => zotReview() }] : null);
+    const what = did ? [zotNews()].concat(ui.had ? zotN(ui.had) + ' you already have' : []).join('; ') : bits.join('; ');
+    if (bits.length && moved.length === trash.length) {
+      toast('From Zotero: ' + what + (left ? '; ' + zotN(left) + ' to review' : ''), did || left ? 0 : 8000, did || left ? [{ label: 'Review', run: () => zotReview() }] : null);
+      // (It stays until it's closed, or Review pressed.)
+      const x = did && $('#toast .t-x');
+      if (x) x.addEventListener('click', () => { const m = zotMade(); m.works.concat(m.added, m.trashed).forEach(y => { y.told = true; }); store.set('zotMade', m); });
+    }
   } else {
     bits.push(...(ui.bits || []));
     const more = skipped.length ? '; ' + zotPlural(skipped.length, 'work', 'works') + ' changed meanwhile, still to review' : '';
