@@ -1839,13 +1839,13 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-top { position: absolute; z-index: 8; top: 0; left: 0; right: 0; transition: transform .3s cubic-bezier(.2, .8, .2, 1); will-change: transform; }
 .viewer.bars-hidden .v-top, .viewer.kb-tight .v-top { transform: translateY(-100%); }
 .viewer.kb-tight :is(.v-side, .v-fside) { top: 0; }
-.viewer.kb-tight :is(.v-palette, .vp-show) { opacity: 0; pointer-events: none; }
+.viewer.kb-tight :is(.v-palette, .vp-show, .vp-stylegrp) { opacity: 0; pointer-events: none; }
 .viewer.kb-lift .v-scroll .pdfViewer { padding-top: 8px; }
 .viewer.kb-tight .rn-foot { display: none; }
 .viewer.kb-tight .rn-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .viewer.kb-tight .rn-tools > * { flex-shrink: 0; }
 /* Showing and hiding: an eased glide (as iOS's), the fade a touch quicker. */
-.v-palette, .vp-show { --glide: cubic-bezier(.32, .72, 0, 1); transition: opacity .26s ease, transform .2s, scale .34s var(--glide), translate .34s var(--glide); }
+.v-palette, .vp-show { --glide: cubic-bezier(.32, .72, 0, 1); }
 /* Coming and going: they fade and grow in, and shrink away. */
 .v-palette.entering, .vp-show.entering, .v-palette.leaving, .vp-show.leaving { opacity: 0; scale: .9; }
 /* Flicked away (or brought back): it slides to (or from) its edge. */
@@ -1871,7 +1871,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-title-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
 /* The start page, with no paper open: three lists of papers to open,
    the reader's tools put away meanwhile. */
-.viewer.start .v-tools, .viewer.start .v-page, .viewer.start #vPalette, .viewer.start .v-scroll, .viewer.start .v-rail, .viewer.start .v-pagepill, .viewer.start .v-side, .viewer.start .v-fside { display: none !important; }
+.viewer.start .v-tools, .viewer.start .v-palrow, .viewer.start .vp-stylegrp, .viewer.start #vPalette, .viewer.start .v-scroll, .viewer.start .v-rail, .viewer.start .v-pagepill, .viewer.start .v-side, .viewer.start .v-fside { display: none !important; }
 /* (The sidebar button left in its place, grayed out: no paper to show
    pages of, but nothing moves from library to reader.) */
 .viewer.start #vSideBtn { opacity: .35; pointer-events: none; }
@@ -1909,7 +1909,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 /* (An iPad upright: the tab row always, its + at the end; the bar without
    the title, which the tabs show.) */
 .viewer.tabs-row .v-title-wrap { display: none; }
-.viewer.tabs-row .v-bar .v-page { margin-left: auto; }
+.viewer.tabs-row .v-tools { margin-left: auto; }
 .viewer.tabs-row .v-tabs-wrap { display: flex; align-items: center; background: var(--panel); border-bottom: 1px solid var(--line); }
 /* (In glass, that row is glass, as the bar above it: the page shows
    through it, and through the tabs on it.) */
@@ -1922,24 +1922,19 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-title-x { flex: none; width: 28px; height: 28px; opacity: .7; }
 .v-title-x .i { width: 14px; height: 14px; }
 @media (hover: hover) { .v-title-x:hover { opacity: 1; } }
-.v-page, .v-zoom { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.v-zoom { min-width: 40px; text-align: center; }
-button.v-zoom { height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 7px; background: none; cursor: pointer; font-family: inherit; }
-@media (hover: hover) { button.v-zoom:hover { background: var(--side-hover); color: var(--text); } }
 .v-tools { display: flex; align-items: center; gap: 2px; }
-/* (Zoom out, the zoom, zoom in: one bordered segment, as .seg; a space
-   after it.) */
-.v-zoomgrp { display: inline-flex; align-items: stretch; height: 28px; margin-right: 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.v-zoomgrp > button { height: 100%; border: 0; border-radius: 0; }
-.v-zoomgrp .v-zoomctl { width: 26px; padding: 0; justify-content: center; }
-.v-zoomgrp .v-zoomctl .i { width: 14px; height: 14px; }
-.v-zoomgrp button.v-zoom { min-width: 40px; padding: 0 2px; border-inline: 1px solid var(--line); }
-.v-zoomgrp :focus-visible { outline-offset: -2px; }
-@media (pointer: coarse) {
-  .v-zoomgrp { height: 36px; }
-  .v-zoomgrp > button, .v-zoomgrp button.v-zoom { height: 100%; min-height: 0; }
-  .v-zoomgrp .v-zoomctl { width: 40px; }
-}
+/* Page and zoom: a panel from the bar. */
+.menu-list.v-view { width: 232px; padding: 6px; font-size: 13.5px; }
+.vv-row { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 6px; }
+.vv-row > :first-child { flex: 1; }
+.vv-row input { width: 48px; height: 28px; padding: 0 4px; text-align: center; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font: 13.5px var(--ui); font-variant-numeric: tabular-nums; }
+.vv-row #vPage { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.menu-list .vv-z { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; }
+.vv-pc { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.v-view .mi::before { content: ''; flex: none; width: 14px; color: var(--accent); }
+.v-view .mi[aria-checked="true"]::before { content: '\2713'; }
+@media (hover: hover) { .menu-list .vv-z:hover { background: var(--side-hover); } }
+@media (pointer: coarse) { .vv-row input { width: 56px; height: 36px; font-size: 16px; } .menu-list .vv-z { width: 44px; height: 44px; } }
 .v-bar .btn { min-height: 30px; padding: 4px 10px; }
 .v-bar .btn:disabled { opacity: .5; }
 .v-bar .menu-list { top: calc(100% + 6px); }
@@ -2650,12 +2645,7 @@ a.ms-ib { text-decoration: none; }
 .v-cut-grip { position: absolute; left: 4px; top: 50%; width: 20px; height: 44px; margin-top: -22px; border-radius: 10px; background: var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
 .v-cut-grip::after { content: ""; position: absolute; left: 7px; right: 7px; top: 14px; bottom: 14px; border-left: 2px solid var(--accent-ink); border-right: 2px solid var(--accent-ink); opacity: .7; }
 .v-cut-line.moving .v-cut-grip { transform: scale(1.1); }
-@media (max-width: 599px) { .v-zoomgrp, .v-tools .v-sep { display: none; } }
-/* (An iPad upright: no room for - and + with Reviews on; pinch, or tap the
-   percentage to fit.) */
-@media (pointer: coarse) and (max-width: 999px) { .v-zoomgrp .v-zoomctl { display: none; } .v-zoomgrp button.v-zoom { min-width: 48px; border-inline: 0; } }
-/* (An iPad mini upright: the page count too.) */
-@media (pointer: coarse) and (min-width: 600px) and (max-width: 799px) { .viewer.tabs-row .v-bar .v-page { display: none; } .viewer.tabs-row .v-tools { margin-left: auto; } }
+@media (max-width: 599px) { .v-tools .v-sep { display: none; } }
 /* (The panel doesn't open on a phone.) */
 @media (max-width: 699px) { #vSplitBtn { display: none; } }
 .v-status { z-index: 6; }
@@ -2663,65 +2653,53 @@ a.ms-ib { text-decoration: none; }
 .v-status-acts .btn { min-height: 32px; padding: 4px 12px; font-size: 13.5px; }
 @media (pointer: coarse) { .v-status-acts .btn { min-height: 44px; } }
 .v-status-why { display: block; margin-top: 6px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
-.v-palette { position: absolute; z-index: 5; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--peek-h, 0px)); transform: translateX(-50%);
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; width: max-content; max-width: calc(100% - 16px);
-  padding: 4px 6px 4px 2px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+/* The markup toolbar: along the left, the right or the bottom of the page
+   area, or a row of the top bar (.in-bar, in #vPalRow); placePalette in
+   reader.js puts it there. */
+.v-body { --safe-b: env(safe-area-inset-bottom, 0px); }
+.v-palette { position: absolute; z-index: 5; left: 0; bottom: calc(16px + var(--safe-b, 0px) + var(--peek-h, 0px)); --vp: 36px;
+  display: flex; align-items: center; gap: 2px; width: max-content; box-sizing: border-box;
+  padding: 4px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
 /* (Nothing in the toolbar is text to select: a long press, holding a
    tool for its other kind, made the iPad start selecting there.) */
-.v-palette, .v-palette *, .vp-show, .vp-panel, .vp-panel * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.v-palette.placed, .vp-show.placed { bottom: auto; right: auto; transform: none; }
-/* (In its usual place, by its left edge, off a phone: paletteCentre. It
-   rises with the panel below the page.) */
-@media (min-width: 700px) {
-  .v-palette:not(.placed) { transform: none; }
-  .v-palette:not(.placed), .vp-show:not(.placed) { transition: opacity .26s ease, scale .34s var(--glide), translate .34s var(--glide), bottom .22s cubic-bezier(.2, .8, .2, 1); }
-  .viewer.fside-open .vp-show:not(.placed) { right: calc(var(--fside-w, 300px) + 34px); }
-}
-@media (prefers-reduced-motion: reduce) { .v-palette:not(.placed), .vp-show:not(.placed) { transition: none; } }
-/* (On a phone the colour's place is kept with no tool on, so the buttons
-   beside it stay put.) */
-@media (max-width: 699px) { .v-palette .vp-stylegrp[hidden] { display: flex !important; visibility: hidden; } }
-/* (Snapping to an edge as a column, or back to a row: a short glide.) */
-.v-palette.snapping, .vp-show.snapping { transition: left .18s cubic-bezier(.2, .8, .2, 1), top .18s cubic-bezier(.2, .8, .2, 1); }
-@media (prefers-reduced-motion: reduce) { .v-palette.snapping, .vp-show.snapping { transition: none; } }
-/* On a phone the toolbar sits at the bottom or the top, nowhere else. */
-.v-palette.at-top, .vp-show.at-top { bottom: auto; top: calc(var(--top-h, 48px) + 8px); }
-.viewer.bars-hidden .v-palette.at-top, .viewer.bars-hidden .vp-show.at-top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
-.v-palette.at-top, .vp-show.at-top { transition: top .3s cubic-bezier(.2, .8, .2, 1), opacity .26s ease, scale .34s var(--glide), translate .34s var(--glide); }
+.v-palette, .v-palette *, .vp-show, .vp-stylegrp, .vp-panel, .vp-panel * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* (It rises with the panel below the page.) */
+.v-palette, .vp-show { transition: opacity .26s ease, scale .34s var(--glide), translate .34s var(--glide), bottom .22s cubic-bezier(.2, .8, .2, 1); }
+.viewer.fside-open .vp-show:not(.placed) { right: calc(var(--fside-w, 300px) + 34px); }
+.vp-show.placed { bottom: auto; right: auto; }
+.v-palette.vertical { flex-direction: column; bottom: auto; overflow-y: auto; scrollbar-width: none; }
+.v-palette.vertical > * { flex-shrink: 0; }
+/* A row of the top bar. */
+.v-palrow { position: relative; display: flex; align-items: center; gap: 2px; padding: 0 8px 4px 4px; background: var(--panel); border-bottom: 1px solid var(--line); overflow: visible; }
+.v-palrow[hidden] { display: none; }
+.v-palrow > .v-palette.in-bar { position: static; flex: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; transition: none; z-index: auto; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.v-palrow.landing { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border-bottom-color: var(--accent); }
+:root[data-glass] .v-palrow:not(.landing) { background: linear-gradient(to bottom, color-mix(in srgb, var(--panel) 80%, transparent), color-mix(in srgb, var(--panel) 60%, transparent)); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); border-bottom-color: var(--glass-edge); }
+/* Dragged, and where it will land. */
+.v-palette.dragging, .vp-show.dragging { position: absolute; z-index: 9; bottom: auto; right: auto; transition: none; box-shadow: 0 14px 36px rgba(18, 26, 24, .3); }
+.v-palette.dragging > :not(.vp-grip) { pointer-events: none; }
+.v-palette.dragging .vp-grip { cursor: grabbing; color: var(--accent); }
+.vp-land { position: absolute; z-index: 5; box-sizing: border-box; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; transition: left .18s, top .18s, width .18s, height .18s; }
+.vp-land.bar { border-style: solid; border-width: 0 0 2px; }
+@media (prefers-reduced-motion: reduce) { .v-palette, .vp-show, .vp-land { transition: none; } }
+/* The button it's tucked into: beside its edge, or at the right of it. */
+.vp-show.at-top { bottom: auto; top: calc(var(--top-h, 48px) + 8px); }
+.viewer.bars-hidden .vp-show.at-top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
 .vp-group { display: flex; align-items: center; gap: 2px; }
 .vp-group + .vp-group { border-left: 1px solid var(--line); padding-left: 4px; margin-left: 2px; }
-.v-palette button { width: 36px; height: 36px; border: 0; background: none; border-radius: 9px; display: grid; place-items: center; color: var(--text); padding: 0; }
+.v-palette button { position: relative; flex: none; width: var(--vp); height: var(--vp); border: 0; background: none; border-radius: 9px; display: grid; place-items: center; color: var(--text); padding: 0; }
 @media (hover: hover) { .v-palette button:hover { background: var(--hover, var(--accent-soft)); } }
 .v-palette button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
-/* On a phone: highlight, underline, pen and eraser up front; select, text
-   box and comment under More (the one in use stays showing). */
-.v-palette .vp-more { display: none; }
-@media (max-width: 699px) {
-  .v-palette .vp-more { display: grid; }
-  .v-palette.more-open .vp-more { background: var(--accent-soft); }
-  .v-palette:not(.more-open) :is([data-tool="select"], [data-tool="text"], [data-tool="comment"], [data-tool="proof"]):not([aria-pressed="true"]) { display: none; }
-}
 .v-palette button:disabled, .v-palette #vpUndo.none { opacity: .35; background: none; }
+/* (The colour a tool would use, along its foot.) */
+.vp-ink { position: absolute; left: 25%; right: 25%; bottom: 3px; height: 3px; border-radius: 2px; background: var(--sw); box-shadow: 0 0 0 .75px color-mix(in srgb, currentColor 45%, transparent); pointer-events: none; }
 .v-palette .vp-grip { width: 20px; color: var(--faint); cursor: grab; touch-action: none; }
+.v-palette .vp-grip::before { content: ''; position: absolute; inset: 0 -4px 0 -4px; }
 .v-palette .vp-grip svg { fill: currentColor; stroke: none; }
-.v-palette .vp-sw { width: 30px; }
-.vp-sw::after { content: ''; width: 20px; height: 20px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
-.vp-sw.on::after { outline: 1.5px solid var(--accent); outline-offset: 2px; }
-.v-palette .vp-size { width: 30px; }
-.vp-size i { width: var(--d); height: var(--d); border-radius: 50%; background: currentColor; }
-.vp-size i.ring { background: none; border: 1.6px solid currentColor; }
-.v-palette .vp-size.on { background: var(--accent-soft); }
-.v-palette.vertical { flex-direction: column; flex-wrap: nowrap; padding: 2px 4px 6px; max-height: calc(100% - 64px); overflow-y: auto; }
-.v-palette.vertical > * { flex-shrink: 0; }
 .v-palette.vertical .vp-group { flex-direction: column; }
 .v-palette.vertical .vp-group + .vp-group { border-left: 0; padding-left: 0; margin-left: 0; border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; }
-.v-palette.vertical button { height: 34px; }
-.v-palette.vertical .vp-grip { width: 36px; height: 20px; }
+.v-palette.vertical .vp-grip { width: var(--vp); height: 20px; }
 .v-palette.vertical .vp-grip svg { transform: rotate(90deg); }
-.v-palette.vertical .vp-sw, .v-palette.vertical .vp-size { width: 34px; height: 30px; }
-.v-palette.vertical #vpMin svg { transform: rotate(var(--min-rot, 90deg)); }
-.v-palette.vertical[data-dock="right"] { --min-rot: -90deg; }
-.v-palette.at-top:not(.vertical) #vpMin svg { transform: rotate(180deg); }
 
 .vp-show { position: absolute; z-index: 5; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--peek-h, 0px));
   width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center;
@@ -2761,17 +2739,48 @@ a.ms-ib { text-decoration: none; }
    and move it, or resize it, as the Pencil rubs it out); the eraser finds
    them by where they are. */
 .viewer[data-markup="eraser"] .annotationEditorLayer > [id], .viewer[data-markup="eraser"] .annotationEditorLayer > [id] * { pointer-events: none !important; }
-.v-palette .vp-mode { width: 32px; }
-.v-palette .vp-mode.on { background: var(--accent-soft); color: var(--accent); }
-/* The style button and its panel. */
-.v-palette .vp-style i.dot { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18), 0 0 0 2px var(--panel), 0 0 0 3.5px var(--line); }
-.v-palette .vp-style i.ring { width: var(--d); height: var(--d); border-radius: 50%; border: 1.6px solid currentColor; }
-.v-palette .vp-style i.aa { font: 700 16px/1 var(--serif); font-style: normal; color: var(--sw); }
-.v-palette .vp-style[aria-expanded="true"] { background: var(--accent-soft); }
-.vp-panel { position: absolute; z-index: 6; display: grid; gap: 4px; padding: 6px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.vpp-row { display: flex; gap: 2px; justify-content: center; }
-/* The pen's Pressure switch (where the Pencil's used). */
-.vp-panel button.vp-press { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 32px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 600 12px/1 inherit; font-family: inherit; cursor: pointer; }
+/* A tool's colours and sizes, beside it (#vpPanel); and, once they've gone,
+   the button that has them again, showing the colour (#vpStyle). */
+.vp-stylegrp { position: absolute; z-index: 5; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.vp-style { width: 36px; height: 36px; border: 0; border-radius: 50%; padding: 0; background: none; color: var(--text); display: grid; place-items: center; }
+@media (hover: hover) { .vp-style:hover { background: var(--side-hover); } }
+.vp-style i.dot { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
+.vp-style i.ring { width: var(--d); height: var(--d); border-radius: 50%; border: 1.6px solid currentColor; }
+.vp-style i.aa { font: 700 16px/1 var(--serif); font-style: normal; color: var(--sw); }
+.vp-sw::after { content: ''; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
+:root[data-theme="dark"] :is(.vp-sw, .vp-style i.dot)::after, :root[data-theme="dark"] .vp-style i.dot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+.vp-sw.on:not(.named)::after, .few .vp-sw.on::after { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.vp-size i { width: var(--d); height: var(--d); border-radius: 50%; background: currentColor; }
+.vp-size i.ring { background: none; border: 1.6px solid currentColor; }
+.vp-panel { position: absolute; z-index: 6; display: flex; align-items: center; gap: 4px; width: max-content; padding: 4px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.vpp-row { display: flex; align-items: center; gap: 2px; }
+.vpp-row + .vpp-row { border-left: 1px solid var(--line); padding-left: 4px; }
+.vp-panel.col { flex-direction: column; align-items: stretch; }
+.vp-panel.col .vpp-row { flex-direction: column; }
+.vp-panel.col .vpp-hl { align-items: stretch; }
+.vp-panel.col .vpp-row + .vpp-row { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 4px; }
+/* (In the top bar, along the toolbar's row.) */
+.vp-panel.in-bar { position: static; z-index: auto; flex: none; padding: 0 0 0 6px; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* The highlighter's colours, by name; the chosen one's alone where they
+   don't all fit (.few). */
+.vpp-now { display: none; padding: 0 4px; font: 600 13px var(--ui); white-space: nowrap; }
+.few .vpp-now { display: block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.vp-panel .vp-sw.named { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 9px 0 7px; font: 13px var(--ui); }
+.vp-sw.named::after { order: -1; }
+.vp-sw.named span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-panel:not(.few) .vp-sw.named.on { background: var(--accent-soft); font-weight: 600; }
+.vp-panel.few .vp-sw.named { width: 36px; padding: 0; justify-content: center; }
+.few .vp-sw.named span { display: none; }
+.vp-panel .vpp-edit { color: var(--muted); }
+.vpp-edit span { display: none; }
+.vp-panel.col .vpp-edit { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 9px; font: 12.5px var(--ui); white-space: nowrap; }
+.vp-panel.col .vpp-edit span { display: inline; }
+/* Underline or strike through: a switch of two. */
+.vpp-pair > button { color: var(--muted); }
+.vp-panel .vpp-pair > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+/* (The Pencil's pressure: a switch.) */
+.vp-panel button.vp-press { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: auto; padding: 0 6px; font: 600 12px var(--ui); }
+.vp-panel.col button.vp-press { flex-direction: column; justify-content: center; height: auto; padding: 6px 4px; }
 .vp-tg { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9px; background: var(--line); transition: background .15s; }
 .vp-tg::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .15s; }
 .vp-panel button.vp-press[aria-checked="true"] .vp-tg { background: var(--accent); }
@@ -2780,16 +2789,6 @@ a.ms-ib { text-decoration: none; }
 /* A pen line drawn with the Pencil's pressure: PDF.js's even line hidden,
    the outline in its place. */
 .canvasWrapper svg.draw.ll-pressed > use { visibility: hidden; }
-.vpp-row + .vpp-row { border-top: 1px solid var(--line); padding-top: 4px; }
-/* (The highlighter's colour named, and where to name them.) */
-.vpp-named { justify-content: space-between; align-items: center; gap: 10px; padding: 4px 4px 0; font: 600 12px var(--ui); color: var(--text); }
-.vpp-named span:empty { display: none; }
-.vpp-named:has(span:empty) { justify-content: center; }
-.vpp-named .linkish { font-size: 12px; white-space: nowrap; }
-.vp-panel .vpp-named .linkish { width: auto; height: auto; min-height: 28px; padding: 2px 4px; border-radius: 6px; }
-.vpp-named > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* (Its width the colours', not a long name's.) */
-.vp-panel .vpp-named { width: 0; min-width: 100%; box-sizing: border-box; }
 /* A colour's name, under it while it's pointed at (hlSwTip). */
 .hl-sw-tip { position: fixed; z-index: 60; padding: 2px 7px; border-radius: 6px; background: var(--text); color: var(--bg); font: 600 11px/1.5 var(--ui); white-space: nowrap; pointer-events: none; box-shadow: var(--shadow); }
 .hl-sw-tip[hidden] { display: none; }
@@ -2997,7 +2996,7 @@ a.ms-ib { text-decoration: none; }
 @media (max-width: 639px) { #vCmBtn { display: none; } }
 /* (A phone's bar with the cloud showing too: the page number, which comes up
    as you scroll, makes room, so nothing drops onto the tabs.) */
-@media (max-width: 429px) { .v-halves { white-space: nowrap; flex: none; } .v-bar:has(#vNetBadge:not([hidden])) .v-page { display: none; } .v-bar:has(#vNetBadge:not([hidden])) .v-tools { margin-left: auto; } }
+@media (max-width: 429px) { .v-halves { white-space: nowrap; flex: none; } }
 @media (pointer: coarse) { .cm { padding-top: 11px; padding-bottom: 11px; } .cm-col .v-comment-bar button { width: 40px; } .cm::before { top: 11px; bottom: 11px; } }
 /* (A phone: along the bottom.) */
 .v-comment.cm-low { left: 8px; right: 8px; }
@@ -3055,13 +3054,6 @@ a.ms-ib { text-decoration: none; }
 /* Select: every mark can be picked up. */
 .viewer[data-markup="select"] .annotationEditorLayer > div { pointer-events: auto !important; cursor: move; }
 .viewer[data-markup="select"] .annotationEditorLayer { cursor: default !important; }
-@media (max-width: 599px) {
-  .v-palette { gap: 1px; padding: 3px 4px 3px 1px; }
-  .v-palette .vp-group { gap: 1px; }
-  .v-palette .vp-group + .vp-group { padding-left: 2px; margin-left: 1px; }
-  .v-palette button { width: 28px; height: 34px; }
-  .v-palette .vp-grip { width: 14px; }
-}
 .v-status { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: min(420px, 86vw); text-align: center; padding: 14px 18px; border-radius: 10px; background: var(--bg); color: var(--muted); box-shadow: var(--shadow); font-size: 14px; line-height: 1.5; }
 .v-status.err { color: var(--warn); }
 /* (Over the reader too, and there above its markup toolbar.) */
@@ -3147,8 +3139,8 @@ a.ms-ib { text-decoration: none; }
   .pick-bar .btn, .pick-bar .pb, .rl-list-bar .btn { min-height: 44px; }
   .seg button, .nv-seg button { min-height: 40px; }
   /* (The reader: the markup toolbar and its panel, the top bar, menus.) */
-  .vp-panel button { width: 44px; height: 44px; }
-  button.v-zoom, .v-bar .btn { min-height: 36px; height: 36px; }
+  .vp-panel button, .vp-style { width: 44px; height: 44px; }
+  .v-bar .btn { min-height: 36px; height: 36px; }
   /* (The switch as tall as the group tabs beside it, the same in the
      library as in the reader, its halves filling it: it doesn't jump going
      from one to the other.) */
@@ -3285,8 +3277,7 @@ a.ms-ib { text-decoration: none; }
   .d-kicker .citekey .ck { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .d-kicker .citekey svg, .d-kicker .citekey-edit { flex: none; }
   .v-tab { max-width: 170px; }
-  /* The page number takes the middle, so the buttons on each side stay together. */
-  .v-page { flex: 1; text-align: center; }
+  .v-tools { margin-left: auto; }
   .d-title { font-size: 22px; }
   /* A paper's buttons: Read PDF in words, the rest as icons. */
   .d-inner > .actions { gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -3661,11 +3652,16 @@ button.rel-title, a.rel-title { cursor: pointer; }
 #zotReview { margin: 0 0 0 6px; padding: 0; font-size: inherit; }
 .zot-t.zot-ck { font-family: var(--mono); font-size: 12.5px; }
 #zotProg:focus, .zot-sum:focus { outline: none; }
-/* (The markup toolbar 44 points on an iPad; a phone's keeps to one row.) */
-@media (pointer: coarse) and (min-width: 700px) {
-  .v-palette button, .v-palette.vertical button { width: 44px; height: 44px; }
-  .v-palette .vp-sw, .v-palette .vp-size, .v-palette.vertical .vp-sw, .v-palette.vertical .vp-size { width: 40px; height: 44px; }
-  .v-palette .vp-grip { width: 24px; }
+/* (The markup toolbar 44 points on an iPad; a phone's keeps to one row,
+   every tool showing.) */
+@media (pointer: coarse) and (min-width: 700px) { .v-palette { --vp: 44px; } .v-palette:not(.vertical) .vp-grip { width: 24px; } }
+@media (max-width: 699px) {
+  .v-palette, .vp-group { gap: 0; }
+  .v-palette { --vp: min(40px, calc((100vw - 50px) / 9)); }
+  .v-palette button { height: 44px; }
+  .v-palette:has(#vpDelete:not([hidden])) { --vp: calc((100vw - 50px) / 10); }
+  .vp-group + .vp-group { padding-left: 1px; margin-left: 1px; }
+  .vp-panel:not(.col) .vp-sw:not(.named), .vp-panel.few .vp-sw.named, .vp-panel .vp-size { width: 38px; }
 }
 /* New papers: the rows as Related's (the reason in green, + to add,
    quiet buttons for the reading list and to dismiss); the tabs as the

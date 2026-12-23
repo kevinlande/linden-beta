@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-23.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-23.15';
 /* ---- saving markup */
 // A new mark isn't in the PDF's annotations until PDF.js commits it (on a
 // change of tool), so anything done with a tool counts as possibly
@@ -117,7 +117,7 @@ async function saveMarkup(force, auto, now) {
   // An automatic save while a mark is selected (or a menu is open) saves
   // what's recorded without finishing the stroke being drawn, which would
   // switch tools and drop the selection; the next save finishes it.
-  const quiet = auto && (V.selected || !$('#vpPanel').hidden || !$('#vRegion').hidden);
+  const quiet = auto && (V.selected || panelOpen() || !$('#vRegion').hidden);
   if (quiet && !V.dirty && !V.bmDirty) return true;
   const doc = V.doc, file = V.file;
   // Changes made while this save is under way are saved by the next one.

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.15';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -508,7 +508,7 @@ function hlNamesSet(m) {
 // (Shown again wherever they show.)
 function hlNamesChanged() {
   hlNamesForm();
-  if ($('#vpPanel') && !$('#vpPanel').hidden) renderPanel();
+  if ($('#vpPanel') && !$('#vpPanel').hidden) optionsShow();
   if (typeof SIDE !== 'undefined' && V.doc && sideOpen() && SIDE.tab === 'marks') { SIDE.marks = null; showMarks(true); }
 }
 // Settings > Appearance: a box for each colour.
@@ -643,8 +643,7 @@ function ensureViewer(lib, VL) {
   });
   bus.on('scalechanging', e => {
     $('#vZoomLevel').textContent = Math.round(e.scale * 100) + '%';
-    zoomLabel(e.presetValue);
-
+    fitShown(e.presetValue);
   });
   const findCount = (mc, state) => {
     const el = $('#vFindCount');
@@ -662,7 +661,7 @@ function ensureViewer(lib, VL) {
   bus.on('textlayerrendered', srchMarkSoon);
   bus.on('updatetextlayermatches', srchMarkSoon);
   bus.on('pagechanging', e => {
-    $('#vPage').textContent = e.pageNumber + ' / ' + viewer.pagesCount;
+    pageShown(e.pageNumber, viewer.pagesCount);
     markCurrentThumb(true);
     railSoon();
     if (RAIL.lastPage && e.pageNumber !== RAIL.lastPage) showPagePill(e.pageNumber, viewer.pagesCount);
@@ -675,7 +674,7 @@ function ensureViewer(lib, VL) {
   bus.on('pagesloaded', e => {
     // (Search kept open as the same paper opened again: run on its text now.)
     if (SRCH.again && fsideOpen()) { SRCH.again = false; SRCH.pages = null; SRCH.doc = null; if (SRCH.q.trim().length > 1) { $('#vFindInput').value = SRCH.q.trim(); runFind(''); srchRun(); } }
-    $('#vPage').textContent = viewer.currentPageNumber + ' / ' + e.pagesCount; RAIL.lastPage = viewer.currentPageNumber; railSoon();
+    pageShown(viewer.currentPageNumber, e.pagesCount); RAIL.lastPage = viewer.currentPageNumber; railSoon();
     V.endPage = 0;
     endPageFor(V.doc, V.file).catch(err => console.warn('Where the references start:', err));
     ocrNotice(V.doc, V.file).catch(err => console.warn('Is it a scan:', err));
@@ -885,7 +884,7 @@ async function openReader(entry, file, pos) {
   syncReaderRL();
   ibBar();
   rvBar();
-  $('#vPage').textContent = '';
+  pageShown(0, 0);
   $('#vFind').hidden = true;
   // (Search, for the paper before: put away; the sidebar it stood in for,
   // kept as it is. The same paper opened again, as after it's made
@@ -1529,7 +1528,7 @@ function showStart() {
   $('#viewer').classList.add('start');
   $('#vSideBtn').disabled = true;
   $('#vTitle').textContent = 'New tab';
-  $('#vPage').textContent = '';
+  pageShown(0, 0);
   $('#vStart').hidden = false;
   $('#viewer').hidden = false;
   if (fromLibrary) sideSweep(true);
@@ -2003,6 +2002,8 @@ function setTool(tool) {
   hideRegionMenu();
   if (!$('#vComment').hidden) closeComment(true);
   proofClose();
+  // (Its options are in the top bar with it: not a tool on, and they hidden.)
+  if (tool !== 'read' && !V.toolBack && paletteDock() === 'top' && $('#viewer').classList.contains('bars-hidden') && !$('#vPalette').hidden) barsHidden(false);
   $('#viewer').dataset.markup = tool;
   $('#viewer').dataset.hl = MARK.hlMode;
   // (Nothing stays picked up under the eraser: a mark just drawn with the
@@ -2103,10 +2104,19 @@ async function highlighterFor(doc, file) {
   if (V.tool === 'highlight') setTool('highlight');
   else paletteOptions();
 }
+// (Proof has no colour to choose: corrections are red.)
+const hasOptions = t => !!t && t !== 'read' && t !== 'select' && t !== 'proof';
+// The colour each tool would use, along the foot of its button.
+function toolInks() {
+  [['#vpMarkup', MARK.hlColor], ['#vpLines', MARK.lineColor], ['[data-tool="pen"]', MARK.penColor], ['[data-tool="text"]', MARK.textColor], ['[data-tool="comment"]', MARK.hlColor]].forEach(([sel, c]) => {
+    const b = $('#vPalette ' + sel);
+    let i = b.querySelector('.vp-ink');
+    if (!i) { i = document.createElement('i'); i.className = 'vp-ink'; b.append(i); }
+    i.style.setProperty('--sw', c);
+  });
+}
 function paletteOptions() {
-  const t = toolSeen(), grp = $('#vpStyleGrp'), b = $('#vpStyle');
-  // (Proof has no colour to choose: corrections are red.)
-  grp.hidden = t === 'read' || t === 'select' || t === 'proof';
+  const t = toolSeen(), b = $('#vpStyle');
   // Each button shows its kind (its icon, a dot for the less usual one, and
   // its name), and says how to have the other.
   [['#vpMarkup', 'markup', MARK.markKind, 'free', 'H'], ['#vpLines', 'lines', MARK.lineKind, 'strike', 'U']].forEach(([sel, btn, kind, odd, key]) => {
@@ -2116,68 +2126,136 @@ function paletteOptions() {
     b.title = kindName(kind) + ' (' + key + '). Hold for ' + kindName(altKindOf(btn)).toLowerCase() + '.';
     b.setAttribute('aria-label', kindName(kind) + '; hold for ' + kindName(altKindOf(btn)).toLowerCase());
   });
-  if (grp.hidden) { hidePanel(); return; }
-  b.querySelector('i').className = t === 'eraser' ? 'ring' : t === 'text' ? 'aa' : 'dot';
-  b.querySelector('i').style.setProperty('--sw', toolColor());
-  b.querySelector('i').style.setProperty('--d', t === 'eraser' ? (6 + ERASER_SIZES.indexOf(MARK.eraserSize) * 5) + 'px' : '14px');
-  b.querySelector('i').textContent = t === 'text' ? 'A' : '';
-  if (!$('#vpPanel').hidden) renderPanel();
+  toolInks();
+  if (hasOptions(t)) {
+    const i = b.querySelector('i');
+    i.className = t === 'eraser' ? 'ring' : t === 'text' ? 'aa' : 'dot';
+    i.style.setProperty('--sw', toolColor());
+    i.style.setProperty('--d', t === 'eraser' ? (6 + ERASER_SIZES.indexOf(MARK.eraserSize) * 5) + 'px' : '14px');
+    i.textContent = t === 'text' ? 'A' : '';
+  }
+  optionsShow();
+}
+// A tool's colours and sizes (#vpPanel) open beside it as it's picked up,
+// and go once a colour's chosen or the page is pressed; then a small button
+// beside the tool, showing its colour, has them again (#vpStyle). With the
+// toolbar in the top bar they stay, along the same row, if there's room.
+const panelInBar = () => $('#vpPanel').classList.contains('in-bar');
+const panelOpen = () => !$('#vpPanel').hidden && !panelInBar();
+// Opened by you (its button), not by itself as the tool was picked up: then
+// Escape shuts it first; if not, Escape puts the tool down, and it with it.
+const panelAsked = () => panelOpen() && $('#vpPanel').dataset.asked === '1';
+function optionsShow() {
+  const box = $('#vpPanel'), chip = $('#vpStyleGrp'), pal = $('#vPalette');
+  const has = hasOptions(toolSeen()) && !pal.hidden && !pal.classList.contains('leaving');
+  if (!has) { panelHome(false); box.hidden = true; }
+  else if (paletteDock() === 'top' && panelFits()) box.hidden = false;
+  else {
+    if (panelInBar()) { panelHome(false); box.hidden = true; }
+    if (!box.hidden) renderPanel();
+  }
+  chip.hidden = !has || !box.hidden;
+  $('#vpStyle').setAttribute('aria-expanded', String(!box.hidden));
+  if (!chip.hidden) placeBeside(chip);
+}
+function panelHome(inBar) {
+  const box = $('#vpPanel'), home = inBar ? $('#vPalRow') : $('.v-body');
+  box.classList.toggle('in-bar', inBar);
+  if (box.parentNode === home) return;
+  box.style.left = box.style.top = '';
+  if (inBar) home.append(box); else home.insertBefore(box, $('#vpShow'));
+}
+// (Along the top row, if it all fits there.)
+function panelFits() {
+  const row = $('#vPalRow'), box = $('#vpPanel');
+  if (row.hidden || !row.clientWidth) return false;
+  panelHome(true);
+  box.hidden = false;
+  renderPanel();
+  // (Not by how far the row's drawn: the toolbar may be gliding into it.)
+  const fits = () => $('#vPalette').offsetWidth + box.offsetWidth + 16 <= row.clientWidth;
+  if (fits()) return true;
+  box.classList.add('few');
+  if (fits()) return true;
+  panelHome(false);
+  box.hidden = true;
+  return false;
+}
+function openPanel(asked) {
+  if (!hasOptions(V.tool) || $('#vPalette').hidden || panelInBar()) return;
+  $('#vpPanel').hidden = false;
+  $('#vpPanel').dataset.asked = asked ? '1' : '';
+  $('#vpStyleGrp').hidden = true;
+  $('#vpStyle').setAttribute('aria-expanded', 'true');
+  renderPanel();
 }
 function renderPanel() {
   const t = V.tool, box = $('#vpPanel');
-  const sw = (list, cur) => `<div class="vpp-row">` + list.map(([n, c]) => { const l = list === HL_COLORS ? hlLabel(n) : n; return `<button type="button" class="vp-sw${c === cur ? ' on' : ''}" data-color="${c}" ${list === HL_COLORS ? '' : `title="${esc(n)}" `}aria-label="${esc(l)}" style="--sw:${c}"></button>`; }).join('') + `</div>` +
-    // (The highlighter's: the colour's name, if you've given it one, and
-    // where to name them.)
-    (list === HL_COLORS ? `<div class="vpp-row vpp-named"><span>${esc(hlNameHex(cur) || '')}</span>${gs ? `<button type="button" class="linkish" data-hl-names>Name colours\u2026</button>` : ''}</div>` : '');
+  if (!hasOptions(t)) return;
+  const col = !panelInBar() && $('#vPalette').classList.contains('vertical');
+  // (The highlighter's colours by their names: yours, or their own.)
+  const sw = (list, cur) => { const hl = list === HL_COLORS; return `<div class="vpp-row${hl ? ' vpp-hl' : ''}">` + list.map(([n, c]) => `<button type="button" class="vp-sw${hl ? ' named' : ''}${c === cur ? ' on' : ''}" data-color="${c}" aria-pressed="${c === cur}" ${hl ? '' : `title="${esc(n)}" `}aria-label="${esc(hl ? hlLabel(n) : n)}" style="--sw:${c}">${hl ? `<span>${esc(hlShown(n))}</span>` : ''}</button>`).join('') +
+    (hl ? `<span class="vpp-now" aria-hidden="true">${esc(hlShown((list.find(x => x[1] === cur) || [''])[0]))}</span>` : '') +
+    (hl && gs ? `<button type="button" class="vpp-edit" data-hl-names title="Name colours\u2026" aria-label="Name colours\u2026"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Name colours\u2026</span></button>` : '') + `</div>`; };
+  const sizes = (list, now, name, cls, inner) => `<div class="vpp-row">` + list.map((z, i) => { const n = name[i]; return `<button type="button" class="vp-size${cls}${z === now ? ' on' : ''}" ${inner(z, i, n)}</button>`; }).join('') + `</div>`;
   let h = '';
   if (MARKUP_TOOLS.has(t)) {
-    // (The other kind: hold the tool's button.)
+    // (The highlighter's other kind: hold its button.)
+    if (LINE_TOOLS.has(t)) h += `<div class="vpp-row vpp-pair" role="group" aria-label="Kind of line">` + ['underline', 'strike'].map(k => `<button type="button" data-kind="${k}" aria-pressed="${t === k}" title="${kindName(k)}" aria-label="${kindName(k)}">${KIND_ICONS[k]}</button>`).join('') + `</div>`;
     h += t === 'highlight' ? sw(HL_COLORS, MARK.hlColor) : sw(PEN_COLORS, MARK.lineColor);
   } else if (t === 'pen') {
-    h += sw(PEN_COLORS, MARK.penColor) + `<div class="vpp-row">` + PEN_SIZES.map((z, i) => `<button type="button" class="vp-size${z === MARK.penSize ? ' on' : ''}" data-size="${z}" title="${['Fine', 'Medium', 'Thick'][i]}" aria-label="${['Fine', 'Medium', 'Thick'][i]}"><i style="--d:${3 + z * 2}px"></i></button>`).join('') + `</div>`;
+    h += sw(PEN_COLORS, MARK.penColor) + sizes(PEN_SIZES, MARK.penSize, ['Fine', 'Medium', 'Thick'], '', (z, i, n) => `data-size="${z}" title="${n}" aria-label="${n}"><i style="--d:${3 + z * 2}px"></i>`);
     // (The Pencil's pressure: only where it's used.)
     if (V.pencil) h += `<div class="vpp-row"><button type="button" class="vp-press" role="switch" aria-checked="${PRESS.on}" data-press><span>Pressure</span><span class="vp-tg" aria-hidden="true"></span></button></div>`;
   } else if (t === 'text') {
-    h += sw(PEN_COLORS, MARK.textColor) + `<div class="vpp-row">` + TEXT_SIZES.map((z, i) => `<button type="button" class="vp-size vp-tsize${z === MARK.textSize ? ' on' : ''}" data-tsize="${z}" title="${['Small', 'Medium', 'Large'][i]} text" aria-label="${['Small', 'Medium', 'Large'][i]} text" style="font-size:${10 + i * 4}px">A</button>`).join('') + `</div>`;
+    h += sw(PEN_COLORS, MARK.textColor) + sizes(TEXT_SIZES, MARK.textSize, ['Small', 'Medium', 'Large'], ' vp-tsize', (z, i, n) => `data-tsize="${z}" title="${n} text" aria-label="${n} text" style="font-size:${10 + i * 4}px">A`);
   } else if (t === 'comment') {
     h += sw(HL_COLORS, MARK.hlColor);
   } else if (t === 'eraser') {
     h += `<div class="vpp-row"><button type="button" class="vp-mode${MARK.eraserMode === 'part' ? ' on' : ''}" data-ermode="part" title="Rub out parts of marks" aria-label="Rub out parts of marks"><svg class="i" viewBox="0 0 24 24"><path d="M4 15c3-6 5-6 7-2"/><path d="M15 11c2-2 3-3 5-5" stroke-dasharray="2 3"/></svg></button>` +
       `<button type="button" class="vp-mode${MARK.eraserMode === 'whole' ? ' on' : ''}" data-ermode="whole" title="Remove whole marks" aria-label="Remove whole marks"><svg class="i" viewBox="0 0 24 24"><path d="M4 16c3-6 5-6 7-2s4 4 9-4" stroke-dasharray="2 3"/></svg></button></div>` +
-      `<div class="vpp-row">` + ERASER_SIZES.map((r, i) => `<button type="button" class="vp-size${r === MARK.eraserSize ? ' on' : ''}" data-ersize="${r}" title="${['Small', 'Medium', 'Large'][i]} eraser" aria-label="${['Small', 'Medium', 'Large'][i]} eraser"><i class="ring" style="--d:${6 + i * 5}px"></i></button>`).join('') + `</div>`;
+      sizes(ERASER_SIZES, MARK.eraserSize, ['Small', 'Medium', 'Large'], '', (r, i, n) => `data-ersize="${r}" title="${n} eraser" aria-label="${n} eraser"><i class="ring" style="--d:${6 + i * 5}px"></i>`);
   }
+  box.classList.toggle('col', col);
+  box.classList.remove('few');
   box.innerHTML = h;
+  // (No room for every colour's name in a row, as on a phone: the chosen
+  // one's alone.)
+  if (!col && !panelInBar()) { const A = pageArea(); if (box.offsetWidth > A.W - A.L - A.R - 16) box.classList.add('few'); }
   placePanel();
 }
-// (A colour pointed at, with a mouse or a hovering Pencil: its name under it.)
+// (A colour pointed at, with a mouse or a hovering Pencil: its name under
+// it, where they aren't beside them.)
 $('#vpPanel').addEventListener('pointerover', ev => {
-  const b = ev.target.closest('.vp-sw');
-  if (!$('#vpPanel .vpp-named') || ev.pointerType === 'touch') return;
-  hlSwTip(b);
+  if (!$('#vpPanel').classList.contains('few') || ev.pointerType === 'touch') return;
+  hlSwTip(ev.target.closest('.vp-sw'));
 });
 $('#vpPanel').addEventListener('pointerleave', () => hlSwTip(null));
 $('#vpPanel').addEventListener('click', () => hlSwTip(null));
+// Beside the tool in use, on the page's side of the toolbar.
+function placeBeside(box) {
+  // (By their places in the layout, not where they're drawn: the toolbar
+  // may still be gliding there.)
+  const pal = $('#vPalette'), A = pageArea(), on = pal.querySelector('[data-tool][aria-pressed="true"]') || pal;
+  const inPal = on.offsetParent === pal, x = on.offsetLeft + (inPal ? pal.offsetLeft : 0), y = on.offsetTop + (inPal ? pal.offsetTop - pal.scrollTop : 0);
+  const w = box.offsetWidth, h = box.offsetHeight, dock = paletteDock();
+  let left = x + on.offsetWidth / 2 - w / 2, top = y + on.offsetHeight / 2 - h / 2;
+  if (dock === 'left') left = pal.offsetLeft + pal.offsetWidth + 8;
+  else if (dock === 'right') left = pal.offsetLeft - w - 8;
+  // (Where it comes to rest: a panel opening below may still be raising it.)
+  else top = dock === 'top' ? A.T + 8 : edgeSpot('bottom', pal.offsetWidth, pal.offsetHeight).top - h - 8;
+  box.style.left = Math.max(A.L + 8, Math.min(A.W - A.R - w - 8, left)) + 'px';
+  box.style.top = Math.max(A.T + 8, Math.min(A.H - h - 8, top)) + 'px';
+}
 function placePanel() {
-  const box = $('#vpPanel'), pal = $('#vPalette');
-  if (box.hidden || pal.hidden) return;
-  const body = $('.v-body').getBoundingClientRect(), pr = pal.getBoundingClientRect(), sr = $('#vpStyle').getBoundingClientRect();
-  const w = box.offsetWidth, h = box.offsetHeight;
-  let left, top;
-  if (pal.classList.contains('vertical')) {
-    left = pal.dataset.dock === 'right' ? pr.left - w - 8 : pr.right + 8;
-    top = sr.top - 6;
-  } else {
-    left = sr.left + sr.width / 2 - w / 2;
-    top = pr.top + pr.height / 2 > body.top + body.height / 2 ? pr.top - h - 8 : pr.bottom + 8;
-  }
-  box.style.left = Math.max(8, Math.min(body.width - w - 8, left - body.left)) + 'px';
-  box.style.top = Math.max(8, Math.min(body.height - h - 8, top - body.top)) + 'px';
+  if (!panelOpen() || $('#vPalette').hidden) return;
+  placeBeside($('#vpPanel'));
 }
 function hidePanel() {
   const box = $('#vpPanel');
-  if (!box) return;
+  if (!box || (panelInBar() && hasOptions(V.tool))) return;
   box.hidden = true;
-  $('#vpStyle').setAttribute('aria-expanded', 'false');
+  optionsShow();
 }
 // Hold the highlighter or the underline button (or right-click it) for its
 // other kind, picked up at once; a tap still picks it up or puts it down.
@@ -2223,15 +2301,15 @@ function hidePanel() {
     b.addEventListener('selectstart', ev => ev.preventDefault());
   });
 })();
-$('#vpStyle').addEventListener('click', () => {
-  const box = $('#vpPanel');
-  if (!box.hidden) { hidePanel(); return; }
-  box.hidden = false;
-  $('#vpStyle').setAttribute('aria-expanded', 'true');
-  renderPanel();
+$('#vpStyle').addEventListener('click', ev => {
+  if (!$('#vpPanel').hidden) { hidePanel(); return; }
+  openPanel(true);
+  // (From the keyboard, on to its colours: the button has gone.)
+  const on = $('#vpPanel .on') || $('#vpPanel button');
+  if (on && !ev.detail) on.focus({ preventScroll: true });
 });
 document.addEventListener('pointerdown', ev => {
-  if ($('#vpPanel').hidden || ev.target.closest('#vpPanel, #vpStyle')) return;
+  if (!panelOpen() || ev.target.closest('#vpPanel, #vpStyle')) return;
   hidePanel();
 }, true);
 $('#vpPanel').addEventListener('click', ev => {
@@ -2249,6 +2327,8 @@ $('#vpPanel').addEventListener('click', ev => {
     if (t === 'pen') endStrokes();
     if (V.ui) V.ui.unselectAll();
   }
+  const kd = ev.target.closest('[data-kind]');
+  if (kd) { if (kd.dataset.kind !== t) { setKind(kd.dataset.kind); openPanel(); } }
   const c = ev.target.closest('[data-color]');
   if (c) {
     const v = c.dataset.color;
@@ -2272,10 +2352,9 @@ $('#vpPanel').addEventListener('click', ev => {
   // pen's and the text box's stays, for their size.)
   if (c && (MARKUP_TOOLS.has(t) || t === 'comment')) {
     hidePanel();
-    if (!ev.detail) $('#vpStyle').focus();
+    if (!ev.detail && !panelInBar()) $('#vpStyle').focus();
   }
   paletteOptions();
-  renderPanel();
   applyMarkParams();
   saveToolPrefs();
 });
@@ -2298,18 +2377,21 @@ function applyToolPrefs(tools) {
   MARK.markKind = MARK.hlMode === 'free' ? 'free' : 'highlight';
   if (V.viewer) { paletteOptions(); applyMarkParams(); }
 }
-// (The Delete button comes only for a selection that lasts: a new mark is
-// selected for an instant as it's made, and the toolbar would flicker.)
+// (Delete comes only for a selection that lasts, and has no toolbar of its
+// own to delete it with, as several marks together: a new mark is selected
+// for an instant as it's made, and the toolbar would flicker.)
 let DELETE_TIMER = 0;
 function paletteState() {
   // (Held, it's Redo: so there while either can be done.)
-  const u = $('#vpUndo');
+  const u = $('#vpUndo'), del = $('#vpDelete');
   u.disabled = !V.canUndo && !V.canRedo;
   u.classList.toggle('none', !V.canUndo);
   u.classList.toggle('has-alt', !!V.canRedo);
   clearTimeout(DELETE_TIMER);
-  if (!V.selected) $('#vpDelete').hidden = true;
-  else if ($('#vpDelete').hidden) DELETE_TIMER = setTimeout(() => { $('#vpDelete').hidden = !V.selected; }, 250);
+  const show = on => { if (del.hidden === on) { del.hidden = !on; placePalette(); } };
+  const want = () => !!V.selected && !document.querySelector('#vPages .bar-on, #vPages .ll-boxed');
+  if (!want()) show(false);
+  else if (del.hidden) DELETE_TIMER = setTimeout(() => show(want()), 250);
 }
 // Shows or hides the toolbar (or its pencil button) with a short fade;
 // what's going away stays in place until it has faded.
@@ -2337,7 +2419,6 @@ function showPalette() {
   else fadeShown(pill, gs && !open);
   placePalette();
   paletteState();
-  placePanel();
   if (!$('#vBack').hidden) showBack();
 }
 // Where the toolbar is kept is saved with your Google account too (one
@@ -2347,73 +2428,79 @@ const deviceKind = () => /iPhone|iPod/.test(navigator.userAgent) ? 'iphone'
   : /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ipad' : 'desktop';
 function savePalettePlace() {
   if (!gs) return;
-  sendPrefs({ ['palette.' + deviceKind()]: { pos: store.get('palettePos', null), snap: store.get('paletteSnap', 'bottom'), pencil: !!store.get('pencil', false) } });
+  sendPrefs({ ['palette.' + deviceKind()]: { dock: paletteDock(), pos: store.get('palettePos', null), snap: store.get('paletteSnap', 'bottom'), pencil: !!store.get('pencil', false) } });
 }
-// Dragged near the left or right edge of the pages (beside the sidebar,
-// if it's open; on a screen at least 600px wide), the palette snaps there
-// as a column; dragged well away again, it's a row. (Two distances, so it
-// doesn't flicker between the two along the line.)
-const DOCK_EDGE = 90, UNDOCK_EDGE = 150;
-const canDock = () => window.innerWidth >= 600;
+// The toolbar's kept along an edge of the page area: its left, its right or
+// its bottom, or the top, where it's a row of the top bar. On a phone, the
+// top or the bottom. (Where it was put before it had four places to be: the
+// side it was docked at, else the bottom.)
+const DOCKS = ['left', 'right', 'top', 'bottom'];
+function paletteDock() {
+  let d = store.get('paletteDock', null);
+  if (!DOCKS.includes(d)) { const pos = store.get('palettePos', null); d = phoneMQ.matches ? store.get('paletteSnap', 'bottom') : (pos && pos.dock) || 'bottom'; }
+  return phoneMQ.matches && d !== 'top' ? 'bottom' : d;
+}
+function setDock(d) {
+  store.set('paletteDock', d);
+  // (As an older version of the app would keep the same place.)
+  store.set('palettePos', d === 'left' || d === 'right' ? { x: d === 'left' ? 0 : 1, y: 0.3, dock: d } : null);
+  store.set('paletteSnap', d === 'top' ? 'top' : 'bottom');
+  savePalettePlace();
+}
 // The height the panel below the page takes (0 when it's shut).
 function peekTaken() { const p = $('#vPeek'); return p && !p.hidden && !p.classList.contains('leaving') ? p.offsetHeight : 0; }
 // (The toolbar's place when not put anywhere: just above that panel.)
 function peekRoom() { $('#viewer').style.setProperty('--peek-h', peekTaken() + 'px'); placePalette(); }
-// Not put anywhere, it's in the middle of the page (clear of the sidebar,
-// the search and the comments beside the page). Placed by its left edge,
-// without the buttons that come and go (a tool's colour, Delete), so
-// turning a tool on doesn't move the button you pressed.
-function paletteCentre(el) {
-  const W = $('.v-body').clientWidth, cl = $('#viewer').classList;
-  const L = cl.contains('side-open') ? $('#vSide').offsetWidth : 0, R = cl.contains('fside-open') ? $('#vFSide').offsetWidth : 0;
-  el.style.maxWidth = Math.max(200, W - L - R - 16) + 'px';
-  if (!el.offsetWidth) return;
-  const extra = ['#vpStyleGrp', '#vpDelete'].reduce((w, s) => { const b = $(s); return b.hidden ? w : w + b.offsetWidth + 4; }, 0);
-  const w = el.offsetWidth, tall = el.offsetHeight > 60, own = tall ? w : w - extra;
-  const cm = cmTaken(), room = own + 24 <= W - L - R - cm ? W - L - R - cm : W - L - R;
-  const x = L + (room - own) / 2;
-  el.style.left = Math.round(Math.max(L + 8, Math.min(W - R - 8 - own - (tall ? 0 : 90), x))) + 'px';
+// The page area, within .v-body: clear of the panels at its sides (L and R
+// are their widths), the bars above (T) and the panel below (H).
+function pageArea() {
+  const b = $('.v-body'), cl = $('#viewer').classList;
+  return { W: b.clientWidth, H: b.clientHeight - peekTaken(), T: topH(),
+    L: cl.contains('side-open') ? $('#vSide').offsetWidth : 0, R: cl.contains('fside-open') ? $('#vFSide').offsetWidth : 0 };
+}
+// Where something w by h goes along an edge: in its middle (the comments
+// beside the page left clear, if there's room); at the sides, clear of the
+// page rail, the scroll bar, 22px wide at the right. corner: the button it
+// tucks into, at the right along the top or the bottom.
+function edgeSpot(dock, w, h, corner) {
+  // (The bottom row keeps clear of an iPad's or iPhone's home bar.)
+  const safe = dock === 'bottom' ? parseFloat(getComputedStyle($('.v-body')).getPropertyValue('--safe-b')) || 0 : 0;
+  const A = pageArea(), wide = A.W - A.L - A.R;
+  if (dock === 'left' || dock === 'right') return { left: dock === 'left' ? A.L + 8 : A.W - w - (A.R ? A.R + 8 : 0) - 26, top: Math.max(A.T + 8, A.T + (A.H - A.T - h) / 2) };
+  const cm = cmTaken(), room = w + 24 <= wide - cm ? wide - cm : wide;
+  return { left: corner ? A.W - A.R - w - (A.R ? 34 : 16) : A.L + (room - w) / 2, top: dock === 'top' ? A.T + 8 : A.H - h - 16 - safe };
 }
 function placePalette() {
-  if (phoneMQ.matches) {
-    $('#vPalette').style.maxWidth = '';
-    const top = store.get('paletteSnap', 'bottom') === 'top';
-    [$('#vPalette'), $('#vpShow')].forEach(el => {
-      el.classList.remove('vertical', 'placed');
-      el.dataset.dock = '';
-      el.style.left = el.style.top = '';
-      el.classList.toggle('at-top', top);
-    });
-    return;
-  }
-  [$('#vPalette'), $('#vpShow')].forEach(el => el.classList.remove('at-top'));
-  const pos = store.get('palettePos', null);
-  const dock = pos && canDock() ? pos.dock || null : null;
-  [$('#vPalette'), $('#vpShow')].forEach(el => {
-    el.classList.toggle('vertical', !!dock && el.id === 'vPalette');
-    el.dataset.dock = dock || '';
-    if (!pos) {
-      el.style.left = el.style.top = el.style.maxHeight = ''; el.classList.remove('placed');
-      if (el.id === 'vPalette') paletteCentre(el);
-      return;
-    }
-    el.style.maxWidth = '';
-    el.classList.add('placed');
-    // Positions are within the page area (below the reader's top bar, and
-    // above the panel below the page, while it's open: pushed up, and a
-    // tall toolbar made shorter, scrolling, if it must).
-    const body = $('.v-body'), W = body.clientWidth, H = body.clientHeight - peekTaken(), w = el.offsetWidth || 60;
-    el.style.maxHeight = el.classList.contains('vertical') ? Math.max(120, H - $('#vTop').offsetHeight - 16) + 'px' : '';
-    const h = el.offsetHeight || 44;
-    const inset = $('#viewer').classList.contains('side-open') ? $('#vSide').offsetWidth : 0;
-    const rinset = $('#viewer').classList.contains('fside-open') ? $('#vFSide').offsetWidth : 0;
-    // (Clear of the page rail, the scroll bar, 22px wide at the right.)
-    const most = W - w - (rinset ? rinset + 34 : 26);
-    const left = dock === 'left' ? inset + 8 : dock === 'right' ? most : pos.x * W;
-    el.style.left = Math.max(inset + 8, Math.min(most, left)) + 'px';
-    const top = $('#vTop').offsetHeight + 8;
-    el.style.top = Math.max(top, Math.min(H - h - 8, pos.y * H)) + 'px';
+  if (DRAG.on) return;
+  const pal = $('#vPalette'), show = $('#vpShow'), row = $('#vPalRow'), body = $('.v-body');
+  const dock = paletteDock(), side = dock === 'left' || dock === 'right', top = dock === 'top';
+  row.hidden = !top || pal.hidden || pal.classList.contains('leaving');
+  if (top && pal.parentNode !== row) row.prepend(pal);
+  else if (!top && pal.parentNode !== body) body.insertBefore(pal, $('#vpStyleGrp'));
+  pal.classList.toggle('vertical', side);
+  pal.classList.toggle('in-bar', top);
+  show.classList.toggle('at-top', top);
+  show.classList.toggle('placed', side);
+  pal.dataset.dock = show.dataset.dock = dock;
+  [pal, show].forEach(el => {
+    el.style.left = el.style.top = el.style.maxHeight = '';
+    if (!el.offsetWidth || (el === pal ? top : !side)) return;
+    if (side) { const A = pageArea(); el.style.maxHeight = Math.max(120, A.H - A.T - 16) + 'px'; }
+    const p = edgeSpot(dock, el.offsetWidth, el.offsetHeight);
+    el.style.left = Math.round(p.left) + 'px';
+    if (side) el.style.top = Math.round(p.top) + 'px';
   });
+  optionsShow();
+}
+// Moved to an edge: it glides there from where it was.
+function dockTo(d, from) {
+  const el = $('#vPalette').hidden ? $('#vpShow') : $('#vPalette');
+  from = from || el.getBoundingClientRect();
+  if (d !== store.get('paletteDock', null)) setDock(d);
+  placePalette();
+  const to = el.getBoundingClientRect();
+  if (to.width && from.width && !LESS_MOTION.matches) el.animate([{ translate: (from.left - to.left) + 'px ' + (from.top - to.top) + 'px' }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  if (!$('#vBack').hidden) showBack();
 }
 // (Menus are placed to be seen whole: placeMenu.)
 $('#vPalette').addEventListener('pointerdown', ev => {
@@ -2425,38 +2512,20 @@ $('#vPalette').addEventListener('click', ev => {
   const t = ev.target.closest('button[data-tool]');
   // Pressing the tool in use again puts it down (back to reading).
   if (t) {
-    $('#vPalette').classList.remove('more-open');
-    $('#vpMore').setAttribute('aria-expanded', 'false');
     const on = toolOn(t.dataset.tool, V.tool);
     setTool(on ? 'read' : t.dataset.tool);
+    if (!on) openPanel();
     return;
   }
   const act = ev.target.closest('#vpUndo, #vpDelete');
   if (act && act.id === 'vpUndo' && !V.canUndo) toast('Nothing to undo. Hold the button for Redo.', 2500);
   else if (act && V.bus) V.bus.dispatch('editingaction', { source: null, name: { vpUndo: 'undo', vpDelete: 'delete' }[act.id] });
-  if (ev.target.closest('#vpMin')) tuckPalette(false);
-});
-// On a phone, More shows the less-used tools in the toolbar until one is
-// picked (or More is pressed again).
-$('#vpMore').addEventListener('click', () => {
-  const open = $('#vPalette').classList.toggle('more-open');
-  $('#vpMore').setAttribute('aria-expanded', String(open));
-  placePanel();
 });
 // Swipes: a quick flick of the toolbar towards its edge tucks it away; a
-// swipe in from that edge brings it back. Its edge: the side it's docked
-// at, else the top or bottom, whichever it's nearer. (The grip still moves
-// it; a flick isn't a tap on the button it started on.)
-function paletteEdge() {
-  const p = $('#vPalette'), dock = p.dataset.dock;
-  if (dock) return dock;
-  const r = (p.hidden ? $('#vpShow') : p).getBoundingClientRect();
-  if (!r.height) return store.get('paletteSnap', 'bottom') === 'top' ? 'top' : 'bottom';
-  return r.top + r.height / 2 < innerHeight / 2 ? 'top' : 'bottom';
-}
+// swipe in from that edge brings it back. (The grip moves it, and pressed
+// tucks it away; a flick isn't a tap on the button it started on.)
 function tuckPalette(open) {
-  $('#vPalette').dataset.edge = paletteEdge();
-  if (!open) hidePanel();
+  $('#vPalette').dataset.edge = paletteDock();
   // (Tucked away, its tool put down too, back to reading: left on, the
   // highlighter took every tap on the page, and a tap couldn't bring the
   // bars back.)
@@ -2473,11 +2542,12 @@ function tuckPalette(open) {
     f = ev.target.closest('#vpGrip') ? null : { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
   }, true);
   // (A flick can start a little way out from it too, on the page: with a
-  // finger, so a Pencil stroke near it isn't taken for one.)
+  // finger, so a Pencil stroke near it isn't taken for one; not under the
+  // top bar, where it would be a scroll.)
   const NEAR = 48;
   $('#vScroll').addEventListener('pointerdown', ev => {
     const p = $('#vPalette');
-    if (p.hidden || ev.pointerType !== 'touch' || ev.target.closest('#vPalette')) return;
+    if (p.hidden || paletteDock() === 'top' || ev.pointerType !== 'touch' || ev.target.closest('#vPalette')) return;
     const r = p.getBoundingClientRect();
     if (ev.clientX >= r.left - NEAR && ev.clientX <= r.right + NEAR && ev.clientY >= r.top - NEAR && ev.clientY <= r.bottom + NEAR) {
       f = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId, near: true };
@@ -2487,7 +2557,7 @@ function tuckPalette(open) {
     const s = f;
     f = null;
     if (!s || s.id !== ev.pointerId || $('#vPalette').hidden) return;
-    const dx = ev.clientX - s.x, dy = ev.clientY - s.y, edge = paletteEdge();
+    const dx = ev.clientX - s.x, dy = ev.clientY - s.y, edge = paletteDock();
     if (performance.now() - s.t > QUICK || toward(edge, dx, dy) < FLICK || across(edge, dx, dy) > toward(edge, dx, dy) * 0.8) return;
     // (Not the tap on whatever button the flick began on.)
     if (!s.near) {
@@ -2503,7 +2573,7 @@ function tuckPalette(open) {
   $('#vScroll').addEventListener('pointerdown', ev => {
     e0 = null;
     if (!gs || !$('#vPalette').hidden || ev.pointerType === 'mouse') return;
-    const r = $('#vScroll').getBoundingClientRect(), edge = paletteEdge();
+    const r = $('#vScroll').getBoundingClientRect(), edge = paletteDock();
     const d = { left: ev.clientX - r.left, right: r.right - ev.clientX, top: ev.clientY - Math.max(r.top, $('#vTop').getBoundingClientRect().bottom), bottom: r.bottom - ev.clientY }[edge];
     if (d >= 0 && d <= EDGE) e0 = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId, edge };
   }, true);
@@ -2515,97 +2585,102 @@ function tuckPalette(open) {
   }, true);
   window.addEventListener('pointerup', () => { e0 = null; }, true);
 })();
-$('#vpShow').addEventListener('click', ev => {
-  if ($('#vpShow').dataset.dragged) { delete $('#vpShow').dataset.dragged; return; }
-  tuckPalette(true);
-});
-// On a phone: the toolbar follows the finger (moved, not re-laid out, so it
-// keeps up), then glides to the top or the bottom, whichever is nearer.
-function snapDrag(ev, h, box, isShow) {
-  const x0 = ev.clientX, y0 = ev.clientY, base = isShow ? '' : 'translateX(-50%) ';
-  let moved = false;
-  try { h.setPointerCapture(ev.pointerId); } catch (err) { /* fine without */ }
-  const move = e => {
-    const dx = e.clientX - x0, dy = e.clientY - y0;
-    if (!moved && Math.hypot(dx, dy) < 5) return;
-    if (!moved) { moved = true; hidePanel(); box.style.transition = 'none'; }
-    box.style.transform = `${base}translate(${dx}px, ${dy}px)`;
-  };
-  const up = e => {
-    h.removeEventListener('pointermove', move);
-    h.removeEventListener('pointerup', up);
-    h.removeEventListener('pointercancel', up);
-    if (!moved) return;
-    if (isShow) h.dataset.dragged = '1';
-    const b = $('.v-body').getBoundingClientRect();
-    const before = box.getBoundingClientRect();
-    store.set('paletteSnap', e.clientY < b.top + b.height / 2 ? 'top' : 'bottom');
-    savePalettePlace();
-    box.style.transform = '';
-    placePalette();
-    const after = box.getBoundingClientRect();
-    // From where it was let go to its place.
-    box.style.transform = `${base}translate(${before.left - after.left}px, ${before.top - after.top}px)`;
-    void box.offsetWidth;
-    box.style.transition = 'transform .22s ease';
-    box.style.transform = '';
-    setTimeout(() => { box.style.transition = ''; }, 260);
-  };
-  h.addEventListener('pointermove', move);
-  h.addEventListener('pointerup', up);
-  h.addEventListener('pointercancel', up);
+// Dragged by its grip (or the button it's tucked into), the toolbar follows
+// the pointer, turned the way it will lie along the nearest edge, which
+// shows where it will land; let go, it glides there. Escape: back where it
+// was. (Moved within the row or the page area it began in until it's let
+// go: taken out of its place in the document, Safari would lose the drag.)
+const DRAG = { on: false, stop: null };
+function dockNear(x, y, was) {
+  const b = $('.v-body').getBoundingClientRect(), A = pageArea(), row = $('#vPalRow');
+  const far = { top: y - b.top - A.T + (row.hidden ? 0 : row.offsetHeight), bottom: b.top + A.H - y };
+  if (!phoneMQ.matches) { far.left = x - b.left - A.L; far.right = b.left + A.W - A.R - x; }
+  // (A little further to leave the edge it's at: no flicker between two.)
+  if (was in far) far[was] -= 24;
+  return Object.keys(far).sort((m, n) => far[m] - far[n])[0];
 }
-// Drag the palette by its grip (or the tucked-away button).
 [['#vpGrip', '#vPalette'], ['#vpShow', '#vpShow']].forEach(([handle, boxSel]) => {
-  const h = $(handle);
+  const h = $(handle), box = $(boxSel), whole = box !== h, land = $('#vpLand'), row = $('#vPalRow');
+  let dragged = 0;
   h.addEventListener('pointerdown', ev => {
-    if (phoneMQ.matches) { snapDrag(ev, h, $(boxSel), handle === '#vpShow'); return; }
-    const box = $(boxSel), r = box.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top, x0 = ev.clientX, y0 = ev.clientY;
-    let moved = false, frame = 0, last = null, dock = box.dataset.dock || null;
+    if (ev.button > 0 || DRAG.stop) return;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    let to = paletteDock(), last = null, frame = 0;
     try { h.setPointerCapture(ev.pointerId); } catch (err) { /* fine without */ }
     // (At most once a frame.)
-    const place = () => {
+    const follow = () => {
       frame = 0;
-      const e = last, b = $('.v-body').getBoundingClientRect(), W = b.width, H = b.height;
-      const x = e.clientX - b.left, y = e.clientY - b.top;
-      const inset = $('#viewer').classList.contains('side-open') ? $('#vSide').offsetWidth : 0;
-      const rinset = $('#viewer').classList.contains('fside-open') ? $('#vFSide').offsetWidth : 0;
-      const fromLeft = x - inset, fromRight = W - rinset - x;
-      const was = dock;
-      if (!canDock()) dock = null;
-      else if (dock === 'left' && fromLeft > UNDOCK_EDGE) dock = null;
-      else if (dock === 'right' && fromRight > UNDOCK_EDGE) dock = null;
-      if (!dock && canDock()) dock = fromLeft < DOCK_EDGE ? 'left' : fromRight < DOCK_EDGE ? 'right' : null;
-      // Turning from a row to a column (or back), it glides there.
-      if (dock !== was) {
-        box.classList.add('snapping');
-        clearTimeout(box.snapTimer);
-        box.snapTimer = setTimeout(() => box.classList.remove('snapping'), 220);
-      }
-      // Docked, the grip is at the top of the column, so follow the pointer.
-      store.set('palettePos', dock
-        ? { x: (x - dx) / W, y: (y - Math.min(dy, 18)) / H, dock }
-        : { x: (x - Math.min(dx, 14)) / W, y: (y - dy) / H });
-      placePalette();
+      to = dockNear(last.clientX, last.clientY, to);
+      const side = to === 'left' || to === 'right', A = pageArea();
+      if (whole) box.classList.toggle('vertical', side);
+      const op = box.offsetParent.getBoundingClientRect();
+      const gx = whole ? h.offsetLeft + h.offsetWidth / 2 : h.offsetWidth / 2, gy = whole ? h.offsetTop + h.offsetHeight / 2 : h.offsetHeight / 2;
+      // (Not under the top bar, unless it's from there.)
+      const low = box.parentNode === row ? -1e4 : A.T + 4;
+      box.style.left = last.clientX - op.left - gx + 'px';
+      box.style.top = Math.max(low, last.clientY - op.top - gy) + 'px';
+      const w = box.offsetWidth, hh = box.offsetHeight, bar = to === 'top' && whole;
+      row.classList.toggle('landing', bar && !row.hidden);
+      land.hidden = bar && !row.hidden;
+      land.classList.toggle('bar', bar);
+      const p = bar ? { left: 0, top: A.T } : edgeSpot(to, w, hh, !whole);
+      Object.assign(land.style, { left: p.left + 'px', top: p.top + 'px', width: (bar ? A.W : w) + 'px', height: (bar ? h.offsetHeight + 9 : hh) + 'px', borderRadius: bar ? '0' : getComputedStyle(box).borderRadius });
     };
     const move = e => {
-      if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
-      if (!moved) hidePanel();
-      moved = true;
+      if (e.pointerId !== ev.pointerId) return;
+      if (!DRAG.on) {
+        if (Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return;
+        DRAG.on = true;
+        $('#vpPanel').hidden = $('#vpStyleGrp').hidden = true;
+        // (The row keeps its height, empty, till it's let go.)
+        row.style.height = row.hidden ? '' : row.offsetHeight + 'px';
+        box.classList.remove('in-bar', 'placed', 'at-top');
+        box.classList.add('dragging');
+        box.style.maxHeight = '';
+      }
       last = e;
-      if (!frame) frame = requestAnimationFrame(place);
+      if (!frame) frame = requestAnimationFrame(follow);
     };
-    const up = () => {
-      if (frame) { cancelAnimationFrame(frame); place(); }
+    const end = how => {
+      if (frame) { cancelAnimationFrame(frame); follow(); }
       h.removeEventListener('pointermove', move);
       h.removeEventListener('pointerup', up);
-      h.removeEventListener('pointercancel', up);
-      if (moved && handle === '#vpShow') h.dataset.dragged = '1';
-      if (moved) savePalettePlace();
+      h.removeEventListener('pointercancel', gone);
+      window.removeEventListener('keydown', esc, true);
+      DRAG.stop = null;
+      if (!DRAG.on) return;
+      dragged = Date.now();
+      const from = box.getBoundingClientRect();
+      DRAG.on = false;
+      land.hidden = true;
+      row.classList.remove('landing');
+      row.style.height = '';
+      box.classList.remove('dragging');
+      dockTo(how === 'up' ? to : paletteDock(), from);
     };
+    const up = e => { if (e.pointerId === ev.pointerId) end('up'); };
+    const gone = e => { if (e.pointerId === ev.pointerId) end('cancel'); };
+    const esc = e => { if (e.key === 'Escape' && DRAG.on) { e.preventDefault(); e.stopImmediatePropagation(); end('cancel'); } };
+    DRAG.stop = end;
     h.addEventListener('pointermove', move);
     h.addEventListener('pointerup', up);
-    h.addEventListener('pointercancel', up);
+    h.addEventListener('pointercancel', gone);
+    window.addEventListener('keydown', esc, true);
+  });
+  // Pressed, not dragged: tucked away, or back.
+  h.addEventListener('click', ev => {
+    if (Date.now() - dragged < 400) return;
+    tuckPalette(!whole);
+    const f = whole ? $('#vpShow') : $('#vpGrip');
+    if (!ev.detail) setTimeout(() => f.focus({ preventScroll: true }), whole ? 340 : 0);
+  });
+  h.addEventListener('keydown', ev => {
+    const d = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }[ev.key];
+    if (!d || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (phoneMQ.matches && (d === 'left' || d === 'right')) return;
+    dockTo(d);
+    h.focus({ preventScroll: true });
   });
 });
 window.addEventListener('resize', () => { if (!$('#viewer').hidden) placePalette(); });
@@ -5476,7 +5551,7 @@ function fitMarkBar(tb) {
   if (v.classList.contains('side-open')) keep(Math.max(lo, $('#vSide').getBoundingClientRect().right + 8), hi);
   if (v.classList.contains('fside-open')) keep(lo, Math.min(hi, $('#vFSide').getBoundingClientRect().left - 8));
   const pal = $('#vPalette'), p = pal.getBoundingClientRect();
-  if (!pal.hidden && pal.dataset.dock && p.top < b.bottom && p.bottom > b.top) {
+  if (!pal.hidden && /left|right/.test(pal.dataset.dock || '') && p.top < b.bottom && p.bottom > b.top) {
     if (pal.dataset.dock === 'left') keep(Math.max(lo, p.right + 8), hi); else keep(lo, Math.min(hi, p.left - 8));
   }
   const dx = b.left < lo || b.width > hi - lo ? lo - b.left : b.right > hi ? hi - b.right : 0;
@@ -6592,6 +6667,7 @@ function showBar(ed, boxed) {
   document.querySelectorAll('#vPages svg.ll-glow').forEach(v => v.classList.remove('ll-glow'));
   if (!ed || !ed.div) return;
   ed.div.classList.add('bar-on');
+  paletteState();
   if (!isInk(ed)) return;
   if (boxed) { ed.div.classList.add('ll-boxed'); inkTurnKnob(ed.div); return; }
   const page = ed.div.closest('.page'), v = page && drawnSvg(page, ed.div.getBoundingClientRect());
@@ -8470,17 +8546,17 @@ const bareTap = el => !el.closest('button, a, input, select, textarea, summary, 
     $('#vScroll').scrollTo({ top: 0, behavior: LESS_MOTION.matches ? 'auto' : 'smooth' });
   });
 });
-// The page number, for a moment, at the bottom (above the markup toolbar
-// if that's in the way). Not while dragging the scroll bar, which shows it.
+// The page number (or the zoom: zoomPill), for a moment, at the bottom
+// (above the markup toolbar if that's in the way). Not while dragging the scroll bar, which shows it.
 function showPagePill(n, total) {
   const pill = $('#vPagePill');
-  if (RAIL.drag || $('#viewer').hidden || !total) return;
-  pill.textContent = n + ' / ' + total;
+  if (RAIL.drag || $('#viewer').hidden || (total != null && !total)) return;
+  pill.textContent = total == null ? n : n + ' / ' + total;
   pill.style.bottom = '';
   pill.classList.add('show');
   const r = pill.getBoundingClientRect();
   let bottom = null;
-  [$('#vPalette'), $('#vpShow'), $('#vBack')].forEach(o => {
+  [$('#vPalette'), $('#vpShow'), $('#vpStyleGrp'), $('#vpPanel'), $('#vBack')].forEach(o => {
     if (o.hidden) return;
     const q = o.getBoundingClientRect();
     if (q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top) {
@@ -8625,10 +8701,10 @@ $('#vPeekNotes').addEventListener('focusin', ev => {
   setTimeout(go, 600);
 });
 if (window.visualViewport) { visualViewport.addEventListener('resize', kbFit); visualViewport.addEventListener('scroll', kbFit); }
-const keepBars = () => !TOUCH_UI.matches || !$('#vFind').hidden || sideOpen() || fsideOpen() || !$('#vComment').hidden || !$('#vpPanel').hidden || $('#vShare').open || $('#vRLMenu').open || V.selected;
+const keepBars = () => !TOUCH_UI.matches || !$('#vFind').hidden || sideOpen() || fsideOpen() || !$('#vComment').hidden || panelOpen() || $('#vShare').open || $('#vRLMenu').open || V.selected;
 // Something open that a tap on the page puts away, as it's pressed (it's
 // gone by the time the tap is known for one): that tap does only that.
-const tapCloses = () => !$('#vComment').hidden || !$('#vProof').hidden || !$('#vpPanel').hidden || !!V.selected || !!document.querySelector('#viewer details.menu[open], #vTone, #linkMenu, #openMenu, #tabsMenu, .cc-card, #vRegion:not([hidden])') || !!(QUOTE.el && !QUOTE.el.hidden && !$('#viewer').classList.contains('bars-hidden'));
+const tapCloses = () => !$('#vComment').hidden || !$('#vProof').hidden || panelOpen() || !!V.selected || !!document.querySelector('#viewer details.menu[open], #vTone, #linkMenu, #openMenu, #tabsMenu, .cc-card, #vRegion:not([hidden])') || !!(QUOTE.el && !QUOTE.el.hidden && !$('#viewer').classList.contains('bars-hidden'));
 // (With the bars hidden, a tap on a passage selected still brings them back.)
 window.addEventListener('pointerdown', () => { BARS.closes = tapCloses(); }, true);
 // (Scrolling leaves them as they are: only a tap hides or shows them.)
@@ -8764,6 +8840,7 @@ function doubleTapZoom(x, y, before) {
     const fit = V.viewer.currentScale, r0 = page.getBoundingClientRect();
     const was = { left: r0.left, top: r0.top, width: r0.width, page };
     V.viewer.currentScaleValue = 'page-width';
+    zoomPill();
     // (On a phone held upright the whole page and the page's width are the
     // same size: skip on to the column.)
     if (Math.abs(V.viewer.currentScale - fit) <= 0.02) { settle(); doubleTapZoom(x, y, was); return; }
@@ -8774,6 +8851,7 @@ function doubleTapZoom(x, y, before) {
     tapZoomGlide(page, () => {
       V.viewer.currentScaleValue = 'page-fit';
       V.viewer.scrollPageIntoView({ pageNumber: +page.dataset.pageNumber });
+      zoomPill();
     }, before);
     return;
   }
@@ -8827,6 +8905,7 @@ const zoomBy = (factor, x, y) => {
   V.zoomAt = true;
   try { V.viewer.updateScale({ scaleFactor: factor, origin: [x == null ? r.left + r.width / 2 : x, y == null ? r.top + r.height / 2 : y], drawingDelay: 300 }); }
   finally { V.zoomAt = false; }
+  zoomPill();
 };
 // (Library, chosen: the library, even from a draft opened in Reviews; Esc
 // goes back to where you came from.)
@@ -8852,20 +8931,45 @@ function tabsIn(box) {
     requestAnimationFrame(() => tabsIn(was ? $('#tabs') : $('#vTabs')));
   }).observe(vw, { attributes: true, attributeFilter: ['hidden'] });
 }
-$('#vZoomIn').addEventListener('click', () => { if (V.doc) V.viewer.increaseScale(); });
-$('#vZoomOut').addEventListener('click', () => { if (V.doc) V.viewer.decreaseScale(); });
-// The zoom level is also the fit button: each tap goes on to the next of
-// the whole page, the page's width, and actual size (100%).
-const FITS = [['page-fit', 'the whole page'], ['page-width', 'the page\u2019s width'], ['page-actual', 'actual size']];
-function zoomLabel(preset) {
-  const b = $('#vZoomLevel'), i = FITS.findIndex(([v]) => v === preset), next = FITS[(i + 1) % FITS.length];
-  b.title = 'Fit ' + next[1];
-  b.setAttribute('aria-label', 'Zoom ' + b.textContent + ', fit ' + next[1]);
+// Page and zoom (#vView, in the bar): the page, to go to another; the zoom;
+// and the page's fits. Neither number stays in the bar: each shows on the
+// page for a moment as it changes.
+function pageShown(n, total) {
+  const inp = $('#vPageNo');
+  $('#vPage').textContent = total ? 'of ' + total : '';
+  if (document.activeElement !== inp) inp.value = total ? n : '';
 }
-$('#vZoomLevel').addEventListener('click', () => {
+function zoomPill() {
+  if (V.doc && !$('#vView').open) showPagePill(Math.round(V.viewer.currentScale * 100) + '%');
+}
+function zoomStep(up) {
   if (!V.doc) return;
-  const i = FITS.findIndex(([v]) => v === V.viewer.currentScaleValue);
-  V.viewer.currentScaleValue = FITS[(i + 1) % FITS.length][0];
+  if (up) V.viewer.increaseScale(); else V.viewer.decreaseScale();
+  zoomPill();
+}
+function fitShown(preset) {
+  // (As a paper opens: the page's width, up to 125%.)
+  if (preset === 'auto' && V.viewer && V.viewer.currentScale < 1.25) preset = 'page-width';
+  document.querySelectorAll('#vView [data-fit]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.fit === preset)));
+}
+$('#vZoomIn').addEventListener('click', () => zoomStep(true));
+$('#vZoomOut').addEventListener('click', () => zoomStep(false));
+$('#vView').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-fit]');
+  if (b && V.doc) V.viewer.currentScaleValue = b.dataset.fit;
+});
+$('#vView').addEventListener('toggle', () => { if (V.doc) pageShown(V.viewer.currentPageNumber, V.viewer.pagesCount); });
+$('#vPageNo').addEventListener('focus', ev => ev.target.select());
+$('#vPageNo').addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' || !V.doc) return;
+  ev.preventDefault();
+  const n = parseInt(ev.target.value, 10);
+  if (!(n >= 1 && n <= V.viewer.pagesCount)) { toast('This paper has pages 1 to ' + V.viewer.pagesCount + '.', 2500); ev.target.select(); return; }
+  ev.target.blur();
+  $('#vView').open = false;
+  if (n === V.viewer.currentPageNumber) return;
+  pushBack();
+  V.viewer.currentPageNumber = n;
 });
 
 // Search in the paper with PDF.js's find controller: every match is

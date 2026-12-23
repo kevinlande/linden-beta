@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.15';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -3965,7 +3965,7 @@ function placeMenu(d) {
   const list = d.querySelector('.menu-list');
   if (!list) return;
   d.classList.remove('right', 'up');
-  list.style.maxHeight = list.style.overflowY = '';
+  list.style.maxHeight = list.style.overflowY = list.style.translate = '';
   let clip = d.parentElement;
   while (clip && clip !== document.body && !/(auto|scroll|hidden|clip)/.test(getComputedStyle(clip).overflowY)) clip = clip.parentElement;
   // (A fixed menu, or one in a strip too short to hold it, goes by the window.)
@@ -3973,6 +3973,9 @@ function placeMenu(d) {
   if (!c || c.height < 200) c = { top: 0, bottom: window.innerHeight, right: window.innerWidth };
   const top = Math.max(c.top, 0) + 8, bottom = Math.min(c.bottom, window.innerHeight) - 8, right = Math.min(c.right, window.innerWidth) - 8;
   if (list.getBoundingClientRect().right > right) d.classList.add('right');
+  // (Wider than there's room for on that side, as on a phone: moved across.)
+  const off = list.getBoundingClientRect().left;
+  if (off < 8) list.style.translate = (8 - off) + 'px 0';
   const scrolls = clip && clip !== document.body && clip.scrollHeight > clip.clientHeight;
   let s = d.getBoundingClientRect();
   // (Its button out of sight, opened from the keyboard say: brought into view.)

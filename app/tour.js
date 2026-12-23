@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-23.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-23.15';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -60,7 +60,7 @@ const FEATURES = [
     ['Papers in tabs', 'Several papers open at once; going back to the library keeps them open. Reader, in the library\u2019s toolbar, goes back to them; its count lists them, with a picture of each first page, as the count beside Reader does in the reader.', 'Reader, in the library\u2019s toolbar; the tabs along the top of the reader', 'path:M3.5 9h17v10.5h-17zM3.5 9V6a1 1 0 0 1 1-1H10l1.5 4M11.5 9V6a1 1 0 0 1 1-1H18l1.5 4', 'tabs open'],
     ['A start page', 'With no paper open, the reader lists the papers you closed lately, those read lately on your other devices (where you got to there), and your reading list. + opens a new tab to it.', 'Reader, with no paper open; + beside the paper tabs', '#vNewTab', 'new tab empty start safari recently closed reopen history'],
     ['Search in the paper', 'Find words in the paper, in your highlights and the PDF\u2019s notes, or in your notes, in a panel at the right; each result shows the words around it.', '\u2318F, or the magnifier at the right end of the bar', '#vFindBtn', 'find text search notes highlights annotations marks matches'],
-    ['Zoom and fit', 'Pinch, double-tap, or + and \u2212. Click or tap the percentage to fit the whole page, the page\u2019s width, or actual size.', 'The reader\u2019s toolbar', 'path:M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.2-4.2M11 8.5v5M8.5 11h5', 'size width fit'],
+    ['Zoom and fit', 'Pinch, double-tap, or + and \u2212. Page and zoom also fits the whole page or its width, and goes to a page by its number.', 'Page and zoom, in the reader\u2019s toolbar', 'path:M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.2-4.2M11 8.5v5M8.5 11h5', 'size width fit percentage page number go to jump'],
     ['Page tone', 'Light, sepia, dark or dark sepia pages, and a Warmth slider; the PDF isn\u2019t changed. A tap on the moon switches between your last two.', 'The moon in the reader\u2019s toolbar: rest the pointer on it (on an iPad or iPhone, hold it)', '#vDarkBtn', 'dark mode night sepia warmth'],
     ['Split screen', 'A second view of the paper below, to scroll on its own (to the references, say).', 'The split button in the reader\u2019s toolbar', '#vSplitBtn', 'two views'],
     ['Links inside the paper', 'Go to a reference or figure, or look at it in a panel without losing your place; Back to page n brings you back.', 'Click or tap a link', '#vBackGo', 'references figures'],
@@ -82,7 +82,7 @@ const FEATURES = [
     ['Eraser', 'Rub out marks, or just part of a highlight.', 'The eraser (E) in the markup toolbar', '#vPalette [data-tool="eraser"]', 'delete remove'],
     ['Undo and redo', 'Step back and forward through your changes.', 'Undo, in the markup toolbar: hold it for Redo', '#vpUndo'],
     ['Copy a region', 'Drag a box to copy its text or a picture of it, share it, or add a picture of it to your notes, with its page.', 'Select marks (V) in the markup toolbar', '#vPalette [data-tool="select"]', 'screenshot snapshot figure'],
-    ['A toolbar that moves', 'Drag the markup toolbar anywhere, or tuck it away.', 'Its grip, and the arrow at its end', '#vpGrip', 'palette'],
+    ['A toolbar that moves', 'Drag the markup toolbar to the left, right or bottom of the page, or up into the top bar. Click or tap its handle to tuck it away.', 'The dots at its end', '#vpGrip', 'palette grip handle move dock hide'],
     ['Annotations', 'Every highlight and comment in a paper, by colour: go to one, copy them with the citation (Summary), or add them to your notes.', 'Annotations, in the reader\u2019s sidebar', '#vSide [data-vtab="marks"]', 'highlights marks export comments summary for ai claude to notes to report'],
   ] },
   { area: 'Notes', items: [
@@ -218,7 +218,7 @@ const TOUR_STEPS = [
   { sel: '#vSide', title: 'Your notes', text: 'Your notes on the paper, beside it (\u2325N), the same as in its details. Add to notes puts a passage or a comment here with its page; Cite (\u2303\u2318C) cites a work where you\u2019re typing.', before: () => readerSide('notes') },
   { sel: '#vSide', title: 'Quote and cite', text: 'Select a passage: Quote (\u2325C) copies it with its page and citation; a colour highlights it; Add to notes quotes it in your notes; Comment opens a comment on it. The Citation tab copies the paper\u2019s citation.', before: () => readerSide('info') },
   { sel: '#vSide', title: 'Cited here and related', text: 'Every work the paper cites, yours marked, the others to add with +; and works like it, in your library and not. Rest the pointer on a citation for its card.', before: () => readerSide('related') },
-  { sel: '#vTools, .v-tools', title: 'Reading view', text: 'Search (\u2318F): the paper\u2019s text, highlights and your notes, in a panel on the right, with \u2039 \u203a to step through them. Page tone, split screen, and the zoom: click or tap the percentage to fit the page or its width.' },
+  { sel: '#vTools, .v-tools', title: 'Reading view', text: 'Search (\u2318F): the paper\u2019s text, highlights and your notes, in a panel on the right, with \u2039 \u203a to step through them. Page tone, split screen, and Page and zoom: go to a page, or fit it.' },
   { sel: '#vSide', title: 'Outline, pages and bookmarks', text: 'Jump by chapter; edit the outline, or make one from the Contents. Pages turns or splits pages; Bookmarks lists pages you\u2019ve marked.', before: () => readerSide('outline') },
   { sel: '#vShare', title: 'Share', text: 'Send the PDF to Mail or any app with its citation, or download it; Clean leaves out your marks. Print or export\u2026 (\u2318P) does some pages, a chapter, or comments written out.' },
   { title: 'That\u2019s the tour', text: 'Start by adding a paper with + (or drop a PDF on it), and open one with Read. To cite in Word (and add works found online as you write), install the add-in from Settings \u203a Extensions. Everything else is in Features, at the foot of the sidebar.' },
