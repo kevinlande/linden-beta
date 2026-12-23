@@ -19,7 +19,7 @@
  */
 (function (root) {
   'use strict';
-  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-23.09';
+  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-23.10';
   const READING_FILE = 'reading-list.json',
     INBOX_FOLDER = 'Inbox', INBOX_FILE = 'LibLande inbox.bib', BACKUP_FOLDER = 'Backups';
   const READING_GROUP = '★ Reading List';
@@ -529,7 +529,7 @@
       const base = m.name.replace(/\.bib$/i, '');
       const copy = await S.copy(m.id, folder.id, base + ' ' + (when || fileTime()) + '.bib', 'id,size');
       if (!copy || String(copy.size) !== String(m.size)) throw new Error('Linden Beta couldn’t make a backup copy, so it didn’t save.');
-      return folder;
+      return Object.assign({}, folder, { copyId: copy.id });
     }
     // Which copies of the file are kept: the newest KEEP_RECENT, then the
     // newest of each day for KEEP_DAYS days, then of each week for
@@ -556,13 +556,19 @@
     // file changed while this ran, its side effects are undone and it runs
     // again on the new text; after 3 tries, nothing is saved.
     // step(what), if given, hears each step as it starts.
-    async function changeFile(id, change, when, step) {
+    // (early: the backup is made while the change is worked out, for one that
+    // does nothing but that; let go again if there's nothing to save.)
+    async function changeFile(id, change, when, step, early) {
       step = step || (() => {});
       for (let attempt = 0; attempt < 3; attempt++) {
         step('Reading your .bib file');
         const { m, text } = await read(id);
         step('Making the changes');
-        const out = await change(text, m);
+        const copying = early ? backup(m, when).then(folder => ({ folder }), error => ({ error })) : null;
+        const unused = () => { if (copying) copying.then(c => c.folder && S.trash(c.folder.copyId)).catch(() => {}); };
+        let out;
+        try { out = await change(text, m); } catch (e) { unused(); throw e; }
+        if (!out || out.text == null || out.text === text) unused();
         if (!out || out.text == null || out.text === text) return Object.assign({ m }, out || {});
         // (The backup first, then the check right before writing, so a
         // change made meanwhile, as by BibDesk, has as little time as can
@@ -570,7 +576,7 @@
         let folder;
         try {
           step('Making a backup copy');
-          folder = await backup(m, when);
+          if (copying) { const c = await copying; if (c.error) throw c.error; folder = c.folder; } else folder = await backup(m, when);
         } catch (e) {
           if (out.undo) await out.undo();
           throw e;
@@ -774,7 +780,7 @@
       req = Object.assign({}, req, { set: texSafe(Object.assign({}, req.set || {})) });
       const id = req.where === 'inbox' ? await inboxFile(false) : await mainBibId();
       if (!id) throw new Error('Linden Beta couldn’t find the file to edit.');
-      const out = await changeFile(id, async (text, m) => run('saveEntry', text, req, m.name, req.where !== 'inbox' ? Date.parse(m.modifiedTime) : null), req.backupName);
+      const out = await changeFile(id, async (text, m) => run('saveEntry', text, req, m.name, req.where !== 'inbox' ? Date.parse(m.modifiedTime) : null), req.backupName, null, true);
       if (!out.text) return { stamp: Date.parse(out.m.modifiedTime), unchanged: true, hash: out.hash, already: !!out.already };
       return { stamp: out.stamp, hash: out.hash, groupsHash: out.groupsHash };
     });
@@ -1058,7 +1064,7 @@
       return serial(async () => {
       const items = (req.items || []).map(x => Object.assign({}, x, x.set ? { set: texSafe(Object.assign({}, x.set)) } : {}));
       const adds = (req.adds || []).map(a => Object.assign({}, a, { fields: texSafe(Object.assign({}, a.fields)) }));
-      const out = await changeFile(await mainBibId(), text => run('saveMany', text, items, req.modified, adds, req.removes || []), req.backupName, step);
+      const out = await changeFile(await mainBibId(), text => run('saveMany', text, items, req.modified, adds, req.removes || []), req.backupName, step, true);
       // (sets: the fields as they were written, a bare & made \&.)
       return { stamp: out.stamp || null, hashes: out.hashes || {}, skipped: out.skipped || [], gh: out.gh || null, sets: Object.fromEntries(items.filter(x => x.set).map(x => [x.key, x.set])) };
       });

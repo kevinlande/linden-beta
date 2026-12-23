@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.09';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.10';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -888,6 +888,8 @@
     // The open library's works, read from its .bib, for a sync, with the
     // .bib's stamp (which zoteroCheck compares).
     async zoteroBib() {
+      // (With the edits just made.)
+      if (freshOutbox().length && online() && !signInWanted()) { try { await flushOutbox(); } catch (e) { /* tried */ } }
       const w = await builder.look({});
       if (!w.configured) throw new Error('No library is set up.');
       return { name: w.bib.name, stamp: w.bib.modifiedTime, entries: parseBib_(await builder.textAt(w.bib.id, w.bib.modifiedTime))[0] };
@@ -959,6 +961,7 @@
     // kept in settings.json. A library built from other ones goes to the
     // Drive trash, and is built again.
     async saveSettings(bibLink, papersLink) {
+      await allSaved();
       const bibId = idFromLink(bibLink);
       if (!bibId) throw new Error('Paste the link to your .bib file. In Google Drive, right-click the file and choose Share, then Copy link.');
       let bib;
@@ -983,6 +986,7 @@
     // from now on; or one used before, back again (edits.js).
     // (parent: the folder it goes in; none, the top of My Drive or Dropbox.)
     async createLibrary(name, parent) {
+      await allSaved();
       const made = await edits.createLibrary({ name, parent });
       lastBuilt = null; window.LIBLANDE_BUILT = null;
       return Object.assign(await SERVER.getStatus(), { created: made });
@@ -990,15 +994,16 @@
     // A new library from a Zotero export (or another .bib): its PDFs
     // uploaded and filed, its entries linked to them (edits.js).
     async importLibrary(req) {
+      await allSaved();
       const made = await edits.importLibrary(req);
       lastBuilt = null; window.LIBLANDE_BUILT = null;
       return Object.assign(await SERVER.getStatus(), { imported: made });
     },
-    copyToLibrary(req) { return edits.copyToLibrary(req); },
+    copyToLibrary: inOrder(req => edits.copyToLibrary(req)),
     // The Trash (edits.js): LibLande/trash.json and LibLande/Trash.
     getTrash() { return edits.getTrash(); },
-    trashEntry(req) { return edits.trashEntry(req); },
-    restoreEntry(req) { return edits.restoreEntry(req); },
+    trashEntry: inOrder(req => edits.trashEntry(req)),
+    restoreEntry: inOrder(req => edits.restoreEntry(req)),
     trashThing(req) { return edits.trashThing(req); },
     untrashThing(req) { return edits.untrashThing(req); },
     forgetTrash(req) { return edits.forgetTrash(req); },
@@ -1030,6 +1035,7 @@
     },
     async forgetLibrary(bibId) { await edits.forgetLibrary({ bibId }); return SERVER.getStatus(); },
     async switchLibrary(bibId, papersId) {
+      await allSaved();
       try { await edits.useLibrary({ bibId, papersId }); } catch (e) {
         // (Limited access: a library whose .bib Linden Beta wasn't given.)
         if (access === 'limited' && (e.status === 404 || e.status === 403)) throw new Error('Linden Beta hasn\u2019t been given that library\u2019s .bib. Add it with Add an existing library, in Settings \u203a Library.');
@@ -1047,12 +1053,12 @@
       if (req.uploadId) { const e = new Error('You\u2019re offline.'); e.offline = true; throw e; }
       return { queued: true, key: req.key, hash: null, file: null };
     }),
-    attachPdf(req) { return edits.attachPdf(req); },
+    attachPdf: inOrder(req => edits.attachPdf(req)),
     createGroup: later('createGroup', () => ({ queued: true })),
     readingOps: later('readingOps', req => ({ queued: true, reading: offlineLists.reading(req) })),
     renameKey: later('renameKey', req => ({ queued: true, hash: null, gh: null, reading: offlineLists.renameKey(req.key, String(req.newKey).trim()) })),
-    saveEntries(req) { return edits.saveEntries(req); },
-    changeGroup(req) { return edits.changeGroup(req); },
+    saveEntries: inOrder(req => edits.saveEntries(req)),
+    changeGroup: inOrder(req => edits.changeGroup(req), true),
     // Details for a DOI, from Crossref (as Code.gs's lookupDoi).
     lookupDoi(input) { return lookupDoi(input); },
     // An export's folder, LibLande/Exports/<name>, with references.bib and
@@ -1192,8 +1198,59 @@
   };
   window.liblandeDiscardStuck = id => { store.set('outboxStuck', store.get('outboxStuck', []).filter(x => x.id !== id)); window.dispatchEvent(new CustomEvent('liblande-waiting', {})); return true; };
   window.liblandeSendNow = () => { laterAt = 0; return flushOutbox(); };
-  function keepForLater(name, args) {
-    freshOutbox().push({ name, args, at: Date.now(), id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8) });
+  // Edits saved at once (soon): kept here first, shown as made, and sent a
+  // moment later, what's made meanwhile with them, in one save. The tab
+  // that made one sends it (another only after a minute), as it's the one
+  // that must hear what the publication became.
+  // (The same tab still when the page is loaded again.)
+  const TAB = (() => {
+    const make = Math.random().toString(36).slice(2, 10);
+    try { const was = sessionStorage.getItem('liblande.pages.tab'); if (!was) sessionStorage.setItem('liblande.pages.tab', make); return was || make; } catch (e) { return make; }
+  })();
+  const SOON = 1000, FRESH = 60 * 1000;
+  const inHand = x => !!x.soon && Date.now() - x.at < FRESH;
+  let soonTimer = 0;
+  const sendSoon = () => {
+    clearTimeout(soonTimer);
+    // (One made just as a send was ending: sent after it.)
+    soonTimer = setTimeout(() => {
+      soonTimer = 0;
+      flushOutbox().catch(() => {}).then(() => { if (!soonTimer && online() && !signInWanted() && Date.now() >= laterAt && freshOutbox().some(x => x.soon && x.tab === TAB)) sendSoon(); });
+    }, SOON);
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && soonTimer && freshOutbox().some(x => x.tab === TAB)) flushOutbox().catch(() => {}); });
+  // What this page's own saves made of a publication (its fingerprint
+  // before: after), so a change made before the page heard is checked
+  // against what the last one left. Under '', the static groups'. (For
+  // this page only: one opened again may show the library as it was.)
+  const moved = new Map();
+  let movedN = 0;
+  const became = (key, from, to) => { if (from && to && from !== to) moved.set(key + '\n' + from, { to, n: ++movedN }); };
+  const forward = (key, h) => {
+    for (let n = 0; h;) { const m = moved.get(key + '\n' + h); if (!m || m.n <= n) break; h = m.to; n = m.n; }
+    return h;
+  };
+  const forwardReq = req => {
+    if (!req || typeof req !== 'object') return req;
+    const one = r => (r && r.key && r.expectHash ? Object.assign({}, r, { expectHash: forward(r.key, r.expectHash) }) : r);
+    const out = one(req) === req ? Object.assign({}, req) : one(req);
+    if (out.expectGroupsHash) out.expectGroupsHash = forward('', out.expectGroupsHash);
+    ['items', 'removes'].forEach(k => { if (Array.isArray(out[k])) out[k] = out[k].map(one); });
+    return out;
+  };
+  // Everything else that reads or changes the .bib: after the edits kept.
+  // must: not at all while some are still waiting (another library opened,
+  // say, which they aren't for).
+  function inOrder(fn, must) {
+    return async (...args) => {
+      if (freshOutbox().length && online() && !signInWanted()) { try { await flushOutbox(); } catch (e) { /* tried */ } }
+      if (must && freshOutbox().length) throw new Error('Changes to your library are still being saved. Try again in a moment.');
+      return fn(...(args.length ? [forwardReq(args[0])].concat(args.slice(1)) : args));
+    };
+  }
+  const allSaved = inOrder(() => null, true);
+  function keepForLater(name, args, soon) {
+    freshOutbox().push(Object.assign({ name, args, at: Date.now(), id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }, soon ? { soon: true, tab: TAB } : {}));
     store.set('outbox', outbox);
     // (Not kept: this device's storage is full. Said, not left to seem saved.)
     if (!store.get('outbox', []).some(x => x.id === outbox[outbox.length - 1].id)) {
@@ -1203,12 +1260,22 @@
       throw e;
     }
     window.dispatchEvent(new CustomEvent('liblande-waiting', { detail: { waiting: outbox.length } }));
+    return outbox[outbox.length - 1].id;
   }
   // (Made in Drive first: anything kept from before, so the order holds.)
   // (A sign-in wanted and not come: as offline, for changes.)
   const signInWanted = () => !!window.LIBLANDE_SIGNIN_WAIT;
   function later(name, offline) {
     return async (...args) => {
+      // (An edit to be saved at once: soon, from the page.)
+      if (args[0] && args[0].soon) {
+        const req = Object.assign({}, args[0]);
+        delete req.soon;
+        args = [req].concat(args.slice(1));
+        if (online() && !signInWanted() && req.where !== 'inbox' && req.expectHash) {
+          try { const id = keepForLater(name, args, true); sendSoon(); return { queued: true, soon: true, id }; } catch (e) { /* no room for it here: saved now, as below */ }
+        }
+      }
       if (online() && !signInWanted() && freshOutbox().length) { try { await flushOutbox(); } catch (e) { /* tried */ } }
       // (The answer first: a change that can't be kept offline says so,
       // and isn't kept.)
@@ -1219,7 +1286,7 @@
       };
       if (!online() || signInWanted() || freshOutbox().length) return keep();
       try {
-        const res = await edits[name](...args);
+        const res = await edits[name](...[forwardReq(args[0])].concat(args.slice(1)));
         offlineLists.update(res);
         return res;
       } catch (e) {
@@ -1273,9 +1340,41 @@
   function flushOutbox() {
     if (flushing) return flushing;
     if (!freshOutbox().length || !online() || signInWanted()) return Promise.resolve();
+    if (outbox.every(x => inHand(x) && x.tab !== TAB)) return Promise.resolve();
+    clearTimeout(soonTimer); soonTimer = 0;
     const work = async () => {
-      let saved = 0;
-      const failed = [], hashes = {};
+      let saved = 0, late = 0, stamp = null, groupsNow = null;
+      const failed = [], hashes = {}, done = [], alone = new Set();
+      const idsOf = x => x.ids || [x.id];
+      const isDone = x => { const n = idsOf(x).length; saved += n; if (!inHand(x)) late += n; done.push(...idsOf(x)); };
+      // (Edits to fields only, one after another: sent as one save.)
+      const plain = x => {
+        const r = x.name === 'saveEntry' && x.args && x.args[0], g = (r && r.groups) || {};
+        return !!r && !!x.id && r.where !== 'inbox' && !!r.expectHash && !(g.add || []).length && !(g.remove || []).length && !(g.create || []).length && !alone.has(x.id);
+      };
+      // Those at the front of the queue, the ones to the same publication
+      // made one: kept so in the queue before they're sent, so that a send
+      // cut short finds them made when it's tried again.
+      const together = () => {
+        const run = [];
+        for (const x of outbox) { if (!plain(x)) break; run.push(x); }
+        if (run.length < 2) return null;
+        const by = new Map(), last = run[run.length - 1].args[0];
+        let n = 0;
+        for (const x of run) {
+          const r = x.args[0], was = by.get(r.key), h = forward(r.key, r.expectHash);
+          if (was && was.args[0].expectHash !== h) break;
+          n++;
+          const req = Object.assign({}, was ? was.args[0] : {}, r, { expectHash: h, set: Object.assign({}, was ? was.args[0].set : {}, r.set) });
+          if (was && was.args[0].type && !r.type) req.type = was.args[0].type;
+          by.set(r.key, Object.assign({}, was || x, { args: [req], ids: (was ? was.ids : []).concat(idsOf(x)), soon: x.soon && (!was || was.soon) }));
+        }
+        const list = [...by.values()];
+        list.forEach(x => { x.args[0].modified = last.modified; });
+        store.set('outbox', list.concat(outbox.slice(n)));
+        freshOutbox();
+        return list.length > 1 && outbox.length >= list.length ? list : null;
+      };
       // (The static groups as well: changes kept here were each made on
       // what the ones before made, but each says the groups were as last
       // read, before them all. So once one is made, the groups it left are
@@ -1285,10 +1384,45 @@
       // elsewhere that only reports them. Kept with the queue, so a flush
       // cut short goes on from it.)
       let gh = store.get('outboxGh', null);
+      // (The edits still to go to the same publication: checked against
+      // what this one made, kept so, should the flush be cut short. One
+      // to a publication added here has none to check against till then.)
+      const onto = x => {
+        const r = x.args && x.args[0], h = r && typeof r === 'object' && r.key && x.name === 'saveEntry' && r.where !== 'inbox' && hashes[r.key];
+        if (!h) return x;
+        const to = r.expectHash ? forward(r.key, r.expectHash) : h;
+        if (to === r.expectHash) return x;
+        const c = JSON.parse(JSON.stringify(x));
+        c.args[0].expectHash = to;
+        return c;
+      };
       while (freshOutbox().length) {
+        const list = together();
+        if (list) {
+          try {
+            const last = list[list.length - 1].args[0];
+            const res = await edits.saveEntries({ items: list.map(x => { const r = x.args[0]; return Object.assign({ key: r.key, set: r.set, expectHash: r.expectHash }, r.type ? { type: r.type } : {}); }),
+              modified: last.modified, backupName: last.backupName });
+            const made = new Set();
+            list.forEach(x => {
+              const r = x.args[0], to = res.hashes[r.key];
+              // (Not made: sent by itself, which finds it made before, or says why.)
+              if (!to) { alone.add(x.id); return; }
+              made.add(x.id); isDone(x);
+              became(r.key, r.expectHash, to); hashes[r.key] = to;
+            });
+            if (res.stamp) stamp = res.stamp;
+            store.set('outbox', freshOutbox().filter(x => !made.has(x.id)).map(onto));
+            freshOutbox();
+          } catch (e) {
+            if (passingTrouble(e)) { tryLater(); break; }
+            list.forEach(x => alone.add(x.id));
+          }
+          continue;
+        }
         const item = outbox[0], req = item.args[0];
         const asked = req && typeof req === 'object' ? req.expectGroupsHash || null : null;
-        if (req && typeof req === 'object' && req.key && hashes[req.key] && req.expectHash === hashes[req.key].from) req.expectHash = hashes[req.key].to;
+        if (req && typeof req === 'object' && req.key && req.expectHash) req.expectHash = forward(req.key, req.expectHash);
         if (asked && gh) {
           if (gh.from == null) gh.from = asked;
           if (asked === gh.from) req.expectGroupsHash = gh.to;
@@ -1296,32 +1430,24 @@
         try {
           const res = await edits[item.name](...item.args);
           offlineLists.update(res);
-          if (item.name === 'saveEntry' && res && res.hash && req.expectHash) hashes[req.key] = { from: req.expectHash, to: res.hash };
+          if (/^(saveEntry|addToMain)$/.test(item.name) && res && res.hash && req.where !== 'inbox') { became(req.key, req.expectHash, res.hash); hashes[req.key] = res.hash; }
+          if (res && res.stamp && req.where !== 'inbox') stamp = res.stamp;
           const now = res && (res.groupsHash || res.gh);
-          if (now && (asked || /group/i.test(item.name))) { gh = gh ? Object.assign(gh, { to: now }) : { from: asked, to: now }; store.set('outboxGh', gh); }
-          saved++;
+          if (now && (asked || /group/i.test(item.name))) { gh = gh ? Object.assign(gh, { to: now }) : { from: asked, to: now }; store.set('outboxGh', gh); became('', asked, now); groupsNow = now; }
+          isDone(item);
         } catch (e) {
           if (passingTrouble(e)) { tryLater(); break; }
-          failed.push({ name: item.name, key: req && req.key || (typeof req === 'string' ? req : ''), reason: e.message });
+          failed.push({ name: item.name, key: req && req.key || (typeof req === 'string' ? req : ''), reason: e.message, ids: idsOf(item) });
           store.set('outboxStuck', store.get('outboxStuck', []).concat([Object.assign({}, item, { reason: e.message, stuckAt: Date.now() })]).slice(-50));
         }
         // (Taken off as itself: the list as it is now, which another tab
         // may have added to meanwhile.)
         const same = x => (item.id ? x.id === item.id : x.at === item.at && x.name === item.name);
-        // (The edits still to go to the same publication: checked against
-        // what this one made, kept so, should the flush be cut short.)
-        const onto = x => {
-          const r = x.args && x.args[0], h = r && typeof r === 'object' && r.key && hashes[r.key];
-          if (!h || r.expectHash !== h.from) return x;
-          const c = JSON.parse(JSON.stringify(x));
-          c.args[0].expectHash = h.to;
-          return c;
-        };
         store.set('outbox', freshOutbox().filter(x => !same(x)).map(onto));
         outbox = store.get('outbox', []);
       }
       if (!outbox.length) store.set('outboxGh', null);
-      if (saved || failed.length) window.dispatchEvent(new CustomEvent('liblande-outbox', { detail: { saved, failed, waiting: outbox.length } }));
+      if (saved || failed.length) window.dispatchEvent(new CustomEvent('liblande-outbox', { detail: { saved, failed, waiting: outbox.length, late, done, hashes, stamp, gh: groupsNow } }));
     };
     const locked = navigator.locks && navigator.locks.request ? navigator.locks.request('liblande-outbox', work) : work();
     flushing = Promise.resolve(locked).finally(() => { flushing = null; });

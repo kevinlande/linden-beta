@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-23.09';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-23.10';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -1047,10 +1047,9 @@ async function createNewGroup() {
 }
 // A static group deleted (its publications stay) or renamed, from its
 // \u22ef in the sidebar: only its lines in the .bib, with Undo. (Not
-// offline, nor with changes still waiting to go, which may name it.)
+// offline; changes still waiting to go, which may name it, go first.)
 function groupReady() {
   if (isOffline()) { toast('Changing a group needs a connection.', 4000); return false; }
-  if (window.liblandeOutbox && window.liblandeOutbox().length) { toast('Changes made offline are still being saved. Try again in a moment.', 5000); return false; }
   return true;
 }
 async function changeGroup(req) {
@@ -1182,15 +1181,19 @@ function reopenEdit(e, snap, why) {
 // edit, or straight into the .bib (or inbox). before() runs once the save
 // has gone through, before the page updates. Returns what to tell you.
 // (type: a new type for it, @book for @article, say.)
+// Shown at once: kept on this device and sent a moment later, with others
+// made meanwhile (soon: server.js's outbox). One that can't be made is
+// put back as it was here, and kept to try again (see WROTE, below).
 async function writeEdit(e, set, add, remove, before, type) {
   if (set.month) set.month = tidyMonth(set.month);
+  const was = { set: Object.fromEntries(Object.keys(set).concat('date-modified').map(n => [n, rawOf(e, n)])), type: type ? e.t : null };
   const now = bibdeskTime(), create = add.filter(n => !libGroupNames().includes(n));
   const res = await callServer('saveEntry', Object.assign({
     where: e.ib ? 'inbox' : 'main', key: e.k, set, groups: Object.assign({ add, remove }, create.length ? { create } : {}),
     expectStamp: e.ib ? null : Math.max(typeof DATA.built === 'number' ? DATA.built : 0, lastBibStamp),
     expectHash: e.h || null,
     expectGroupsHash: add.length || remove.length ? DATA.gh || null : null,
-    modified: now, backupName: fileTime(),
+    modified: now, backupName: fileTime(), soon: true,
   }, type ? { type } : {}));
   if (!e.ib && res && res.stamp) lastBibStamp = res.stamp;
   if (type) e.t = type;
@@ -1198,10 +1201,33 @@ async function writeEdit(e, set, add, remove, before, type) {
   if (res && res.groupsHash && !e.ib) DATA.gh = res.groupsHash;
   if (before) before();
   applyLocal(e, Object.assign({}, set, { 'date-modified': now }), add, remove);
+  if (res && res.soon) {
+    WROTE.push(Object.assign(was, { id: res.id, key: e.k, add, remove }));
+    return 'Saved';
+  }
   // (Offline: kept on this device, and saved when it's back online.)
   if (res && res.queued) { e.offline = true; renderDetail(); return 'Saved on this device; it goes to ' + (e.ib ? 'your inbox' : DATA.source) + ' when you\u2019re back online'; }
   afterWrite();
   return e.ib ? 'Saved to your inbox' : 'Saved to ' + DATA.source;
+}
+// The edits shown and not in the .bib yet: what each changed, to put back
+// if it can't be made. A field changed again since keeps the later value,
+// and what the later one would put back becomes this one's.
+const WROTE = [];
+function wroteNot(ids) {
+  let any = false;
+  WROTE.filter(w => ids.includes(w.id)).reverse().forEach(w => {
+    const i = WROTE.indexOf(w), later = WROTE.slice(i + 1).filter(x => x.key === w.key), e = BYKEY.get(w.key), set = {};
+    WROTE.splice(i, 1);
+    if (!e) return;
+    Object.keys(w.set).forEach(n => { const x = later.find(y => n in y.set); if (x) x.set[n] = w.set[n]; else set[n] = w.set[n]; });
+    const t = w.type && later.find(x => x.type);
+    if (t) t.type = w.type; else if (w.type) e.t = w.type;
+    setFields(e, set);
+    regroup(DATA, w.key, w.remove, w.add);
+    any = true;
+  });
+  if (any) { init(DATA, true); if (!sheet) renderDetail(); }
 }
 // The rating and Read on the details' date line.
 // Saves at once, then offers Undo (which puts back what was there).
@@ -1600,8 +1626,9 @@ function overlayOffline(data) {
     if (x.name !== 'saveEntry') return;
     const e = (r.where === 'inbox' ? inbox : main).get(r.key);
     if (!e) return;
-    e.offline = true;
+    if (!x.soon || isOffline() || Date.now() - x.at > 60000) e.offline = true;
     setFields(e, Object.assign({}, r.set || {}, r.modified ? { 'date-modified': r.modified } : {}));
+    if (r.type) e.t = r.type;
     regroup(data, e.k, (r.groups && r.groups.add) || [], (r.groups && r.groups.remove) || []);
   });
 }
@@ -1611,6 +1638,8 @@ function overlayOffline(data) {
 // that means.
 async function netBadge() {
   NET.changes = (window.liblandeOutbox ? window.liblandeOutbox().length : 0) + Object.keys(INBOX.pending || {}).length;
+  // (Edits just made, on their way.)
+  NET.soon = !!NET.changes && !isOffline() && !Object.keys(INBOX.pending || {}).length && window.liblandeOutbox().every(x => x.soon && Date.now() - x.at < 60000);
   NET.stuck = window.liblandeStuck ? window.liblandeStuck().length : 0;
   try { NET.papers = ((await JOURNAL.run('readonly', st => st.getAllKeys())) || []).filter(k => !String(k).startsWith('open:')).length; } catch (err) { NET.papers = 0; }
   netRender();
@@ -1627,7 +1656,7 @@ function netRender() {
     b.classList.toggle('off', off);
     // (Changes that couldn't be made: a mark on the cloud until they're seen to.)
     b.classList.toggle('attn', !!NET.stuck);
-    ['unsaved', 'saving', 'saved'].forEach(c => b.classList.toggle(c, st === c && !off));
+    ['unsaved', 'saving', 'saved'].forEach(c => b.classList.toggle(c, (st || (NET.soon && !NET.papers ? 'saving' : '')) === c && !off));
     b.querySelector('.net-n').textContent = n + (NET.stuck || 0) ? String(n + (NET.stuck || 0)) : '';
     b.title = st && !off ? saveText(st) : netText();
     b.setAttribute('aria-label', b.title);
@@ -1640,6 +1669,7 @@ function netText() {
   const parts = [NET.changes && plural(NET.changes, 'change to your library', 'changes to your library'), NET.papers && 'marks on ' + plural(NET.papers, 'paper', 'papers')].filter(Boolean);
   const waiting = parts.length ? parts.join(' and ') + (NET.changes + NET.papers === 1 && !NET.papers ? ' is' : ' are') + ' kept on this device' : '';
   if (isOffline()) return 'You\u2019re offline. ' + (waiting ? waiting.charAt(0).toUpperCase() + waiting.slice(1) + ', and go to ' + STORE_NAME() + ' when you\u2019re back online.' : 'Changes are kept here until you\u2019re online.');
+  if (NET.soon && !NET.papers && !NET.stuck) return 'Saving ' + plural(NET.changes, 'change', 'changes') + ' to ' + STORE_NAME() + '\u2026';
   const stuck = NET.stuck ? ' ' + plural(NET.stuck, 'change', 'changes') + ' couldn\u2019t be made: tap the cloud to see.' : '';
   return (waiting ? waiting.charAt(0).toUpperCase() + waiting.slice(1) + ', waiting for ' + STORE_NAME() + '.' : NET.stuck ? 'Everything else is saved to ' + STORE_NAME() + '.' : 'Everything is saved to ' + STORE_NAME() + '.') + stuck;
 }
@@ -1835,13 +1865,19 @@ setInterval(() => { if (!document.hidden && gs) netBadge(); }, 20000);
 // Back online: what was kept on this device has gone to Drive (or couldn't).
 window.addEventListener('liblande-outbox', ev => {
   netBadge();
-  const d = ev.detail || {}, n = d.saved || 0, failed = d.failed || [];
+  const d = ev.detail || {}, n = d.late == null ? d.saved || 0 : d.late, failed = d.failed || [];
+  // (What each publication is now, for the next change to it.)
+  Object.keys(d.hashes || {}).forEach(k => { const e = BYKEY.get(k); if (e && !e.ib) e.h = d.hashes[k]; });
+  if (d.stamp) lastBibStamp = d.stamp;
+  if (d.gh) DATA.gh = d.gh;
+  (d.done || []).forEach(id => { const i = WROTE.findIndex(w => w.id === id); if (i >= 0) WROTE.splice(i, 1); });
+  if (failed.length) wroteNot(failed.flatMap(f => f.ids || []));
   let msg = n ? n + ' change' + (n === 1 ? '' : 's') + ' made offline ' + (n === 1 ? 'is' : 'are') + ' now saved to ' + STORE_NAME() + '.' : '';
   if (failed.length) {
     const who = failed.map(f => { const e = f.key && BYKEY.get(f.key); return e ? '\u201c' + (e.f.title || e.k) + '\u201d' : f.key; }).filter(Boolean);
     msg += (msg ? ' ' : '') + failed.length + ' couldn\u2019t be' + (who.length ? ' (' + who.slice(0, 3).join(', ') + (who.length > 3 ? '\u2026' : '') + ')' : '') + ': ' + wtReason(failed[0].reason);
   }
-  toast(msg, failed.length ? 10000 : 5000, failed.length ? { label: 'Show', run: openWaiting } : null);
+  if (msg) toast(msg, failed.length ? 10000 : 5000, failed.length ? { label: 'Show', run: openWaiting } : null);
   afterWrite();
 });
 
