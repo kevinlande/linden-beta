@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-23.12';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-23.13';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -1504,6 +1504,17 @@ document.addEventListener('paste', ev => {
   $('#doiLookup').value = t.trim().replace(/\s+/g, ' ');
   fillFromBox();
 });
+// With a tool on, PDF.js takes every copy, cut and paste in the page for
+// its marks, and stops the browser's own: nothing could be pasted into a
+// comment or notes, nor copied from them. It doesn't hear of one in a text
+// field, or of words selected with no mark picked. (Here, after the paste
+// above, which is Linden's own, and before PDF.js's, added when it loads.)
+['copy', 'cut', 'paste'].forEach(k => document.addEventListener(k, ev => {
+  if (!V.ui) return;
+  const el = ev.target && (ev.target.nodeType === 3 ? ev.target.parentNode : ev.target);
+  const field = !!(el && el.closest && el.closest('input, textarea, select, [contenteditable="true"]'));
+  if (field || (k !== 'paste' && !getSelection().isCollapsed && !V.ui.hasSelection)) ev.stopImmediatePropagation();
+}));
 $('#sheetBody').addEventListener('input', ev => {
   if (ev.target.id === 'kwInput') kwSuggest(ev.target, [...$('#kwEdit').querySelectorAll('.kw-chip')].map(c => c.dataset.kw));
 });

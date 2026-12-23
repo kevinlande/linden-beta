@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.12';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.13';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -5784,12 +5784,13 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
   window.addEventListener('pointercancel', up, true);
 })();
 // A finger with a tool on (and no Pencil) marks; it doesn't start the
-// phone's own text selection.
+// phone's own text selection. (But in a text box, or a comment beside the
+// page, it does: to copy or paste there.)
 let lastPointer = '';
 window.addEventListener('pointerdown', ev => { lastPointer = ev.pointerType; }, true);
 document.addEventListener('selectstart', ev => {
   const el = ev.target && (ev.target.nodeType === 3 ? ev.target.parentNode : ev.target);
-  if (lastPointer === 'touch' && !V.pencil && V.tool !== 'read' && !$('#viewer').hidden && el && el.closest && el.closest('#vScroll')) ev.preventDefault();
+  if (lastPointer === 'touch' && !V.pencil && V.tool !== 'read' && !$('#viewer').hidden && el && el.closest && el.closest('#vScroll') && !el.closest('.cm-col, input, textarea, [contenteditable="true"]')) ev.preventDefault();
 }, true);
 // With a tool on, PDF.js turns any text selection into a highlight -- one
 // a finger's press makes on the iPad, say. Linden Beta makes highlights itself
