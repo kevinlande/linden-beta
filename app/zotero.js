@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.06';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -1103,6 +1103,8 @@ const LLZotero = (() => {
     }
     const hashes = new Map();
     for (const [k, w] of wanted) hashes.set(k, await itemHash(w));
+    // (Put back from the Trash, its item still deleted in Zotero: left so.)
+    if (two) for (const [k, zkey] of Object.entries(decide.left || {})) if (wanted.has(k) && (!links[k] || links[k].zkey === zkey)) links[k] = { zkey, hash: hashes.get(k), fields: Object.keys(wanted.get(k).fields).sort(), tags: wanted.get(k).tags, left: true };
 
     // Works the .bib changed, or that are new.
     const changed = [], fresh = [];
@@ -1205,8 +1207,12 @@ const LLZotero = (() => {
     const fullMatcher = full ? matcher(Object.entries(library)) : null;
     for (const k of fresh) {
       const want = wanted.get(k);
+      // (Added from an item in Zotero: that one, whatever else is like it.)
+      const from = two && decide.link && decide.link[k];
       let found = [null, null];
-      if (fullMatcher) found = fullMatcher.find(want, taken);
+      if (from && !taken.has(from) && !current[from]) Object.assign(current, await z.byKeys([from]));
+      if (from && !taken.has(from) && current[from] && !current[from].data.deleted) found = [from, 'added'];
+      else if (fullMatcher) found = fullMatcher.find(want, taken);
       else {
         const cands = {};
         if (want.fields.title) for (const it of await z.search(normTitleWords(want.fields.title))) cands[it.key] = it;
@@ -1345,7 +1351,7 @@ const LLZotero = (() => {
 // its links back. err: Zotero's state couldn't be read; note: said in
 // place, above Sync now.
 const ZUI = { st: null, schema: null, library: null, plan: null, busy: false, wired: false, fake: null, open: null, rows: null, stamp: null, gen: 0, err: '', note: '',
-  version: 0, wait: null, applying: null, hush: false };
+  version: 0, wait: null, applying: null, hush: false, doing: false, ownAfter: 0 };
 const ZOT_KEY_PAGE = 'https://www.zotero.org/settings/keys/new?name=Linden Beta&library_access=1&notes_access=0&write_access=1';
 const zotCall = (name, ...args) => (ZUI.fake ? ZUI.fake.call(name, ...args) : callServer(name, ...args));
 const zotClient = (key, progress) => LLZotero.client(key, { fetch: ZUI.fake && ZUI.fake.fetch, progress });
@@ -1394,7 +1400,12 @@ async function zotLock(st) {
 }
 // The record written, with the keys it started from, so links another
 // device made meanwhile are kept (server: putZotero).
-const zotPut = (record, base) => zotCall('putZotero', record, base);
+// (hand: changes to ask about though it's Automatic; see zotOwn.)
+const zotPut = (record, base) => {
+  const mine = store.get('zotHand', []);
+  if (mine.length) record.hand = Array.from(new Set((record.hand || []).concat(mine))).slice(-300);
+  return zotCall('putZotero', record, base).then(r => { if (mine.length) store.set('zotHand', []); return r; });
+};
 const zotBase = record => Object.keys((record && record.entries) || {});
 const ZOT_BUSY_ELSEWHERE = 'Zotero is being synced from another device. Try again in a few minutes.';
 
@@ -1433,7 +1444,7 @@ async function zotSettings() {
 const zotWas = () => store.get('zotWas', null);
 function zotKeep(st) {
   if (!st || !st.connected) { store.set('zotWas', null); return; }
-  store.set('zotWas', { connected: true, was: true, user: st.user ? { name: st.user.name } : null, thisLibrary: st.thisLibrary, bibName: st.bibName, two: st.two, record: { last: (st.record && st.record.last) || null } });
+  store.set('zotWas', { connected: true, was: true, user: st.user ? { name: st.user.name } : null, thisLibrary: st.thisLibrary, bibName: st.bibName, two: st.two, auto: st.auto, record: { last: (st.record && st.record.last) || null } });
 }
 function zotRender(shown) {
   if (!shown && ZUI.st && !ZUI.err) zotKeep(ZUI.st);
@@ -1474,10 +1485,14 @@ function zotRender(shown) {
   $('#zotTwoRow').hidden = st.thisLibrary === false || !zotBase(st.record).length || !(st.two || /[?&]zotero2\b/.test(location.search));
   $('#zotTwo').checked = !!st.two;
   $('#zotTwo').disabled = off || ZUI.busy || !!st.was;
+  $('#zotHowRow').hidden = $('#zotTwoRow').hidden || !st.two;
+  $('#zotHow').querySelectorAll('[data-how]').forEach(b => { b.setAttribute('aria-checked', String((b.dataset.how === 'auto') === !!st.auto)); b.disabled = off || ZUI.busy || !!st.was; });
+  $('#zotHowHint').textContent = st.auto ? 'Edits, new works and deletions are made in your library as they come. Review shows them, to put any back. What\u2019s changed in both places waits for you.' : 'You see each change before it goes into your .bib.';
   const n = st.two ? zotWaitN(st) : 0;
   if (ZUI.st === st && st.connected) zotWaitSet(n);
-  $('#zotFromRow').hidden = !n;
-  $('#zotFrom').textContent = zotPlural(n, 'change', 'changes');
+  const made = zotMadeN();
+  $('#zotFromRow').hidden = !n && !made;
+  $('#zotFrom').textContent = n ? zotPlural(n, 'change', 'changes') + ' to review' : zotPlural(made, 'change', 'changes') + ' made';
   $('#zotReview').disabled = off || ZUI.busy || !!st.was;
   $('#zotSync').disabled = off || ZUI.busy || st.thisLibrary === false || !!st.was;
   $('#zotOffBtn').disabled = ZUI.busy;
@@ -1510,6 +1525,16 @@ function zotWire() {
     zotRender();
     // (Turned on: Zotero read once, to know what's there already.)
     if (on && ZUI.st.two) zotRun();
+  });
+  $('#zotHow').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-how]'), st = ZUI.st, on = b && b.dataset.how === 'auto';
+    if (!b || !st || !!st.auto === on) return;
+    $('#zotHow').querySelectorAll('button').forEach(x => { x.disabled = true; });
+    try { await zotCall('setZoteroAuto', on); ZUI.st.auto = on; } catch (e) { toast('Couldn\u2019t change it: ' + errText(e), 5000); }
+    zotRender();
+    b.focus();
+    // (What was waiting, now.)
+    if (on && ZUI.st.auto) { if (ZUI.wait) zotByItself(); else if (zotWaitN(ZUI.st)) zotRun(); }
   });
   $('#zotOffBtn').addEventListener('click', () => {
     $('#zotOffText').textContent = 'The key is removed from ' + STORE_SHORT() + ' (' + DRIVE_DIR.name + ' \u203a settings.json), so none of your devices sync to Zotero. Your Zotero library stays as it is; to connect again you\u2019ll need a new key.';
@@ -1622,6 +1647,7 @@ async function zotRun() {
     btn.classList.remove('busy');
     zotRender();
   }
+  await zotByItself();
 }
 const ZOT_KEY_REFUSED = 'Zotero no longer accepts the key. Disconnect, then connect with a new one.';
 // Nothing to send at the first sync: said so.
@@ -1723,7 +1749,7 @@ const ZOT_AUTO = { again: false, keyWarned: false, timer: 0, held: null, looked:
 const ZOT_LOOK = 15 * 1000, ZOT_EVERY = 60 * 1000;
 function zotAutoSoon(ms) {
   clearTimeout(ZOT_AUTO.timer);
-  ZOT_AUTO.timer = setTimeout(() => zotAuto(), ms == null ? 3000 : ms);
+  ZOT_AUTO.timer = setTimeout(() => zotAuto().then(zotByItself), ms == null ? 3000 : ms);
 }
 // Zotero's own live feed (its Streaming API): says at once when the library
 // has changed, by anyone, so an edit made there is found in a second or
@@ -1847,10 +1873,10 @@ if (typeof window !== 'undefined') {
   // isn't hidden, so its focus too, and while it's shown: each minute, or
   // every ten with the live feed on, in case it missed something.)
   const look = ms => { if (!document.hidden && ENTRIES.length && Date.now() - ZOT_AUTO.looked > ms) zotAutoSoon(1500); };
-  const back = () => { zotSay(); if (ZUI.st) zotListen(); look(ZOT_LOOK); };
+  const back = () => { zotByItself(); zotSay(); if (ZUI.st) zotListen(); look(ZOT_LOOK); };
   document.addEventListener('visibilitychange', back);
   window.addEventListener('focus', back);
-  setInterval(() => { zotSay(); look(ZOT_FEED.live ? 10 * ZOT_EVERY : ZOT_EVERY); }, 20000);
+  setInterval(() => { zotByItself(); zotSay(); look(ZOT_FEED.live ? 10 * ZOT_EVERY : ZOT_EVERY); }, 20000);
 }
 // Settings > Extensions > Zotero opened, with what's waiting (plan) or
 // the last sync's report shown.
@@ -1927,7 +1953,7 @@ function zotFound(st, r, entries, say) {
 }
 function zotSay() {
   const u = ZUI.unsaid;
-  if (!u || document.hidden || sheet || !$('#setup').hidden) return;
+  if (!u || document.hidden || sheet || !$('#setup').hidden || ZUI.doing || zotOwn()) return;
   ZUI.unsaid = null;
   store.set('zotWaitSeen', u.seen);
   zotTell(u.n);
@@ -1951,11 +1977,14 @@ async function zotLook() {
   try { await zotAuto(true); } finally { ZUI.hush = false; }
   const st = ZUI.st, last = st && st.record && st.record.last;
   if (ZUI.plan && ZUI.plan.report.held) return { held: true };
+  if (await zotByItself() && ZUI.said) return { held: true };
   return last && Date.parse(last.when) >= from ? { n: zotWaitN(st) } : { failed: true };
 }
 // How many wait, kept on this device for the sidebar's From Zotero (in
 // Tools), which stays until they're reviewed.
 // (And in memory: a device's storage can be full.)
+// What Automatic has made and nobody's looked at yet: said there too.
+const zotUnseen = () => { const m = store.get('zotMade', null); return m && !m.seen ? zotMadeN() : 0; };
 const zotWaiting = () => (ZUI.waits != null ? ZUI.waits : store.get('zotWait', 0));
 function zotWaitSet(n) {
   if (n === zotWaiting()) return;
@@ -1983,33 +2012,43 @@ const zotKind = v => String(v || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLower
 async function zotReview() {
   if (sheet) { toast('Save or cancel ' + (sheet.mode === 'edit' ? 'Edit' : 'what\u2019s open') + ' first.', 4000); return; }
   if (isOffline()) { toast('Reviewing Zotero\u2019s changes needs a connection.', 4000); return; }
-  if (!ZUI.wait) {
+  // (Automatic at work: its changes, once they're in.)
+  if (ZUI.doing) { for (let i = 0; i < 240 && ZUI.doing; i++) await new Promise(r => setTimeout(r, 250)); if (sheet) return; }
+  const made = zotMade(), has = made.works.length + made.added.length + made.trashed.length;
+  if (!ZUI.wait && (!has || zotWaiting())) {
     // (Found before the page was opened again: looked for once more.)
     toast('Reading what changed in Zotero\u2026', 0, null, true);
     await zotAuto(true);
-    if (!ZUI.wait) { toast(ZUI.busy || ZUI.err ? 'Couldn\u2019t read Zotero. Try again in a moment.' : 'Nothing to review', 3000); if (zotShown()) zotRender(); return; }
+    if (!ZUI.wait && !has) { toast(ZUI.busy || ZUI.err ? 'Couldn\u2019t read Zotero. Try again in a moment.' : 'Nothing to review', 3000); if (zotShown()) zotRender(); return; }
     if (sheet) return;
   }
   $('#toast').classList.remove('show');
   if (!$('#setup').hidden && !$('#setHead').hidden) $('#setClose').click();
-  const w = ZUI.wait;
+  const w = ZUI.wait || { incoming: [], news: [], gone: [], raw: new Map() }, waits = w.incoming.length + w.news.length + w.gone.length;
+  if (has) { store.set('zotMade', Object.assign(made, { seen: true })); renderGroups(); }
+  const cols = '<div class="zr-cols" aria-hidden="true"><span></span><span>In the .bib</span><span>In Zotero</span></div>';
   const head = (x, why) => '<div class="zr-t">' + esc(x.title || x.key || 'Untitled') + '</div><div class="zr-m">' + esc(x.who || x.key || '') + (why ? ' \u00b7 <span class="zr-why">' + esc(why) + '</span>' : '') + '</div>';
-  const field = (i, c, both) => {
+  const field = (i, c, both, attr) => {
     const say = c.field === 'itemType' ? [esc(zotKind(c.bib)), esc(zotKind(c.zotero))] : zotDiff(c.bib, c.zotero), name = zotName(c.field);
     const v = (side, label, html, on) => '<button type="button" class="zr-v" role="radio" aria-checked="' + on + '" data-zr="' + side + '"><span class="zr-lab">' + label + '</span><span>' + html + '</span></button>';
-    return '<div class="zr-f" role="radiogroup" aria-label="' + esc(name) + '" data-zr-edit="' + i + '" data-field="' + esc(c.field) + '"><span class="zr-n">' + esc(name) + (both ? '<span class="zr-both">Changed in both</span>' : '') + '</span>' +
-      v('bib', '.bib', say[0], both) + v('zotero', 'Zotero', say[1], !both) + '</div>';
+    return '<div class="zr-f" role="radiogroup" aria-label="' + esc(name) + '" ' + (attr || 'data-zr-edit') + '="' + i + '" data-field="' + esc(c.field) + '"><span class="zr-n">' + esc(name) + (both ? '<span class="zr-both">Changed in both</span>' : '') + '</span>' +
+      v('bib', attr ? 'Before' : '.bib', say[0], both) + v('zotero', 'Zotero', say[1], !both) + '</div>';
   };
   const pick = (attr, i, x, opts, on, why) => '<div class="zr-w zr-line"><div>' + head(x, why) + '</div><div class="seg zr-seg" role="radiogroup" aria-label="' + esc(x.title || x.key || 'Untitled') + '" ' + attr + '="' + i + '">' +
     opts.map(([v, t]) => '<button type="button" role="radio" aria-checked="' + (v === on) + '" data-zr="' + v + '">' + t + '</button>').join('') + '</div></div>';
   showSheet(sheetHead('Changes from Zotero', 'Apply') + '<div class="zr">' +
-    (w.incoming.length ? '<div class="zot-lh">Edited in Zotero</div><div class="zr-cols" aria-hidden="true"><span></span><span>In the .bib</span><span>In Zotero</span></div>' +
+    (w.incoming.length ? '<div class="zot-lh">Edited in Zotero</div>' + cols +
       w.incoming.map((x, i) => '<div class="zr-w">' + head(x) + x.conflicts.map(c => field(i, c, true)).join('') + x.changes.map(c => field(i, c, false)).join('') + '</div>').join('') : '') +
     (w.news.length ? '<div class="zot-lh">New in Zotero</div>' + w.news.map((x, i) => pick('data-zr-new', i, x, [['inbox', 'To the Inbox'], ['no', 'Leave in Zotero']], x.already || ibHas(zotCand(x)) ? 'no' : 'inbox', x.already ? 'Already in the library' : ibHas(zotCand(x)) ? 'Already in the Inbox' : '')).join('') : '') +
     (w.gone.length ? '<div class="zot-lh">Deleted in Zotero</div>' + w.gone.map((x, i) => pick('data-zr-gone', i, x, [['keep', 'Keep'], ['trash', 'Move to Trash']], 'keep')).join('') : '') +
-    '</div>', 'Apply');
+    // (What Automatic made: as it is now, to switch back.)
+    (has ? '<div class="zr-made">' + (waits ? '<h3>Already made</h3>' : '') + '<p class="hint">These are in your library. Switch back any you don\u2019t want, then Apply.</p>' : '') +
+    (made.works.length ? '<div class="zot-lh">Edited</div>' + cols.replace('In the .bib', 'Before').replace('In Zotero', 'From Zotero') + made.works.map((x, i) => '<div class="zr-w">' + head(x) + x.changes.map(c => field(i, c, false, 'data-zr-back')).join('') + '</div>').join('') : '') +
+    (made.added.length ? '<div class="zot-lh">Added to your library</div>' + made.added.map((x, i) => pick('data-zr-added', i, x, [['keep', 'Keep'], ['trash', 'Move to Trash']], 'keep')).join('') : '') +
+    (made.trashed.length ? '<div class="zot-lh">Moved to the Trash</div>' + made.trashed.map((x, i) => pick('data-zr-trashed', i, x, [['keep', 'In the Trash'], ['back', 'Restore']], 'keep')).join('') : '') +
+    (has ? '</div>' : '') + '</div>', 'Apply');
   $('#sheet').classList.add('head-mode');
-  sheet = { mode: 'zotrev', wait: w };
+  sheet = { mode: 'zotrev', wait: w, waits, made };
 }
 if (typeof document !== 'undefined' && $('#sheetBody')) $('#sheetBody').addEventListener('click', ev => {
   const b = ev.target.closest('[data-zr]');
@@ -2029,13 +2068,173 @@ async function zotApply() {
   const s = sheet, w = s.wait, body = $('#sheetBody');
   if (isOffline()) { sheetMsg('Applying these needs a connection.', true); return; }
   const chosen = el => el.querySelector('[data-zr][aria-checked="true"]').dataset.zr;
-  const decide = { works: {}, news: {}, gone: {} }, items = [], old = [], edits = [], inbox = [], trash = [];
+  const decide = { works: {}, news: {}, gone: {} }, inbox = [], trash = [];
   body.querySelectorAll('[data-zr-edit]').forEach(el => {
     const x = w.incoming[+el.dataset.zrEdit], c = x.changes.concat(x.conflicts).find(y => y.field === el.dataset.field);
     (decide.works[x.key] = decide.works[x.key] || {})[c.field] = { keep: chosen(el), z: c.z };
   });
   body.querySelectorAll('[data-zr-new]').forEach(el => { const x = w.news[+el.dataset.zrNew]; decide.news[x.zkey] = true; if (chosen(el) === 'inbox') inbox.push(x); });
   body.querySelectorAll('[data-zr-gone]').forEach(el => { const x = w.gone[+el.dataset.zrGone]; if (chosen(el) === 'trash') trash.push(x.key); else decide.gone[x.key] = 'keep'; });
+  const back = { works: [], added: [], trashed: [] };
+  s.made.works.forEach((x, i) => {
+    const fields = Array.from(body.querySelectorAll('[data-zr-back="' + i + '"]')).filter(el => chosen(el) === 'bib').map(el => el.dataset.field);
+    if (fields.length) back.works.push([x, fields]);
+  });
+  body.querySelectorAll('[data-zr-added]').forEach(el => { if (chosen(el) === 'trash') back.added.push(s.made.added[+el.dataset.zrAdded]); });
+  body.querySelectorAll('[data-zr-trashed]').forEach(el => { if (chosen(el) === 'back') back.trashed.push(s.made.trashed[+el.dataset.zrTrashed]); });
+  const any = back.works.length + back.added.length + back.trashed.length;
+  if (!any && !s.waits) { closeSheet(); return; }
+  sheetBusy(true);
+  let put = null;
+  if (any) {
+    try { put = await zotPutBack(back); } catch (err) { if (sheet === s) { sheetBusy(false); sheetMsg(errText(err), true); } return; }
+    if (!s.waits) {
+      if (sheet === s) { sheetBusy(false); closeSheet(); }
+      store.set('zotDecide', put.decide);
+      const missed = put.missed ? zotPlural(put.missed, 'work', 'works') + ' changed since, left as ' + (put.missed === 1 ? 'it is' : 'they are') : '';
+      if (put.bits.length || missed) toast('From Zotero: ' + put.bits.concat(missed || []).join(', '), 8000);
+      ZUI.applying = zotAgain();
+      return;
+    }
+  }
+  await zotDo(w, decide, inbox, trash, {
+    bits: put && put.bits, decide: put && put.decide,
+    done: () => { if (sheet === s) { sheetBusy(false); closeSheet(); } },
+    failed: err => { if (sheet === s) { sheetBusy(false); sheetMsg(errText(err), true); } else toast('Couldn\u2019t save Zotero\u2019s changes: ' + errText(err), 8000); },
+  });
+}
+// Automatic (Settings): what a sync found, made in the library without
+// asking: edits in the .bib, new works added to it, works deleted in Zotero
+// to the Trash. Left to review: a work changed in both places, a change that
+// came back again once made (hand, kept in zotero.json for every device),
+// and more than ZOT_OWN at once, as after a tidy-up there gone wrong. Kept
+// (zotMade, on this device, a week) to look over in Review and put back.
+const ZOT_OWN = 25, ZOT_KEPT = 7 * 86400000, ZOT_MADE_MAX = 60;
+const zotMarks = x => x.changes.map(c => x.zkey + ' ' + c.field + ' ' + c.z);
+function zotOwn() {
+  const st = ZUI.st, w = ZUI.wait;
+  if (!w || !st || !st.two || !st.auto || Date.now() < (ZUI.ownAfter || 0)) return null;
+  const hand = new Set(((st.record && st.record.hand) || []).concat(store.get('zotHand', [])));
+  const works = w.incoming.filter(x => !x.conflicts.length && !zotMarks(x).some(m => hand.has(m)));
+  const news = w.news.filter(x => !hand.has(x.zkey)), gone = w.gone.filter(x => !hand.has('-' + x.zkey) && BYKEY.has(x.key));
+  const n = works.length + news.length + gone.length;
+  return n && n <= ZOT_OWN ? { works, news, gone, n } : null;
+}
+// True once it's done something. Not while a sheet's open, the details are
+// being typed in, or nobody's looking (so it's seen): then a little later.
+async function zotByItself() {
+  const own = !ZUI.busy && !ZUI.doing && zotOwn(), a = document.activeElement;
+  if (!own || isOffline() || document.hidden || sheet || (a && a.closest('#detail') && a.matches('input, textarea, select, [contenteditable="true"]'))) return false;
+  ZUI.doing = true; ZUI.said = true;
+  try {
+    const w = ZUI.wait, decide = { works: {}, news: {}, gone: {} };
+    own.works.forEach(x => { const d = decide.works[x.key] = {}; x.changes.forEach(c => { d[c.field] = { keep: 'zotero', z: c.z }; }); });
+    own.news.forEach(x => { decide.news[x.zkey] = true; });
+    const add = own.news.filter(x => !x.already), marks = own.works.flatMap(zotMarks);
+    const ok = await zotDo(Object.assign({}, w, { incoming: own.works }), decide, [], own.gone.map(x => x.key), {
+      auto: true, add, gone: own.gone, had: own.news.length - add.length, left: w.incoming.length + w.news.length + w.gone.length - own.n,
+      done: () => {},
+      // (Said once, then left to review for a while.)
+      failed: err => { ZUI.ownAfter = Date.now() + 10 * 60 * 1000; toast('Couldn\u2019t save Zotero\u2019s changes: ' + errText(err), 8000); },
+    });
+    if (!ok) return true;
+    await ZUI.applying;
+    // (Made, and still there: asked about, not made again and again.)
+    const w2 = ZUI.wait || { incoming: [], gone: [] };
+    const again = w2.incoming.flatMap(zotMarks).filter(m => marks.includes(m)).concat(w2.gone.filter(x => own.gone.some(y => y.zkey === x.zkey)).map(x => '-' + x.zkey));
+    if (again.length) store.set('zotHand', Array.from(new Set(store.get('zotHand', []).concat(again))));
+    return true;
+  } finally { ZUI.doing = false; }
+}
+// What Automatic made, for a week: { seen, works: [{ key, title, who, zkey,
+// changes, raw: the entry before, set, put, wasType, type, data, parsed }],
+// added: [{ key, zkey, title, who }], trashed: [{ id, key, zkey, title, who }] }.
+function zotMade() {
+  const m = store.get('zotMade', null) || {}, now = x => Date.now() - x.at < ZOT_KEPT;
+  return { seen: !!m.seen, works: (m.works || []).filter(now), added: (m.added || []).filter(x => now(x) && BYKEY.has(x.key)), trashed: (m.trashed || []).filter(x => now(x) && !BYKEY.has(x.key)) };
+}
+const zotMadeN = () => { const m = zotMade(); return m.works.length + m.added.length + m.trashed.length; };
+// One of works without some of its changes (null: none left). put: what the
+// .bib now has where that's been written again.
+function zotRest(x, drop, wrote) {
+  const rest = x.changes.filter(c => !drop.includes(c.field)), put = {};
+  if (!rest.length) return null;
+  const e = LLZotero.buildEntry(x.data, x.raw, rest.map(c => c.field), ZUI.schema, x.parsed);
+  Object.keys(e.set).forEach(n => { put[n] = wrote && n in wrote ? wrote[n] : n in x.put ? x.put[n] : e.set[n]; });
+  return Object.assign({}, x, { changes: rest, set: e.set, put, type: e.type !== x.raw[0] ? e.type : null });
+}
+function zotMadePut(m) {
+  // (Newest first; a field edited again there: the later edit's.)
+  const seen = new Set();
+  m.works = m.works.map(x => {
+    const again = x.changes.map(c => c.field).filter(f => seen.has(x.key + ' ' + f));
+    x.changes.forEach(c => seen.add(x.key + ' ' + c.field));
+    return again.length ? zotRest(x, again) : x;
+  }).filter(Boolean);
+  ['works', 'added', 'trashed'].forEach(k => { m[k] = m[k].slice(0, ZOT_MADE_MAX); });
+  store.set('zotMade', m.works.length + m.added.length + m.trashed.length ? m : null);
+  renderGroups();
+  if (zotShown()) zotRender();
+}
+// Put back, as switched in Review: fields as the .bib had them (which the
+// sync that follows sends to Zotero), a new work to the Trash, a deleted one
+// out of it. Returns what's to be told the sync, and what to say.
+async function zotPutBack(back) {
+  const m = zotMade(), decide = {}, bits = [], items = [];
+  let missed = 0;
+  if (!ZUI.schema && back.works.length) ZUI.schema = await zotClient('').schema();
+  for (const [x, fields] of back.works) {
+    const keep = x.changes.map(c => c.field).filter(f => !fields.includes(f));
+    const e = keep.length ? LLZotero.buildEntry(x.data, x.raw, keep, ZUI.schema, x.parsed) : { type: x.raw[0], set: {} }, set = {}, was = {};
+    for (const n of new Set(Object.keys(x.put).concat(Object.keys(e.set)))) {
+      const now = n in x.put ? x.put[n] || null : x.raw[2][n] || null, then = n in e.set ? e.set[n] || null : x.raw[2][n] || null;
+      if (n in e.set && n in x.put && e.set[n] === x.set[n]) continue;
+      if (now !== then) { set[n] = then; was[n] = now; }
+    }
+    const type = x.type || x.raw[0], retype = e.type !== type ? { type: e.type, wasType: type } : {};
+    if (!Object.keys(set).length && !retype.type) continue;
+    // (Edited there twice, and both put back: one change to the entry.)
+    const it = items.find(y => y.key === x.key);
+    if (it) Object.assign(it, retype, { set: Object.assign(it.set, set), was: Object.assign(was, it.was) });
+    else items.push(Object.assign({ key: x.key, set, was }, retype));
+  }
+  if (items.length) {
+    const res = await inTurn(() => zotWrite(items)), n = items.length - res.skipped.length;
+    missed = res.skipped.length;
+    if (n) bits.push(zotPlural(n, 'work', 'works') + ' put back');
+    m.works = m.works.map(x => {
+      const b = back.works.find(([y]) => y.key === x.key && y.at === x.at), it = items.find(y => y.key === x.key);
+      return !b || res.skipped.some(y => y.key === x.key) ? x : zotRest(x, b[1], it && it.put);
+    }).filter(Boolean);
+  }
+  if (back.added.length) {
+    const moved = await trMove(back.added.map(x => x.key));
+    m.added = m.added.filter(x => !moved.some(y => y.key === x.key));
+    if (moved.length) bits.push(zotN(moved.length) + ' to the Trash');
+  }
+  let restored = 0;
+  if (back.trashed.length) await trLoad(true);
+  for (const x of back.trashed) {
+    // (Deleted from the Trash meanwhile: nothing to bring back.)
+    if (!TRASH.items[x.id]) { missed++; m.trashed = m.trashed.filter(y => y.id !== x.id); continue; }
+    await trRestore(x.id, true);
+    if (TRASH.items[x.id]) continue;
+    restored++;
+    m.trashed = m.trashed.filter(y => y !== x && y.id !== x.id);
+    (decide.left = decide.left || {})[x.key] = x.zkey;
+  }
+  if (restored) bits.push(zotN(restored) + ' restored');
+  zotMadePut(m);
+  return { decide, bits, missed };
+}
+// What was decided, done: the .bib written in one save, works to the Inbox
+// and the Trash, then a sync. ui: done(), failed(err), bits and decide (what
+// Review put back, to say and to tell the sync); or auto, with add (new works
+// for the library), gone, had (new ones it has already) and left (how many
+// still wait).
+async function zotDo(w, decide, inbox, trash, ui) {
+  const items = [], old = [], edits = [], adds = [], made = zotMade();
+  const about = x => ({ key: x.key, zkey: x.zkey, title: x.title, who: x.who, at: Date.now() });
   for (const x of w.incoming) {
     const take = Object.keys(decide.works[x.key]).filter(p => decide.works[x.key][p].keep === 'zotero');
     if (!take.length) continue;
@@ -2045,33 +2244,75 @@ async function zotApply() {
     if (!type && !Object.keys(e.set).length) continue;
     items.push(Object.assign({ key: x.key, set: e.set, was, wasType: raw[0] }, type ? { type } : {}));
   }
-  sheetBusy(true);
   const before = ZUI.st && ZUI.st.record ? JSON.stringify(ZUI.st.record) : null;
-  let skipped = [];
+  let skipped = [], added = [];
   try {
-    if (items.length) {
-      const res = await inTurn(() => zotWrite(items));
+    if (items.length || (ui.add && ui.add.length)) {
+      const res = await inTurn(() => {
+        // (New ones' cite keys made in their turn, none twice.)
+        const keys = new Set();
+        for (const x of ui.add || []) {
+          const e = LLZotero.buildEntry(x.data, null, null, ZUI.schema, x.parsed), fields = {};
+          Object.keys(e.set).forEach(n => { if (e.set[n]) fields[n] = e.set[n]; });
+          if (!fields.title) fields.title = x.title || 'Untitled';
+          const base = makeCiteKey(fields);
+          let key = base;
+          for (let i = 1; keys.has(key) || BYKEY.has(key); i++) key = base + String.fromCharCode(97 + i);
+          keys.add(key);
+          adds.push({ type: e.type, key, fields, x });
+        }
+        return zotWrite(items, adds);
+      });
+      added = adds.filter(a => res.hashes[a.key]);
       skipped = res.skipped.map(x => x.key);
       items.filter(x => !skipped.includes(x.key)).forEach(x => edits.push(x));
       // (What it put, as the .bib has it now: a bare & became \&.)
       edits.forEach(x => old.push(Object.assign({ key: x.key, set: x.was, was: x.put, wasType: x.type || x.wasType }, x.type ? { type: x.wasType } : {})));
     }
   } catch (err) {
-    if (sheet === s) { sheetBusy(false); sheetMsg(errText(err), true); } else toast('Couldn\u2019t save Zotero\u2019s changes: ' + errText(err), 8000);
-    return;
+    ui.failed(err);
+    return false;
   }
+  added.forEach(a => {
+    (decide.link = decide.link || {})[a.key] = a.x.zkey;
+    // (In the Inbox too: out of it, unless its PDF is there.)
+    const y = ibHas(zotCand(a.x));
+    if (y && !(y.pdf && y.pdf.id)) ibAdded(y.id);
+  });
   // (Changed in the .bib meanwhile: that work waits, as it was.)
   skipped.forEach(k => { delete decide.works[k]; });
-  if (sheet === s) { sheetBusy(false); closeSheet(); }
+  ui.done();
   inbox.forEach(x => { if (!ibHas(zotCand(x))) ibPut(ibItem(zotCand(x), { src: 'Zotero' })); });
   const moved = trash.length ? await trMove(trash) : [];
+  if (ui.decide) Object.assign(decide, ui.decide);
   store.set('zotDecide', decide);
   ZUI.wait = null;
   const bits = [edits.length ? zotPlural(edits.length, 'work', 'works') + ' updated' : '', inbox.length ? zotN(inbox.length) + ' to the Inbox' : '', moved.length ? zotN(moved.length) + ' to the Trash' : ''].filter(Boolean);
-  const kept = !bits.length, more = skipped.length ? '; ' + zotPlural(skipped.length, 'work', 'works') + ' changed meanwhile, still to review' : '';
-  if (moved.length === trash.length) toast((kept ? 'Nothing changed in your .bib' : 'From Zotero: ' + bits.join(', ')) + more, more ? 10000 : 8000,
-    kept ? null : [{ label: 'Undo', run: () => zotUndo(old, inbox, moved, before) }]);
+  if (ui.auto) {
+    if (added.length) bits.splice(edits.length ? 1 : 0, 0, zotN(added.length) + ' added');
+    const did = bits.length;
+    if (ui.had) bits.push(zotN(ui.had) + ' you already have');
+    // (Kept to look over. An abstract and the like, both ways: small enough.)
+    if (did) {
+      made.works = edits.map(e => { const x = w.incoming.find(y => y.key === e.key); return Object.assign(about(x), { changes: x.changes, raw: w.raw.get(x.key), set: e.set, put: e.put, type: e.type || null, data: x.data, parsed: x.parsed }); }).concat(made.works);
+      made.added = added.map(a => Object.assign(about(a.x), { key: a.key })).concat(made.added);
+      made.trashed = moved.map(t => Object.assign(about(ui.gone.find(x => x.key === t.key)), { id: t.id })).concat(made.trashed);
+      made.seen = false;
+      zotMadePut(made);
+    }
+    const left = ui.left + skipped.length + trash.length - moved.length;
+    // (Another window or device had made them already: nothing to say.)
+    ZUI.said = !!bits.length;
+    if (bits.length && moved.length === trash.length) toast('From Zotero: ' + bits.join(', ') + (left ? '; ' + zotN(left) + ' to review' : ''), 30000, did || left ? [{ label: 'Review', run: () => zotReview() }] : null);
+  } else {
+    bits.push(...(ui.bits || []));
+    const more = skipped.length ? '; ' + zotPlural(skipped.length, 'work', 'works') + ' changed meanwhile, still to review' : '';
+    const can = !ui.bits && edits.length + inbox.length + moved.length;
+    if (moved.length === trash.length) toast((bits.length ? 'From Zotero: ' + bits.join(', ') : 'Nothing changed in your .bib') + more, more ? 10000 : 8000,
+      can ? [{ label: 'Undo', run: () => zotUndo(old, inbox, moved, before) }] : null);
+  }
   ZUI.applying = zotAgain();
+  return true;
 }
 // (A sync now, or once the one running is done. hush: what's still to
 // review isn't said, over the message with Undo.)
@@ -2081,10 +2322,16 @@ async function zotAgain() {
   try { await zotAuto(true); } finally { ZUI.hush = false; }
 }
 // Fields written in one save, and shown at once.
-async function zotWrite(items) {
+async function zotWrite(items, adds) {
   const now = bibdeskTime();
-  const res = await zotCall('saveEntries', { items, modified: now, backupName: fileTime() });
+  const res = await zotCall('saveEntries', { items, adds: (adds || []).map(a => ({ type: a.type, key: a.key, fields: Object.assign({}, a.fields, { 'date-added': now, 'date-modified': now }) })), modified: now, backupName: fileTime() });
   if (res.stamp) lastBibStamp = res.stamp;
+  (adds || []).forEach(a => {
+    if (!res.hashes[a.key]) return;
+    const e = newEntry(a.type, a.key, a.fields, now, false);
+    e.h = res.hashes[a.key];
+    DATA.entries.push(e);
+  });
   items.forEach(x => {
     if (!res.hashes[x.key]) return;
     x.put = (res.sets && res.sets[x.key]) || x.set;

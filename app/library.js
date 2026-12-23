@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.06';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1615,11 +1615,12 @@ const secFold = id => (SIDE_FOLD.has(id) ? ' folded' : '');
 // Tools: Cite Check and New papers always; Tidy keywords and Link
 // chapters when they've something new to do (how much), else under More
 // tools, which opens in place (\u2713: nothing to do). From Zotero only while
-// there are changes made there to review.
+// there are changes made there to review, or to look over.
 ICON.zotSync = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5L20 15.5M20 20v-4.5h-4.5"/></svg>';
 function toolsHTML() {
   let h = `<div class="sec${secFold('tools')}" data-sec="tools">${secHead('tools', 'Tools')}<button type="button" class="grp" data-tool="mscheck" aria-label="Cite Check"${msToolTitle()}>${ICON.citecheck}<span class="nm">Cite Check</span>${msToolCount()}</button>`;
-  if (zotWaiting()) h += `<button type="button" class="grp" data-tool="zotrev" aria-label="Changes from Zotero (${zotWaiting()})" title="Changes made in Zotero, to review">${ICON.zotSync}<span class="nm">From Zotero</span><span class="ct np-ct">${zotWaiting()}</span></button>`;
+  const zw = zotWaiting(), zn = zw || zotUnseen();
+  if (zn) h += `<button type="button" class="grp" data-tool="zotrev" aria-label="Changes from Zotero (${zn})" title="${zw ? 'Changes made in Zotero, to review' : 'Changes from Zotero made in your library: look them over'}">${ICON.zotSync}<span class="nm">From Zotero</span><span class="ct${zw ? ' np-ct' : ''}">${zn}</span></button>`;
   if (gs) {
     h += `<button type="button" class="grp" data-tool="newpapers" aria-label="New papers" title="New work citing you, or by authors and in journals you follow">${ICON.bell}<span class="nm">New papers</span>${npToolCount()}</button>`;
     const kt = ENTRIES.length ? ktToDo() : 0, lc = ENTRIES.length ? lcToDo() : 0;
