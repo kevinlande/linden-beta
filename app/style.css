@@ -4587,3 +4587,76 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .btn.pdf-coming.stuck { color: var(--warn); }
 .pdf-coming .spin { flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .pdf-coming .spin { animation-duration: 3s; } }
+
+/* Your own citation style (ownstyle.js): the kinds of work, the parts of
+   one in a line, and the list as it will look. */
+/* (Opened from Settings, and over it.) */
+#sheet.os-mode { z-index: 66; }
+#sheet.os-mode .setup-card { width: min(1080px, 100%); }
+.os-set { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 4px 0 12px; }
+.os-set label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font: 13.5px var(--ui); }
+.os-set input, .os-set select { width: auto; min-height: 34px; margin: 0; padding: 5px 10px; color: var(--text); font: 14px var(--ui); }
+.os-main { display: grid; grid-template-columns: 190px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.os-types { padding: 8px; border-right: 1px solid var(--line); background: var(--side); }
+.os-types button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 13.5px var(--ui); text-align: left; cursor: pointer; }
+.os-types button:last-child { margin-top: 9px; }
+.os-types button[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
+.os-types i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.os-work { min-width: 0; padding: 14px 16px 18px; }
+.os-work h3 { margin: 0 0 2px; font: 600 15px var(--ui); }
+.os-work .hint { margin: 0 0 10px; }
+.os-line { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 5px; min-height: 62px; padding: 15px 12px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.os-line.over { border-color: var(--accent); }
+/* (A part and its punctuation keep together on a line.) */
+.os-u { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.os-chip { position: relative; display: inline-flex; align-items: center; max-width: 100%; min-height: 34px; box-sizing: border-box; padding: 3px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font: 14.5px/1.35 var(--serif); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.os-chip small { position: absolute; left: 11px; top: -8px; padding: 0 4px; border-radius: 4px; background: var(--bg); color: var(--muted); font: 11px/1.3 var(--ui); white-space: nowrap; }
+.os-v { max-width: min(330px, 56vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-chip.on { border-color: var(--accent); background: var(--accent-soft); }
+.os-chip.on small { color: var(--accent); }
+.os-chip.words { border-style: dashed; }
+.os-chip.none .os-v { color: var(--muted); font: italic 13px var(--ui); }
+.os-set .btn:disabled { opacity: .5; cursor: default; }
+.os-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.os-chip.lifted { opacity: .25; }
+.os-chip.os-ghost { position: fixed; z-index: 99; box-shadow: var(--shadow); pointer-events: none; cursor: grabbing; }
+.os-chip.os-ghost.off { opacity: .45; }
+.os-pt { color: var(--accent); font: 600 16px/1 var(--serif); white-space: pre; }
+.os-gap { flex: none; width: 3px; height: 30px; border-radius: 2px; background: var(--accent); }
+.os-ed { display: grid; gap: 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.os-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.os-r > b { flex: none; width: 118px; font: 600 13px var(--ui); }
+.os-r label { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font: 13px var(--ui); }
+.os-r input { width: 180px; min-height: 32px; margin: 0; padding: 3px 9px; font: 15px var(--serif); }
+.os-r input.os-p { width: 74px; }
+.os-forms { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.os-forms button { max-width: 100%; min-height: 32px; padding: 3px 11px; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: 13.5px var(--serif); cursor: pointer; }
+.os-forms button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.os-seg.seg { width: auto; grid-template-columns: none; grid-auto-flow: column; }
+.os-seg button { padding-inline: 11px; }
+.os-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.os-stock { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+.os-stock h4 { margin: 8px 0 7px; font: 600 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.os-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.os-stock .os-chip { font: 13.5px var(--ui); background: var(--bg); }
+.os-stock .os-chip.used { opacity: .5; }
+.os-prev { padding: 10px 0 20px; }
+.os-prev h3 { margin: 8px 8px 6px; font: 600 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.os-ref { display: block; width: 100%; margin: 0 0 3px; padding: 5px 8px 5px 32px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 15px/1.5 var(--serif); text-align: left; text-indent: -24px; overflow-wrap: anywhere; cursor: pointer; }
+.os-ref.cite { padding-left: 8px; text-indent: 0; }
+.os-ref[aria-pressed="true"] { background: var(--accent-soft); }
+@media (hover: hover) { .os-types button:not([aria-pressed="true"]):hover, .os-ref:not([aria-pressed="true"]):hover, .os-forms button:not([aria-pressed="true"]):hover { background: var(--side-hover); } }
+@media (pointer: coarse) {
+  .os-chip { min-height: 44px; padding-inline: 14px; }
+  .os-types button, .os-forms button { min-height: 44px; }
+  .os-set input, .os-set select, .os-r input { min-height: 44px; font-size: 16px; }
+}
+@media (max-width: 699px) {
+  .os-main { grid-template-columns: minmax(0, 1fr); }
+  .os-types { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  .os-types button { flex: none; width: auto; white-space: nowrap; }
+  .os-types button:last-child { margin-top: 0; }
+  .os-r > b { width: 100%; }
+}
+/* In Settings: yours, first, each with Edit. */
+.cite-st .cite-edit { flex: none; margin-left: 10px; }

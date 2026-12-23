@@ -1,8 +1,8 @@
 ﻿// Linden Beta: the Trash: what's deleted in Linden Beta (publications, Inbox items, replaced PDFs), kept 45 days to put back.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/trash.js'] = '2026-12-23.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/trash.js'] = '2026-12-23.16';
 /* ------------------------------------------------------------ the Trash */
 // Kept in Drive (LibLande/trash.json, the files in LibLande/Trash: see
 // pages/edits.js), the same on every device. A publication moved to the

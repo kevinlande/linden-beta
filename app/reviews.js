@@ -1,8 +1,8 @@
 ﻿// Linden Beta: Reviews: drafts you're asked to comment on (as a referee, as the editor, for a colleague or a student), kept apart from the library.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-23.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-23.16';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -785,7 +785,7 @@ function rpRenderRefs() {
   const x = RP.id && RV.items[RP.id], box = RP.host && RP.host.querySelector('.rp-refs');
   if (!x || !box) return;
   const st = rpStyle(x), refs = rpRefs(x);
-  const opts = CITE_COMMON.map(c => [c[0], c[1]]);
+  const opts = [...OWN.list.map(s => [s.id, s.name]), ...CITE_COMMON.map(c => [c[0], c[1]])];
   [st, CITE.id].forEach(id => { if (!opts.some(o => o[0] === id)) opts.push([id, citeTitle(id)]); });
   box.innerHTML = '<h4>References</h4>' +
     '<label class="rp-dec rp-style"><span>Style</span><select data-rp-style>' + opts.map(([v, n]) => '<option value="' + esc(v) + '"' + (v === st ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>' +
