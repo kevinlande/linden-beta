@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.03';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1614,9 +1614,12 @@ const secHead = (id, label) => `<button type="button" class="sec-h" data-fold="$
 const secFold = id => (SIDE_FOLD.has(id) ? ' folded' : '');
 // Tools: Cite Check and New papers always; Tidy keywords and Link
 // chapters when they've something new to do (how much), else under More
-// tools, which opens in place (\u2713: nothing to do).
+// tools, which opens in place (\u2713: nothing to do). From Zotero only while
+// there are changes made there to review.
+ICON.zotSync = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5L20 15.5M20 20v-4.5h-4.5"/></svg>';
 function toolsHTML() {
   let h = `<div class="sec${secFold('tools')}" data-sec="tools">${secHead('tools', 'Tools')}<button type="button" class="grp" data-tool="mscheck" aria-label="Cite Check"${msToolTitle()}>${ICON.citecheck}<span class="nm">Cite Check</span>${msToolCount()}</button>`;
+  if (zotWaiting()) h += `<button type="button" class="grp" data-tool="zotrev" aria-label="Changes from Zotero (${zotWaiting()})" title="Changes made in Zotero, to review">${ICON.zotSync}<span class="nm">From Zotero</span><span class="ct np-ct">${zotWaiting()}</span></button>`;
   if (gs) {
     h += `<button type="button" class="grp" data-tool="newpapers" aria-label="New papers" title="New work citing you, or by authors and in journals you follow">${ICON.bell}<span class="nm">New papers</span>${npToolCount()}</button>`;
     const kt = ENTRIES.length ? ktToDo() : 0, lc = ENTRIES.length ? lcToDo() : 0;
@@ -1804,6 +1807,7 @@ $('#groups').addEventListener('click', ev => {
   if (lb && !lb.classList.contains('cur')) { closeDrawer(); const l = LIBS.list.find(x => x.bibId === lb.dataset.lib); if (l) switchLibraryTo(l); return; }
   if (ev.target.closest('[data-tools-more]')) { store.set('toolsMore', !store.get('toolsMore', false)); renderGroups(); const b = $('#groups [data-tools-more]'); if (b) b.focus(); return; }
   if (ev.target.closest('[data-tool="mscheck"]')) { closeDrawer(); openMsCheck(); return; }
+  if (ev.target.closest('[data-tool="zotrev"]')) { closeDrawer(); zotReview(); return; }
   if (ev.target.closest('[data-tool="newpapers"]')) { closeDrawer(); openNewPapers(); return; }
   if (ev.target.closest('[data-tool="kwtidy"]')) { closeDrawer(); openKwTidy(); return; }
   if (ev.target.closest('[data-tool="linkch"]')) { closeDrawer(); openLinkChapters(); return; }
