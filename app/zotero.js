@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.05';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -1955,9 +1955,11 @@ async function zotLook() {
 }
 // How many wait, kept on this device for the sidebar's From Zotero (in
 // Tools), which stays until they're reviewed.
-const zotWaiting = () => store.get('zotWait', 0);
+// (And in memory: a device's storage can be full.)
+const zotWaiting = () => (ZUI.waits != null ? ZUI.waits : store.get('zotWait', 0));
 function zotWaitSet(n) {
   if (n === zotWaiting()) return;
+  ZUI.waits = n;
   store.set('zotWait', n);
   renderGroups();
 }

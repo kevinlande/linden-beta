@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.04';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.05';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -1510,7 +1510,13 @@
         const w = reg.installing;
         if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ready(w); });
       });
-      document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) reg.update().catch(() => {}); });
+      // (The window's focus too: on a Mac one behind another window isn't
+      // hidden, so an app left open never looked. And each half hour.)
+      let looked = Date.now();
+      const look = ms => { if (document.hidden || !navigator.onLine || Date.now() - looked < ms) return; looked = Date.now(); reg.update().catch(() => {}); };
+      document.addEventListener('visibilitychange', () => look(10000));
+      window.addEventListener('focus', () => look(60000));
+      setInterval(() => look(30 * 60000), 60000);
     }).catch(e => console.warn('Offline support didn\u2019t start:', e));
     // (Switched: the page opened again, once, from the new version.)
     let switched = false;

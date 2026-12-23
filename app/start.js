@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.05';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -48,7 +48,7 @@ function updateNow() {
 const updateSafe = () => !sheet && !(window.V && V.doc && (V.dirty || V.bmDirty || V.drawing)) && !(window.NOTES && NOTES.pop) && !(typeof RN !== 'undefined' && RN.ed && RN.ed.contains(document.activeElement));
 function updateOffer() {
   if (Date.now() - OPENED_AT < 20000 && updateSafe()) { updateNow(); return; }
-  setTimeout(() => toast('A new version of Linden Beta is ready.', 15000, { label: 'Reload', run: updateWhenSaved }), 1500);
+  setTimeout(() => toast('A new version of Linden Beta is ready.', 120000, { label: 'Reload', run: updateWhenSaved }), 1500);
 }
 // (The open paper saved first; switched only once nothing's left unsaved.)
 async function updateWhenSaved() {
