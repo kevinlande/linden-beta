@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-22.09';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-23.01';
 /* ------------------------------------------------------------ the Inbox */
 // Works you came across (cited in a paper you're reading, say) and want to
 // look at before deciding to keep them: their details, where you found
@@ -150,6 +150,14 @@ function ibAdd(c, from) {
   if (!gs || !c || !c.title) return null;
   const have = ibHas(c);
   if (have) { toast('Already in your Inbox', 2200, { label: 'Show', run: () => ibShow(have.id) }); return have; }
+  const x = ibItem(c, from);
+  ibPut(x);
+  toast('Added to your Inbox', 2600, { label: 'Show', run: () => ibShow(x.id) });
+  return x;
+}
+// (The item for a candidate. bib: its .bib fields and type, when they're
+// known already, as from Zotero, to fill in Add with if it has no DOI.)
+function ibItem(c, from) {
   const id = ibIdOf(c), was = INBOX.items[id];
   const x = {
     id, added: Date.now(), title: String(c.title).replace(/[{}]/g, ''), people: (c.people || []).slice(0, 30), year: c.year ? String(c.year) : '',
@@ -158,9 +166,8 @@ function ibAdd(c, from) {
   };
   const more = ibFields(c.fields);
   if (more) x.f = more;
+  if (c.bib) x.bib = c.bib;
   if (was && was.pdf) x.pdf = was.pdf;
-  ibPut(x);
-  toast('Added to your Inbox', 2600, { label: 'Show', run: () => ibShow(id) });
   return x;
 }
 // Where it was found: the paper open in the reader, and the page.
@@ -371,7 +378,7 @@ function ibRemove(x, quiet) {
 function ibToLibrary(x) {
   if (!gs || $('#addBtn').hidden) return;
   if (sheet) { toast('Save or cancel ' + (sheet.mode === 'edit' ? 'Edit' : 'what\u2019s open') + ' first.', 4000); return; }
-  relAddFrom(Object.assign({ title: x.title, people: x.people || [], abs: x.abs || '' }, x.doi ? { doi: x.doi } : {}));
+  relAddFrom(Object.assign({ title: x.title, people: x.people || [], abs: x.abs || '' }, x.doi ? { doi: x.doi } : x.bib ? { type: x.bib.type, fields: x.bib.fields, src: ibFromText(x) } : {}));
   if (!sheet) return;
   sheet.inboxId = x.id;
   if (x.pdf && x.pdf.id) { sheet.inboxPdf = x.pdf; ibAddPdfNote(); }

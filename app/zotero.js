@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-22.09';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.01';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -293,9 +293,11 @@ const LLZotero = (() => {
   // The Zotero data a .bib entry (its type, key and raw fields, as
   // Build.gs's parseBib_ gives them) should produce: { itemType, fields,
   // creators, tags } and, for a republished work, origdate.
-  function buildItem(typ, key, f, schema) {
+  // kind: a Zotero type to make it instead (a preprint stays one).
+  function buildItem(typ, key, f, schema, kind) {
     let ztype = has(TYPE_MAP, typ) ? TYPE_MAP[typ] : 'document';
     if (typ === 'inbook' && !f.booktitle) ztype = 'book';
+    if (kind && schema.fields[kind]) ztype = kind;
     const c = (name, rich) => clean(f[name] || '', rich);
     const d = {};
     const put = (field, value) => { if (value && !has(d, field)) d[field] = value; };
@@ -543,6 +545,365 @@ const LLZotero = (() => {
     return { find };
   }
 
+  /* ---- a Zotero item -> its .bib entry (docs/zotero-twoway-plan.md) */
+  // Text as the .bib writes it: accents as {\'e}, & as \&, dashes as --;
+  // what LaTeX has no plain letter for (Greek, say) stays as it is.
+  const SPECIAL = {};
+  for (const n of ['ss', 'o', 'O', 'ae', 'AE', 'oe', 'OE', 'l', 'L', 'aa', 'AA', 'i', 'j', 'S', 'P', 'copyright']) SPECIAL[SYMBOLS[n]] = '{\\' + n + '}';
+  for (const ch of '&%$#_') SPECIAL[ch] = '\\' + ch;
+  Object.assign(SPECIAL, { '\u2013': '--', '\u2014': '---', '\u201c': '``', '\u201d': "''", '\u2018': '`', '\u2019': "'",
+    '\u00a0': ' ', '~': '{\\textasciitilde}' });
+  const COMBINING = {};
+  for (const n of Object.keys(ACCENTS)) COMBINING[ACCENTS[n]] = n;
+  const HTML = { i: '\\emph{', em: '\\emph{', b: '\\textbf{', strong: '\\textbf{', sub: '\\textsubscript{', sup: '\\textsuperscript{', span: '{' };
+  const balanced = s => {
+    let depth = 0;
+    for (const c of s) if (c === '{') depth++; else if (c === '}' && --depth < 0) return false;
+    return depth === 0;
+  };
+
+  function encode(text, rich) {
+    text = String(text || '').normalize('NFC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ');
+    // (LaTeX in it already, as in some abstracts: left as it is, unless
+    // its braces would unbalance the .bib.)
+    const tex = /\\[A-Za-z]/.test(text) && balanced(text);
+    if (!tex) text = text.replace(/[\\{}]/g, '');
+    let out = '';
+    const open = [];
+    for (let i = 0; i < text.length;) {
+      if (rich && text[i] === '<') {
+        const m = /^<(\/?)(i|em|b|strong|sub|sup|span)(\s[^>]*)?>/i.exec(text.slice(i));
+        if (m) {
+          const t = m[2].toLowerCase();
+          if (!m[1]) { out += HTML[t]; open.push(t); }
+          else if (open[open.length - 1] === t) { out += '}'; open.pop(); }
+          i += m[0].length;
+          continue;
+        }
+      }
+      const c = String.fromCodePoint(text.codePointAt(i));
+      i += c.length;
+      if (has(SPECIAL, c)) { out += tex && '$_&%#'.includes(c) ? c : SPECIAL[c]; continue; }
+      const d = c.normalize('NFD');
+      if (d.length === 2 && /[A-Za-z]/.test(d[0]) && has(COMBINING, d[1])) {
+        const a = COMBINING[d[1]];
+        out += '{\\' + a + (isAlpha(a) ? ' ' : '') + d[0] + '}';
+      } else out += c;
+    }
+    return out + '}'.repeat(open.length);
+  }
+
+  // new text for a field that had `raw`: the words it still has are kept as
+  // they're written there (their braces, their way with accents), the rest
+  // encoded. (The longest run of words in common, in order.)
+  const PARA = '\u00b6\u00b6';
+  function rewrite(raw, text, rich, lines) {
+    const cln = v => clean(v, rich, lines);
+    const good = v => balanced(v) && plainer(cln(v)) === plainer(lines ? text : ws(text));
+    const split = v => strip(String(v)).replace(/\n\s*\n/g, lines ? ' ' + PARA + ' ' : ' ').split(new RegExp(SP + '+')).filter(Boolean);
+    const words = split(text), join = parts => parts.join(' ').split(' ' + PARA + ' ').join('\n\n');
+    const whole = join(words.map(w => (w === PARA ? w : encode(w, false))).filter(Boolean));
+    // (Tags can run over several words, so rich text is encoded whole.)
+    const plain = rich ? ws(encode(join(words), true)) : whole;
+    if (!raw) return plain;
+    const olds = splitTop(strip(raw).replace(/\n\s*\n/g, lines ? ' ' + PARA + ' ' : ' '), GAP).filter(Boolean)
+      .map(r => ({ r, w: r === PARA ? [PARA] : split(clean(r, rich)) }));
+    const n = olds.length, m = words.length;
+    if (!n || !m || n * m > 4e6) return plain;
+    const same = (i, j) => olds[i].w.length > 0 && olds[i].w.every((w, k) => words[j + k] === w);
+    const best = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], same(i, j) ? olds[i].w.length + best[i + 1][j + olds[i].w.length] : 0);
+    }
+    const parts = [];
+    let fresh = [];
+    const flush = () => { if (fresh.length) parts.push(...(rich ? [encode(fresh.join(' '), true)] : fresh.map(w => (w === PARA ? w : encode(w))))); fresh = []; };
+    let i = 0, j = 0;
+    while (j < m) {
+      if (i < n && same(i, j) && best[i][j] === olds[i].w.length + best[i + 1][j + olds[i].w.length]) { flush(); parts.push(olds[i].r); j += olds[i].w.length; i++; }
+      else if (i < n && best[i + 1][j] === best[i][j]) i++;
+      else fresh.push(words[j++]);
+    }
+    flush();
+    const mixed = join(parts);
+    return good(mixed) ? mixed : plain;
+  }
+  // (Curly and straight quotes, which LaTeX writes one way, and what else
+  // reads the same: not a difference.)
+  const plainer = s => ws(s).replace(/[\u2018\u2019]/g, m => (m === '\u2018' ? '`' : "'")).replace(/``|''|[\u201c\u201d]/g, '"').replace(/`/g, "'").replace(/---?/g, m => (m.length === 3 ? '\u2014' : '\u2013'));
+
+  /* a creator, as BibTeX writes a name */
+  function nameOf(cr) {
+    const enc = s => encode(ws(s), false);
+    const guard = s => (/,|(^|\s)and(\s|$)/i.test(s) ? '{' + s + '}' : s);
+    if (!ws(cr.lastName)) return '{' + enc(cr.name || cr.firstName) + '}';
+    const last = guard(enc(cr.lastName)), jr = /^(.*), ((?:Jr|Sr)\.?|I{2,3}|IV)$/.exec(ws(cr.firstName));
+    if (jr) return last + ', ' + jr[2] + ', ' + guard(enc(jr[1]));
+    if (ws(cr.firstName)) return last + ', ' + guard(enc(cr.firstName));
+    // (One name, as Plato; several words would be read as first and last.)
+    return /\s/.test(last) || last[0] === '{' ? last + ', {}' : last;
+  }
+
+  // Which .bib field a Zotero field is written in: the first of these the
+  // entry has, else the first.
+  const BIB_FIELD = { title: ['title'], shortTitle: ['shorttitle', 'short'], abstractNote: ['abstract'], publicationTitle: ['journal', 'journaltitle'],
+    journalAbbreviation: ['shortjournal'], bookTitle: ['booktitle'], proceedingsTitle: ['booktitle'], conferenceName: ['eventtitle'],
+    volume: ['volume'], issue: ['number', 'issue'], reportNumber: ['number', 'issue'], number: ['number', 'issue'], seriesNumber: ['number', 'issue'],
+    pages: ['pages'], DOI: ['doi'], ISSN: ['issn'], ISBN: ['isbn'], url: ['url'], accessDate: ['urldate'], publisher: ['publisher'],
+    place: ['address', 'location', 'place'], edition: ['edition'], series: ['series'], seriesTitle: ['series'], university: ['school', 'institution'],
+    institution: ['institution', 'organization'], thesisType: ['type'], reportType: ['type'], manuscriptType: ['type'], language: ['language'],
+    rights: ['copyright'], numPages: ['numpages', 'pagetotal'], PMID: ['pmid'], PMCID: ['pmcid'],
+    // (Only for a new work: the one-way mapping doesn't send these.)
+    encyclopediaTitle: ['booktitle'], dictionaryTitle: ['booktitle'], websiteTitle: ['organization'], blogTitle: ['organization'],
+    forumTitle: ['organization'], repository: ['howpublished'] };
+  const RICH = new Set(['title', 'shortTitle', 'bookTitle']);
+  const NEW_TYPE = { journalArticle: 'article', magazineArticle: 'article', newspaperArticle: 'article', book: 'book', bookSection: 'incollection',
+    encyclopediaArticle: 'incollection', dictionaryEntry: 'incollection', conferencePaper: 'inproceedings', thesis: 'phdthesis', report: 'techreport',
+    manuscript: 'unpublished', preprint: 'unpublished', webpage: 'online', blogPost: 'online', forumPost: 'online' };
+  // A work's people, kind by kind, for comparing.
+  const people = list => pyJson(CREATOR_FIELDS.map(x => (list || []).filter(cr => cr.creatorType === x[1] && MANAGED_CREATOR_TYPES.has(cr.creatorType) && (ws(cr.lastName) || ws(cr.name) || ws(cr.firstName))).map(creatorSig).map(a => a.map(plainer))));
+  const CREATOR_BIB = { author: 'author', editor: 'editor', translator: 'translator', bookAuthor: 'bookauthor', contributor: 'collaborator' };
+  const zoteroType = (typ, f) => (typ === 'inbook' && !f.booktitle ? 'book' : has(TYPE_MAP, typ) ? TYPE_MAP[typ] : 'document');
+
+  // The edit that brings what changed in a Zotero item (data, as its API
+  // gives it; parsed: its meta.parsedDate) into its .bib entry (old: [type,
+  // key, fields], raw; null: a new work, so everything). changed: Zotero
+  // field names, and 'itemType', 'creators', 'tags', 'origdate'. Only those
+  // are touched. { type, set: { field: value, or null to take it out },
+  // item: what the entry would now be in Zotero, lost: those of changed the
+  // .bib can't say exactly, moved: others the edit would change too }.
+  function buildEntry(data, old, changed, schema, parsed) {
+    const f = Object.assign({}, old ? old[2] : {}), set = {}, key = old ? old[1] : data.citationKey || '';
+    const oldType = old ? old[0] : null, before = old ? buildItem(oldType, key, f, schema) : null;
+    let typ = oldType;
+    if (!old) changed = Object.keys(data).filter(k => has(BIB_FIELD, k) && data[k]).concat('itemType', 'date', 'creators', 'tags', 'origdate');
+    const want = new Set(changed);
+    const put = (name, value) => {
+      const v = value || '';
+      if (v === (f[name] || '')) return;
+      if (v) f[name] = v; else delete f[name];
+      set[name] = v || null;
+    };
+    if (want.has('itemType') && (!old || zoteroType(oldType, f) !== data.itemType)) {
+      typ = has(NEW_TYPE, data.itemType) ? NEW_TYPE[data.itemType] : 'misc';
+      if (typ === 'phdthesis' && /master|m\.?\s?(a|sc|phil)\b/i.test(data.thesisType || '')) typ = 'mastersthesis';
+    }
+
+    // (Cleared ones first: a type changed moves a journal to a booktitle.)
+    const fields = Array.from(want).filter(k => has(BIB_FIELD, k)).sort((a, b) => !!data[a] - !!data[b]);
+    for (const k of fields) {
+      const names = BIB_FIELD[k].concat(k === 'publisher' && /^(inproceedings|conference|book|booklet|manual|proceedings|collection|mvbook)$/.test(typ) ? ['organization'] : []);
+      const v = String(data[k] || '');
+      // (It says so already, however it's written: left as it is.)
+      if (before && typ === oldType && (before.fields[k] || '') === v) continue;
+      if (!ws(v)) { names.forEach(n => put(n, '')); continue; }
+      const name = names.find(n => f[n]) || names[0], raw = f[name];
+      if (k === 'DOI' || k === 'url') put(name, strip(v).replace(/[\\{}]/g, c => encodeURIComponent(c)));
+      else if (k === 'accessDate') put(name, isoDate(v) || encode(ws(v)));
+      else if (k === 'pages') {
+        const one = raw && /[^-]-[^-]/.test(raw) && !/--/.test(raw);
+        put(name, encode(ws(v).replace(new RegExp(SP + '*[-\\u2013\\u2014]+' + SP + '*', 'g'), '-')).replace(/-/g, one ? '-' : '--'));
+      } else if (k === 'thesisType' && !raw && ws(v) === { phdthesis: 'PhD thesis', mastersthesis: "Master's thesis" }[typ]) { /* what the type says */ }
+      else put(name, rewrite(raw, v, RICH.has(k), k === 'abstractNote'));
+    }
+
+    if (want.has('date')) {
+      const text = ws(data.date), iso = /^(\d{4})(?:-(\d\d))?(?:-(\d\d))?$/.exec(parsed || text);
+      let [y, mo] = iso ? [iso[1], iso[2] ? Number(iso[2]) : null] : dateParts(text);
+      if (!(mo >= 1 && mo <= 12)) mo = null;
+      if (f.date) put('date', iso ? iso[0] : encode(text));
+      else {
+        const was = dateParts(buildDate(f));
+        if (!y || was[0] !== y) put('year', y || encode(text));
+        const had = monthNumber(f.month || '');
+        if (had !== mo) {
+          // (As the entry had it: 6, Jun or June; a new one Jun.)
+          const full = /^\d/.test(clean(f.month || '')) ? null : strip(clean(f.month || '')).length > 3;
+          const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+          put('month', !mo ? '' : full === null ? String(mo) : full ? M[mo - 1] : M[mo - 1].slice(0, 3));
+        }
+      }
+    }
+
+    if (want.has('creators')) {
+      // The names the entry has, as they're written, by what they are in
+      // Zotero; those still there are kept, in Zotero's order.
+      const types = schema.creatorTypes[zoteroType(typ, f)], pool = [], others = {}, lists = {};
+      for (const [name, kind] of CREATOR_FIELDS) {
+        if (!f[name]) continue;
+        lists[name] = [];
+        const ct = types.includes(kind) ? kind : 'contributor';
+        for (const part of splitTop(strip(f[name]), AND).map(strip).filter(Boolean)) {
+          if (part.toLowerCase() === 'others') others[name] = true;
+          else for (const cr of parseNames(part, ct)) pool.push({ name, part: part.replace(/,+$/, ''), sig: pyJson(creatorSig(cr)), kind });
+        }
+      }
+      for (const cr of data.creators || []) {
+        if (!MANAGED_CREATOR_TYPES.has(cr.creatorType) || !(ws(cr.lastName) || ws(cr.name) || ws(cr.firstName))) continue;
+        const sig = pyJson(creatorSig(cr));
+        let at = pool.findIndex(p => p.sig === sig);
+        if (at < 0) at = pool.findIndex(p => pyJson(JSON.parse(p.sig).slice(1)) === pyJson(creatorSig(cr).slice(1)) && p.kind === cr.creatorType);
+        const got = at < 0 ? null : pool.splice(at, 1)[0], name = got ? got.name : CREATOR_BIB[cr.creatorType];
+        (lists[name] = lists[name] || []).push(got ? got.part : nameOf(cr));
+      }
+      for (const [name, parts] of Object.entries(lists)) put(name, parts.concat(parts.length && others[name] ? ['others'] : []).join(' and '));
+    }
+
+    if (want.has('tags')) {
+      // (Those still there stay as written, a tag given twice too.)
+      const raw = f.keywords || '', sep = (/[;,]\s*/.exec(raw) || ['; '])[0], now = (data.tags || []).map(t => ws(t.tag)).filter(Boolean);
+      const had = raw.split(/[;,]/).map(strip).filter(Boolean), stay = had.filter(t => now.includes(clean(t))), there = new Set(had.map(t => clean(t)));
+      // (A tag with a comma in it would come back as two: left in Zotero.)
+      const more = now.filter((t, i) => !there.has(t) && now.indexOf(t) === i && !/[;,]/.test(t)).map(t => encode(t).replace(/\\&/g, '&'));
+      if (stay.length < had.length) put('keywords', stay.concat(more).join(sep));
+      else if (more.length) put('keywords', had.length ? raw.replace(/[;,\s]+$/, '') + sep + more.join(sep) : more.join(sep));
+    }
+    if (want.has('origdate')) {
+      const od = /^\s*original date\s*:.*?(\d{4})/im.exec(data.extra || '');
+      put(f.origyear && !f.origdate ? 'origyear' : 'origdate', od ? od[1] : '');
+    }
+
+    // Proved: made into an item again, it says what Zotero says, and
+    // nothing else has changed.
+    const item = buildItem(typ, key, f, schema), lost = [], moved = [];
+    const val = (it, k) => (it && it.fields[k]) || '';
+    for (const k of fields.concat(want.has('date') ? ['date'] : [])) {
+      const got = val(item, k), have = k === 'accessDate' ? String(data[k] || '').slice(0, 10) : String(data[k] || '');
+      if (k === 'date' ? !(plainer(got) === plainer(have) || (dateParts(got)[0] && (parsed || '') === got)) : !(sameValue(k, got, have) || plainer(got) === plainer(have))) lost.push(k);
+    }
+    if (want.has('itemType') && item.itemType !== data.itemType) lost.push('itemType');
+    const tagsOf = list => pyJson(list.map(ws).filter(Boolean).sort());
+    if (want.has('creators') && people(item.creators) !== people(data.creators)) lost.push('creators');
+    if (want.has('tags') && tagsOf(item.tags) !== tagsOf((data.tags || []).map(t => t.tag))) lost.push('tags');
+    if (old) {
+      for (const k of new Set(Object.keys(before.fields).concat(Object.keys(item.fields)))) if (!want.has(k) && val(before, k) !== val(item, k)) moved.push(k);
+      if (!want.has('itemType') && item.itemType !== before.itemType) moved.push('itemType');
+      if (!want.has('creators') && pyJson(before.creators) !== pyJson(item.creators)) moved.push('creators');
+      if (!want.has('tags') && pyJson(before.tags) !== pyJson(item.tags)) moved.push('tags');
+    }
+    return { type: typ, set, item, lost, moved };
+  }
+
+  /* ---- both ways: which side changed (docs/zotero-twoway-plan.md) */
+  // What's compared: the fields buildItem makes, the type, the people and
+  // the original year (tags on their own, below). ONLY_NEW: those only a
+  // new work brings, which the .bib never sends back.
+  const ONLY_NEW = new Set(['encyclopediaTitle', 'dictionaryTitle', 'websiteTitle', 'blogTitle', 'forumTitle', 'repository']);
+  const TWO_FIELDS = Object.keys(BIB_FIELD).filter(k => !ONLY_NEW.has(k)).concat('date');
+  const PARTS = TWO_FIELDS.concat('itemType', 'creators', 'origdate');
+  const originalYear = extra => { const m = /^\s*original date\s*:.*?(\d{4})/im.exec(extra || ''); return m ? m[1] : ''; };
+  const managedOf = list => (list || []).filter(cr => MANAGED_CREATOR_TYPES.has(cr.creatorType));
+  // A side's parts as text: an item of buildItem's, or (data) Zotero's.
+  const partsOf = (it, data) => {
+    const f = data ? it : it.fields, cr = managedOf(it.creators), out = {};
+    for (const k of TWO_FIELDS) out[k] = ws(f[k]);
+    out.itemType = it.itemType;
+    out.creators = cr.length ? pyJson(cr.map(creatorSig)) : '';
+    out.origdate = data ? originalYear(it.extra) : it.origdate || '';
+    return out;
+  };
+  // A short fingerprint of a text: six letters and digits; nothing for none.
+  function print(text) {
+    if (!text) return '';
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    return ((a >>> 0) % 2176782336).toString(36).padStart(6, '0');
+  }
+  // What the two sides said when they last agreed, in a link of
+  // zotero.json: b, the .bib's prints run together (its fields in order,
+  // then the type, people and original year), and o, Zotero's where its own
+  // differs ({ part: print, or '' }).
+  const REST = ['itemType', 'creators', 'origdate'], NONE = '------';
+  const pack = (b, o) => {
+    const fields = TWO_FIELDS.filter(k => b[k]).sort(), other = {};
+    for (const p of PARTS) if ((o[p] || '') !== (b[p] || '')) other[p] = o[p] || '';
+    return Object.assign({ fields: fields.concat('citationKey').sort(), b: fields.concat(REST).map(p => b[p] || NONE).join('') }, Object.keys(other).length ? { o: other } : {});
+  };
+  const unpack = link => {
+    const b = {};
+    link.fields.filter(k => k !== 'citationKey').concat(REST).forEach((p, i) => { const v = link.b.substr(i * 6, 6); b[p] = v === NONE ? '' : v; });
+    return { b, o: Object.assign({}, b, link.o) };
+  };
+  // Whether the .bib entry's type is what a Zotero kind comes back as: a
+  // preprint is @unpublished here, and stays a preprint there.
+  const keepsKind = (kind, typ) => (has(NEW_TYPE, kind) ? NEW_TYPE[kind] : 'misc') === typ;
+
+  // A linked work, compared three ways: what the .bib says (want), what
+  // Zotero has (cur, its data) and what they last agreed on (prev, its
+  // link; null when linked for the first time, when the .bib's win).
+  // unchanged: the .bib's entry is as it was at the last sync (for a link
+  // from before both ways, which has no prints). decided: { part: { keep:
+  // 'bib' or 'zotero', z: the print of Zotero's value decided on } }.
+  // Returns { send (parts of Zotero's to change), incoming, conflicts
+  // (parts), prints (of Zotero's values), tags: { add, remove, target,
+  // stay }, plan: [want, prev] for planUpdate, settle(after): the link,
+  // Zotero having after }.
+  function compare(want, cur, prev, unchanged, decided) {
+    const w = partsOf(want), c = partsOf(cur, true), base = prev && prev.b ? unpack(prev) : null;
+    const old = { b: {}, o: {} }, send = [], incoming = [], conflicts = [], prints = {};
+    for (const p of PARTS) {
+      const W = print(w[p]), C = print(c[p]);
+      let B, O;
+      if (base) { B = base.b[p] || ''; O = base.o[p] || ''; }
+      else if (prev && unchanged) { B = W; O = W || (prev.fields || []).includes(p) ? W : C; }
+      // (Which side changed can't be told: both, unless the .bib's is new.)
+      else if (prev && (REST.includes(p) || (prev.fields || []).includes(p))) { B = O = '?'; }
+      else { B = W ? '?' : ''; O = C; }
+      old.b[p] = B; old.o[p] = O;
+      const inBib = W !== B, inZotero = C !== O;
+      if (p === 'creators' || p === 'itemType' || p === 'origdate' ? w[p] === c[p] : sameValue(p, w[p], c[p])) {
+        // (A month added in Zotero to the .bib's plain year is news, though
+        // the year alone counts as the same when it's the .bib that sends.)
+        if (!(p === 'date' && base && inZotero && dateParts(w[p])[1] !== dateParts(c[p])[1])) continue;
+      }
+      if ((inZotero || !prev) && p !== 'date' && (p === 'creators' ? people(want.creators) === people(cur.creators) : plainer(w[p]) === plainer(c[p]))) continue;
+      if (!inBib && !inZotero) continue;
+      prints[p] = C;
+      const d = decided && decided[p] && decided[p].z === C ? decided[p].keep : null;
+      if (d === 'zotero') continue;
+      if (d === 'bib' || !inZotero) send.push(p);
+      else (inBib ? conflicts : incoming).push(p);
+    }
+
+    // Tags: one by one, so there's nothing to conflict. Zotero's own (there
+    // before, added by a web page, or with a comma in them) stay there.
+    const names = list => Array.from(new Set((list || []).map(t => ws(t.tag)).filter(Boolean)));
+    const have = names(cur.tags), agreed = (prev && prev.tags) || [];
+    const own = new Set(base ? prev.own || [] : have.filter(t => !agreed.includes(t)));
+    const byHand = new Set(names((cur.tags || []).filter(t => t.type !== 1)));
+    let add = have.filter(t => byHand.has(t) && !agreed.includes(t) && !own.has(t) && !want.tags.includes(t) && !/[;,]/.test(t));
+    let remove = want.tags.filter(t => agreed.includes(t) && !have.includes(t));
+    const tp = print(have.slice().sort().join('\n')), td = decided && decided.tags && decided.tags.z === tp;
+    let stay = want.tags;
+    if (td) { if (decided.tags.keep === 'zotero') stay = want.tags.filter(t => !remove.includes(t)); add = []; remove = []; }
+    else stay = want.tags.filter(t => !remove.includes(t));
+    if (add.length || remove.length) { incoming.push('tags'); prints.tags = tp; }
+
+    // What to send: the .bib's where it's to win, else Zotero's as it is.
+    const type = send.includes('itemType') ? want.itemType : cur.itemType, sent = new Set(send), waits = new Set(incoming.concat(conflicts));
+    const merged = { itemType: type, fields: { citationKey: want.fields.citationKey }, tags: stay,
+      creators: sent.has('creators') ? want.creators : managedOf(cur.creators), origdate: sent.has('origdate') ? want.origdate : c.origdate };
+    return { send, incoming, conflicts, prints, tags: { add, remove, target: want.tags.filter(t => !remove.includes(t)).concat(add) },
+      plan: schema => {
+        const valid = new Set(schema.fields[type]), kinds = schema.creatorTypes[type];
+        for (const k of TWO_FIELDS) { const v = sent.has(k) ? want.fields[k] : cur[k]; if (v && valid.has(k)) merged.fields[k] = v; }
+        merged.creators = merged.creators.map(cr => (kinds.includes(cr.creatorType) ? cr : Object.assign({}, cr, { creatorType: 'contributor' })));
+        return [merged, { fields: send.filter(k => TWO_FIELDS.includes(k) && !want.fields[k]), tags: agreed }];
+      },
+      settle: after => {
+        const a = partsOf(after, true), b = {}, o = {};
+        for (const p of PARTS) { b[p] = waits.has(p) ? old.b[p] : print(w[p]); o[p] = waits.has(p) ? old.o[p] : print(a[p]); }
+        // (An unknown one, still to be decided: a print nothing has.)
+        for (const m of [b, o]) for (const p of PARTS) if (m[p] === '?') m[p] = '??????';
+        const mine = names(after.tags).filter(t => !want.tags.includes(t) && !add.includes(t));
+        return Object.assign(pack(b, o), { tags: want.tags }, mine.length ? { own: mine } : {});
+      } };
+  }
+  // A part's value, to show: names, a type, or the text.
+  const sayPart = (p, it, data) => (p === 'creators' ? managedOf(it.creators).map(cr => [ws(cr.firstName), ws(cr.lastName) || ws(cr.name)].filter(Boolean).join(' ')).join(', ') :
+    p === 'itemType' || p === 'origdate' ? partsOf(it, data)[p] : ws((data ? it : it.fields)[p]));
+
   /* ---- the key, as pasted */
   // A Zotero API key is 24 letters and digits: picked out of whatever was
   // pasted round it. { key } or { error } (which never repeats the text).
@@ -625,6 +986,18 @@ const LLZotero = (() => {
         if (r.json.length < 100 || (total && start >= total)) return { items: out, version };
       }
     }
+    // The library's version now, in one small request.
+    async function version() {
+      const r = await request('GET', need() + '/items?' + query({ limit: 1, format: 'keys' }));
+      if (r.status !== 200) throw new ZoteroError('Zotero couldn\u2019t be read (' + r.status + ').', r.status);
+      return Number(r.headers.get('Last-Modified-Version')) || 0;
+    }
+    // The keys of the items deleted for good since a library version.
+    async function deleted(since) {
+      const r = await request('GET', need() + '/deleted?' + query({ since }));
+      if (r.status !== 200 || !r.json) throw new ZoteroError('What\u2019s deleted in Zotero couldn\u2019t be read (' + r.status + ').', r.status);
+      return r.json.items || [];
+    }
     // These items (by key, 50 at a time): { key: item }; one deleted for
     // good is missing, one in the trash has data.deleted.
     async function byKeys(keys) {
@@ -667,13 +1040,19 @@ const LLZotero = (() => {
       if (r.status !== 200 || !r.json) throw new ZoteroError('Zotero\u2019s schema couldn\u2019t be read (' + r.status + ').', r.status);
       return slimSchema(r.json);
     }
-    return { request, checkKey, items, byKeys, search, write, schema };
+    return { request, checkKey, version, items, deleted, byKeys, search, write, schema };
   }
 
   /* ---- the record of what's in Zotero (zotero.json) */
   // { user: { id, name }, keyInExtra, entries: { citation key: { zkey,
   // hash, fields, tags } }, last: the last sync's report }. The Mac sync's
   // state.json has the same entries and fingerprints: taken over as it is.
+  // Both ways, a link also has b, o and own (pack, above), and left: true is
+  // a work deleted in Zotero and kept in the .bib; the record has version
+  // (Zotero's library's, read up to there), wait (works with something to be
+  // decided, or that Zotero refused: looked at again each time, and, their
+  // hash being the .bib's now, left alone by an older copy of the app), news (items new in Zotero, waiting) and skip (items
+  // only in Zotero that aren't offered).
   const newRecord = user => ({ v: 1, user: user || null, keyInExtra: false, entries: {}, last: null });
   function fromMacState(state, user) {
     const rec = newRecord(user);
@@ -693,6 +1072,15 @@ const LLZotero = (() => {
   // for a dry run or when held), report, library (when the whole library
   // was read) }. Never deletes anything: works
   // gone from the .bib are only reported.
+  // Both ways (opts.two): what changed in Zotero isn't written over, but
+  // returned: incoming [{ key, title, who, zkey, changes and conflicts:
+  // [{ field, bib, zotero, z }], data, parsed }] (buildEntry's data),
+  // news [{ zkey, title, who, data, parsed, already: a work in the .bib it
+  // looks like }], gone [{ key, title, who, zkey }] (deleted in Zotero) and
+  // notBack [{ key, lost }] (what the .bib can't say). opts.decide, what was
+  // chosen: { works: { key: compare's decided }, gone: { key: 'keep' },
+  // news: { zkey: true } } (brought in, or not wanted). Nothing here writes
+  // the .bib. version: the library's, to give back with library.
   const FULL_FETCH_OVER = 25;
   async function sync(entries, opts) {
     const z = opts.client, schema = opts.schema;
@@ -701,12 +1089,17 @@ const LLZotero = (() => {
     const limit = opts.limit === undefined ? 100 : opts.limit;
     const report = { when: new Date().toISOString(), dryRun: !!opts.dryRun, held: false, created: [], updated: [], linked: [], failed: [],
       removed: [], trashed: [], dupes: [], unlinked: null, fullFetch: false };
+    // (baseline: both ways for the first time, so the whole library's read.)
+    const two = !!opts.two, baseline = two && !record.version, decide = opts.decide || {};
+    const incoming = [], news = [], gone = [], notBack = [], raw = new Map();
+    const waited = new Set(two ? record.wait || [] : []), wait = new Set();
 
     // What the .bib says.
     const wanted = new Map();
     for (const [typ, key, fields] of entries) {
       if (wanted.has(key)) { report.dupes.push(key); continue; }
       wanted.set(key, buildItem(typ, key, fields, schema));
+      raw.set(key, [typ, key, fields]);
     }
     const hashes = new Map();
     for (const [k, w] of wanted) hashes.set(k, await itemHash(w));
@@ -716,29 +1109,62 @@ const LLZotero = (() => {
     for (const k of wanted.keys()) {
       const prev = links[k];
       if (!prev) fresh.push(k);
-      else if (opts.full || prev.hash !== hashes.get(k)) changed.push(k);
+      else if (opts.full || baseline || waited.has(k) || prev.hash !== hashes.get(k)) changed.push(k);
     }
 
     // Their items in Zotero: the whole library when there's a lot to
     // match, or everything is to be checked (full: every linked work, and
     // items deleted in Zotero noticed), else just the changed works' items.
-    let library = null;
-    const full = !!opts.full || !Object.keys(links).length || fresh.length > FULL_FETCH_OVER;
+    let library = null, version = opts.version || 0, late = null;
+    const full = !!opts.full || baseline || !Object.keys(links).length || fresh.length > FULL_FETCH_OVER;
     if (full) {
       report.fullFetch = true;
-      library = opts.library || null;
+      library = (two && !version ? null : opts.library) || null;
       if (!library) {
         library = {};
-        for (const it of (await z.items(0)).items) library[it.key] = it;
+        const got = await z.items(0);
+        version = got.version;
+        for (const it of got.items) library[it.key] = it;
       }
     }
-    const current = full ? library : await z.byKeys(changed.map(k => links[k].zkey));
+    if (two && !baseline) {
+      // What changed in Zotero since the last sync: looked at as well.
+      late = {};
+      let lost = [];
+      if (full) { for (const it of Object.values(library)) if (it.version > record.version) late[it.key] = it; }
+      else {
+        const got = await z.items(record.version);
+        version = got.version;
+        for (const it of got.items) late[it.key] = it;
+        lost = await z.deleted(record.version);
+      }
+      const there = new Set(changed), lostKeys = new Set(lost);
+      for (const k of wanted.keys()) if (links[k] && !there.has(k) && (late[links[k].zkey] || lostKeys.has(links[k].zkey) || (full && !library[links[k].zkey]))) changed.push(k);
+    }
+    const current = full ? library : Object.assign(await z.byKeys(changed.map(k => links[k].zkey).filter(zk => !(late && late[zk]))), late || {});
 
     // Linked works whose item is gone for good are matched afresh; one in
     // Zotero's trash is left there.
     const taken = new Set(Object.values(links).map(e => e.zkey));
+    // (Duplicates merged in Zotero: the one kept names those it replaces.)
+    const mergedInto = new Map();
+    if (two) for (const it of Object.values(current)) {
+      if (!it.data.deleted) for (const uri of [].concat((it.data.relations || {})['dc:replaces'] || [])) mergedInto.set(String(uri).split('/').pop(), it.key || it.data.key);
+    }
     for (const k of changed.slice()) {
-      const it = current[links[k].zkey];
+      let it = current[links[k].zkey];
+      if (two && (!it || it.data.deleted)) {
+        const to = mergedInto.get(links[k].zkey);
+        if (to && !taken.has(to)) { taken.delete(links[k].zkey); taken.add(to); links[k].zkey = to; it = current[to]; }
+      }
+      if (two && (!it || it.data.deleted)) {
+        // (Deleted in Zotero: never sent again; said, until it's decided.)
+        changed.splice(changed.indexOf(k), 1);
+        if (links[k].left || (decide.gone && decide.gone[k] === 'keep')) Object.assign(links[k], { left: true, hash: hashes.get(k) });
+        else { gone.push(k); wait.add(k); }
+        continue;
+      }
+      if (two) delete links[k].left;
       if (!it) { taken.delete(links[k].zkey); delete links[k]; changed.splice(changed.indexOf(k), 1); fresh.push(k); }
       else if (it.data.deleted) { report.trashed.push(k); changed.splice(changed.indexOf(k), 1); }
     }
@@ -747,6 +1173,35 @@ const LLZotero = (() => {
     for (const k of Object.keys(links)) if (!wanted.has(k)) { report.removed.push({ key: k, zkey: links[k].zkey }); taken.delete(links[k].zkey); }
 
     const creates = [], updates = [];
+    const label = k => {
+      const w = wanted.get(k), c = w.creators[0], y = /\d{4}/.exec(w.fields.date || '');
+      return { key: k, title: String(w.fields.title || '').replace(/<[^>]+>/g, ''),
+        who: [c ? c.lastName || c.name || '' : '', y ? y[0] : ''].filter(Boolean).join(' \u00b7 ') };
+    };
+    // Both ways: a linked work compared, what's Zotero's put aside to be
+    // decided, and the update that sends the rest.
+    const weigh = (k, zkey, prev, how) => {
+      const [typ, , fields] = raw.get(k), it = current[zkey], cur = it.data;
+      let want = wanted.get(k);
+      if (cur.itemType !== want.itemType && keepsKind(cur.itemType, typ)) want = buildItem(typ, k, fields, schema, cur.itemType);
+      const unchanged = !!prev && (prev.b ? false : prev.hash === hashes.get(k)), chosen = Object.assign({}, decide.works && decide.works[k]);
+      let v = compare(want, cur, prev, unchanged, chosen);
+      const parsed = (it.meta && it.meta.parsedDate) || '';
+      const data = Object.assign({}, cur, { tags: v.tags.target.map(tag => ({ tag })) });
+      if (v.incoming.length) {
+        // (Nothing the .bib can say differently: settled as it is.)
+        const e = buildEntry(data, raw.get(k), v.incoming, schema, parsed);
+        if (!Object.keys(e.set).length && e.type === typ) {
+          for (const p of v.incoming) chosen[p] = { keep: 'zotero', z: v.prints[p] };
+          notBack.push({ key: k, lost: v.incoming });
+          v = compare(want, cur, prev, unchanged, chosen);
+        }
+      }
+      const say = p => ({ field: p, bib: p === 'tags' ? want.tags.join(', ') : sayPart(p, want), zotero: p === 'tags' ? v.tags.target.join(', ') : sayPart(p, cur, true), z: v.prints[p] });
+      if (v.incoming.length || v.conflicts.length) incoming.push(Object.assign(label(k), { zkey, changes: v.incoming.map(say), conflicts: v.conflicts.map(say), data, parsed }));
+      const [merged, was] = v.plan(schema), [neu, ch] = planUpdate(merged, cur, was, schema, record.keyInExtra);
+      updates.push({ k, zkey, neu, changes: ch, how, merged, was, settle: v.settle, waits: v.incoming.length + v.conflicts.length > 0 });
+    };
     const fullMatcher = full ? matcher(Object.entries(library)) : null;
     for (const k of fresh) {
       const want = wanted.get(k);
@@ -762,6 +1217,12 @@ const LLZotero = (() => {
       }
       if (found[0]) {
         taken.add(found[0]);
+        if (two) {
+          // (A work renamed in the .bib: compared as it was linked before.)
+          const old = report.removed.find(x => x.zkey === found[0]), prev = old && links[old.key].b ? links[old.key] : null;
+          weigh(k, found[0], prev, found[1]);
+          continue;
+        }
         const [neu, ch] = planUpdate(want, current[found[0]].data, null, schema, record.keyInExtra);
         updates.push({ k, zkey: found[0], neu, changes: ch, how: found[1] });
       } else {
@@ -772,28 +1233,51 @@ const LLZotero = (() => {
       }
     }
     for (const k of changed) {
+      if (two) { weigh(k, links[k].zkey, links[k], null); continue; }
       const [neu, ch] = planUpdate(wanted.get(k), current[links[k].zkey].data, links[k], schema, record.keyInExtra);
       updates.push({ k, zkey: links[k].zkey, neu, changes: ch, how: null });
     }
     if (full) report.unlinked = Object.keys(library).filter(zk => !taken.has(zk) && !library[zk].data.deleted)
       .map(zk => ({ zkey: zk, title: String(library[zk].data.title || '').replace(/<[^>]+>/g, '') }));
 
+    if (two) {
+      // Items only in Zotero: those there when this began, or whose work
+      // left the .bib, aren't offered; the rest are new.
+      const skip = new Set(record.skip || []), only = zk => { const it = current[zk]; return it && !it.data.deleted && !taken.has(zk); };
+      if (baseline) for (const zk of Object.keys(library)) if (only(zk)) skip.add(zk);
+      for (const x of report.removed) if (!taken.has(x.zkey)) skip.add(x.zkey);
+      for (const zk of Object.keys(decide.news || {})) skip.add(zk);
+      const waiting = (record.news || []).filter(zk => !current[zk]);
+      if (waiting.length) Object.assign(current, await z.byKeys(waiting));
+      const at = baseline ? [] : Array.from(new Set((record.news || []).concat(Object.keys(late)))).filter(zk => only(zk) && !skip.has(zk));
+      const byDoi = new Map(), byTitle = new Map(), doi = s => strip(String(s || '')).toLowerCase().replace(/^(doi:\s*|https?:\/\/(dx\.)?doi\.org\/)/, '');
+      if (at.length) for (const [k, w] of wanted) { if (w.fields.DOI) byDoi.set(doi(w.fields.DOI), k); const t = normTitle(w.fields.title); if (t.length > 11) byTitle.set(t, k); }
+      for (const zk of at) {
+        const it = current[zk], d = it.data, c = (d.creators || [])[0], parsed = (it.meta && it.meta.parsedDate) || '', y = /\d{4}/.exec(parsed || d.date || '');
+        news.push({ zkey: zk, title: String(d.title || '').replace(/<[^>]+>/g, ''), who: [c ? c.lastName || c.name || '' : '', y ? y[0] : ''].filter(Boolean).join(' \u00b7 '),
+          data: Object.assign({}, d, { tags: (d.tags || []).filter(t => t.type !== 1) }), parsed, already: (d.DOI && byDoi.get(doi(d.DOI))) || byTitle.get(normTitle(d.title)) || null });
+      }
+      Object.assign(record, { v: 2, version, news: at, skip: Array.from(skip).filter(zk => !taken.has(zk)) });
+      Object.assign(report, { incoming: incoming.length, news: news.length, gone: gone.length });
+    }
+
     // The report, and whether to write.
-    const label = k => {
-      const w = wanted.get(k), c = w.creators[0], y = /\d{4}/.exec(w.fields.date || '');
-      return { key: k, title: String(w.fields.title || '').replace(/<[^>]+>/g, ''),
-        who: [c ? c.lastName || c.name || '' : '', y ? y[0] : ''].filter(Boolean).join(' \u00b7 ') };
-    };
     const writes = updates.filter(u => u.neu);
     report.created = creates.map(c => label(c.k));
     report.updated = writes.map(u => Object.assign(label(u.k), { changes: u.changes, how: u.how }));
     report.linked = updates.filter(u => !u.neu && u.how).map(u => Object.assign(label(u.k), { how: u.how }));
     report.held = !opts.dryRun && !opts.force && limit !== null && creates.length + writes.length > limit;
 
-    const recordLink = (k, zkey) => { links[k] = { zkey, hash: hashes.get(k), fields: Object.keys(wanted.get(k).fields).sort(), tags: wanted.get(k).tags }; };
-    if (opts.dryRun || report.held) return { record: null, report, library };
+    // (u, after: both ways, the update and what Zotero then has.)
+    const recordLink = (k, zkey, u, after) => {
+      links[k] = { zkey, hash: hashes.get(k), fields: Object.keys(wanted.get(k).fields).sort(), tags: wanted.get(k).tags };
+      if (two) Object.assign(links[k], u.settle(after));
+      if (two && u.waits) wait.add(k);
+    };
+    const both = two ? { incoming, news, gone: gone.map(k => Object.assign(label(k), { zkey: links[k].zkey })), notBack, version } : {};
+    if (opts.dryRun || report.held) return Object.assign({ record: null, report, library }, both);
 
-    for (const u of updates) if (!u.neu) recordLink(u.k, u.zkey);
+    for (const u of updates) if (!u.neu) recordLink(u.k, u.zkey, u, current[u.zkey].data);
     const refusedKey = results => !record.keyInExtra && results.some(r => !r.ok && /citationKey/.test(r.error));
     if (writes.length) {
       let results = await z.write(writes.map(u => u.neu));
@@ -801,14 +1285,17 @@ const LLZotero = (() => {
         // (Zotero won't take the citationKey field: kept in Extra from now on.)
         record.keyInExtra = true;
         for (const u of writes) {
-          u.neu = planUpdate(wanted.get(u.k), current[u.zkey].data, u.how ? null : links[u.k], schema, true)[0] || u.neu;
+          u.neu = (two ? planUpdate(u.merged, current[u.zkey].data, u.was, schema, true) :
+            planUpdate(wanted.get(u.k), current[u.zkey].data, u.how ? null : links[u.k], schema, true))[0] || u.neu;
           delete u.neu.citationKey;
         }
         results = await z.write(writes.map(u => u.neu));
       }
       writes.forEach((u, i) => {
-        if (results[i].ok) recordLink(u.k, u.zkey);
-        else report.failed.push(Object.assign(label(u.k), { error: results[i].error }));
+        if (results[i].ok) { recordLink(u.k, u.zkey, u, (results[i].item && results[i].item.data) || u.neu); return; }
+        // (Looked at again next time, whichever side it was that changed.)
+        if (two && links[u.k]) wait.add(u.k);
+        report.failed.push(Object.assign(label(u.k), { error: results[i].error }));
       });
     }
     if (creates.length) {
@@ -819,7 +1306,10 @@ const LLZotero = (() => {
         results = await z.write(creates.map(c => c.obj));
       }
       creates.forEach((c, i) => {
-        if (results[i].ok && results[i].item) recordLink(c.k, results[i].item.key);
+        if (results[i].ok && results[i].item) {
+          const d = results[i].item.data || c.obj;
+          recordLink(c.k, results[i].item.key, two && { settle: compare(wanted.get(c.k), d, null).settle }, d);
+        }
         else report.failed.push(Object.assign(label(c.k), { error: results[i].ok ? 'no item came back' : results[i].error }));
       });
     }
@@ -828,8 +1318,9 @@ const LLZotero = (() => {
     report.created = report.created.filter(c => !notSent.has(c.key));
     report.updated = report.updated.filter(u => !notSent.has(u.key));
     for (const r of report.removed) delete links[r.key];
+    if (two) record.wait = Array.from(wait);
     record.last = Object.assign({}, report, { linked: report.linked.length });
-    return { record, report, library };
+    return Object.assign({ record, report, library }, both);
   }
   // (A title's words for Zotero's search: tags and punctuation dropped, at
   // most ten words, which is plenty to find it.)
@@ -837,6 +1328,7 @@ const LLZotero = (() => {
 
   return { buildItem, slimSchema, clean, parseNames, isoDate, buildDate, monthNumber, TYPE_MAP,
     itemHash, pyJson, dateParts, sameValue, planUpdate, normTitle, matcher, MAPPING_VERSION,
+    encode, buildEntry, compare, print,
     pickKey, client, ZoteroError, newRecord, fromMacState, sync };
 })();
 
@@ -852,7 +1344,8 @@ const LLZotero = (() => {
 // gen: counted up at Disconnect, so a sync running then doesn't write
 // its links back. err: Zotero's state couldn't be read; note: said in
 // place, above Sync now.
-const ZUI = { st: null, schema: null, library: null, plan: null, busy: false, wired: false, fake: null, open: null, rows: null, stamp: null, gen: 0, err: '', note: '' };
+const ZUI = { st: null, schema: null, library: null, plan: null, busy: false, wired: false, fake: null, open: null, rows: null, stamp: null, gen: 0, err: '', note: '',
+  version: 0, wait: null, applying: null, hush: false };
 const ZOT_KEY_PAGE = 'https://www.zotero.org/settings/keys/new?name=Linden Beta&library_access=1&notes_access=0&write_access=1';
 const zotCall = (name, ...args) => (ZUI.fake ? ZUI.fake.call(name, ...args) : callServer(name, ...args));
 const zotClient = (key, progress) => LLZotero.client(key, { fetch: ZUI.fake && ZUI.fake.fetch, progress });
@@ -905,6 +1398,9 @@ const zotPut = (record, base) => zotCall('putZotero', record, base);
 const zotBase = record => Object.keys((record && record.entries) || {});
 const ZOT_BUSY_ELSEWHERE = 'Zotero is being synced from another device. Try again in a few minutes.';
 
+// What every sync is given, and what's kept of what it found (below).
+const zotOpts = (st, more) => Object.assign({ schema: ZUI.schema, two: !!st.two, decide: store.get('zotDecide', null) || {} }, more);
+
 // Settings opened: shown where there's a server (or the tests' stand-in).
 async function zotSettings() {
   const sec = $('#zotSec');
@@ -937,7 +1433,7 @@ async function zotSettings() {
 const zotWas = () => store.get('zotWas', null);
 function zotKeep(st) {
   if (!st || !st.connected) { store.set('zotWas', null); return; }
-  store.set('zotWas', { connected: true, was: true, user: st.user ? { name: st.user.name } : null, thisLibrary: st.thisLibrary, bibName: st.bibName, record: { last: (st.record && st.record.last) || null } });
+  store.set('zotWas', { connected: true, was: true, user: st.user ? { name: st.user.name } : null, thisLibrary: st.thisLibrary, bibName: st.bibName, two: st.two, record: { last: (st.record && st.record.last) || null } });
 }
 function zotRender(shown) {
   if (!shown && ZUI.st && !ZUI.err) zotKeep(ZUI.st);
@@ -974,6 +1470,14 @@ function zotRender(shown) {
   } else line = 'Not yet';
   $('#zotLast').innerHTML = line + (off ? ' \u00b7 Offline' : '');
   $('#zotLast').classList.toggle('zot-warn', !!(last && last.failed.length));
+  // (Both ways: being tried, so offered only with ?zotero2, or once it's on.)
+  $('#zotTwoRow').hidden = st.thisLibrary === false || !zotBase(st.record).length || !(st.two || /[?&]zotero2\b/.test(location.search));
+  $('#zotTwo').checked = !!st.two;
+  $('#zotTwo').disabled = off || ZUI.busy || !!st.was;
+  const n = st.two ? zotWaitN(st) : 0;
+  $('#zotFromRow').hidden = !n;
+  $('#zotFrom').textContent = zotPlural(n, 'change', 'changes');
+  $('#zotReview').disabled = off || ZUI.busy || !!st.was;
   $('#zotSync').disabled = off || ZUI.busy || st.thisLibrary === false || !!st.was;
   $('#zotOffBtn').disabled = ZUI.busy;
   $('#zotActs').hidden = !!ZUI.plan;
@@ -993,6 +1497,19 @@ function zotWire() {
   $('#zotKey').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); if (!$('#zotKeyGo').disabled) zotConnect(); } });
   $('#zotKeyGo').addEventListener('click', zotConnect);
   $('#zotSync').addEventListener('click', () => zotRun());
+  $('#zotReview').addEventListener('click', () => zotReview());
+  $('#zotTwo').addEventListener('change', async () => {
+    const on = $('#zotTwo').checked;
+    $('#zotTwo').disabled = true;
+    try {
+      await zotCall('setZoteroTwo', on);
+      ZUI.st.two = on;
+      if (!on) { ZUI.wait = null; store.set('zotDecide', null); }
+    } catch (e) { toast('Couldn\u2019t change it: ' + errText(e), 5000); }
+    zotRender();
+    // (Turned on: Zotero read once, to know what's there already.)
+    if (on && ZUI.st.two) zotRun();
+  });
   $('#zotOffBtn').addEventListener('click', () => {
     $('#zotOffText').textContent = 'The key is removed from ' + STORE_SHORT() + ' (' + DRIVE_DIR.name + ' \u203a settings.json), so none of your devices sync to Zotero. Your Zotero library stays as it is; to connect again you\u2019ll need a new key.';
     $('#zotOffAsk').showModal(); $('#zotOffNo').focus();
@@ -1078,11 +1595,11 @@ async function zotRun() {
     if (!ZUI.schema) ZUI.schema = await z.schema();
     // (A record from another Zotero account isn't this one's.)
     const record = first || (st.record.user && st.record.user.id !== who.userID) ? null : st.record;
-    const r = await LLZotero.sync(entries, { client: z, schema: ZUI.schema, record: record || LLZotero.newRecord({ id: who.userID, name: who.username }), dryRun: !record });
+    const r = await LLZotero.sync(entries, zotOpts(st, { client: z, record: record || LLZotero.newRecord({ id: who.userID, name: who.username }), dryRun: !record }));
     zotProg('');
     if (!record || r.report.held) {
       const nothing = !r.report.created.length && !r.report.updated.length;
-      ZUI.library = r.library;
+      ZUI.library = r.library; ZUI.version = r.version || 0;
       if (nothing && !record) { await zotSend(entries, z, who, true); zotDone(r.report, entries.length); return; }
       ZUI.plan = { report: r.report, first: !record, entries, z, who, stamp: bib.stamp };
       zotPlanShow();
@@ -1091,6 +1608,7 @@ async function zotRun() {
       await zotPut(r.record, zotBase(record));
       st.record = r.record;
       zotSynced(bib.stamp, r.report);
+      zotFound(st, r, entries);
       zotRender();
       if (!$('#zotReport').hidden) zotReportShow(true);
     }
@@ -1161,13 +1679,14 @@ async function zotSend(entries, z, who, quiet) {
     if (lk.changed) ZUI.library = null;
     const record = p.first === false || (lk.changed && zotBase(st.record).length) ? st.record : null;
     const base = zotBase(record);
-    const r = await LLZotero.sync(entries, { client: z, schema: ZUI.schema, library: ZUI.library, force: true,
-      record: record || LLZotero.newRecord({ id: who.userID, name: who.username }) });
+    const r = await LLZotero.sync(entries, zotOpts(st, { client: z, library: ZUI.library, version: ZUI.version, force: true,
+      record: record || LLZotero.newRecord({ id: who.userID, name: who.username }) }));
     if (gen !== ZUI.gen) return;
     await zotPut(r.record, base);
     st.record = r.record;
     const stamp = p.stamp || ZUI.stamp;
     zotSynced(stamp, r.report);
+    zotFound(st, r, entries);
     ZUI.plan = null; ZUI.library = null;
     if (!quiet) {
       $('#zotPlan').hidden = true; $('#zotPlan').textContent = '';
@@ -1197,18 +1716,41 @@ async function zotSend(entries, z, who, quiet) {
 // device is remembered (zotSynced), so an unchanged .bib costs one look.
 // held: the .bib's stamp whose changes are waiting for Review (looked at
 // again only when the .bib changes, or after the page is opened again).
-const ZOT_AUTO = { again: false, keyWarned: false, timer: 0, held: null };
+// Both ways, Zotero is asked its version too, when Linden Beta opens or comes
+// back in front (at most every five minutes): looked: when it last was.
+const ZOT_AUTO = { again: false, keyWarned: false, timer: 0, held: null, looked: 0 };
+const ZOT_LOOK = 5 * 60 * 1000;
 function zotAutoSoon(ms) {
   clearTimeout(ZOT_AUTO.timer);
-  ZOT_AUTO.timer = setTimeout(zotAuto, ms == null ? 3000 : ms);
+  ZOT_AUTO.timer = setTimeout(() => zotAuto(), ms == null ? 3000 : ms);
 }
-async function zotAuto() {
+// (Whether Zotero has changed since the last sync, or something found
+// then isn't known here, as after opening the page again.)
+async function zotNewThere() {
+  if (Date.now() - ZOT_AUTO.looked < ZOT_LOOK) return false;
+  ZOT_AUTO.looked = Date.now();
+  if (!ZUI.st || !ZUI.st.connected || !ZUI.st.two || !ZUI.st.record) ZUI.st = await zotCall('getZotero');
+  const st = ZUI.st, rec = st.record;
+  if (!st.connected || !st.two || !rec) return false;
+  if (!rec.version || store.get('zotDecide', null) || (zotWaitN(st) && !ZUI.wait)) return true;
+  const z = zotClient(st.key);
+  await z.checkKey();
+  return (await z.version()) > rec.version;
+}
+// now: whatever the stamps say (what was decided is to be sent).
+async function zotAuto(now) {
   if (!(window.LIBLANDE_PAGES || ZUI.fake) || isOffline()) return;
   if (ZUI.busy) { ZOT_AUTO.again = true; return; }
   let chk;
   try { chk = await zotCall('zoteroCheck'); } catch (e) { return; }
   if (!chk || !chk.connected || !chk.thisLibrary) return;
-  if (chk.bibStamp && (store.get('zotSynced', null) === chk.bibStamp || ZOT_AUTO.held === chk.bibStamp)) return;
+  if (chk.bibStamp && now !== true) {
+    if (ZOT_AUTO.held === chk.bibStamp) return;
+    if (store.get('zotSynced', null) === chk.bibStamp) {
+      try { if (!chk.two || !(await zotNewThere())) return; } catch (e) { return; }
+      if (ZUI.busy) { ZOT_AUTO.again = true; return; }
+    }
+  }
   ZUI.busy = true;
   const gen = ZUI.gen;
   try {
@@ -1222,10 +1764,10 @@ async function zotAuto() {
     const who = await z.checkKey();
     if (st.record.user && st.record.user.id !== who.userID) return;
     if (!ZUI.schema) ZUI.schema = await z.schema();
-    const r = await LLZotero.sync(bib.entries, { client: z, schema: ZUI.schema, record: st.record, limit: 100 });
+    const r = await LLZotero.sync(bib.entries, zotOpts(st, { client: z, record: st.record, limit: 100 }));
     if (r.report.held) {
       const n = r.report.created.length + r.report.updated.length;
-      ZUI.library = r.library;
+      ZUI.library = r.library; ZUI.version = r.version || 0;
       ZUI.plan = { report: r.report, first: false, entries: bib.entries, z, who, stamp: bib.stamp };
       ZOT_AUTO.held = bib.stamp;
       toast(zotN(n) + ' changes for Zotero are waiting', 15000, [{ label: 'Review', run: () => zotOpen('plan') }]);
@@ -1235,6 +1777,7 @@ async function zotAuto() {
     await zotPut(r.record, base);
     st.record = r.record;
     zotSynced(bib.stamp, r.report);
+    zotFound(st, r, bib.entries, true);
     // (Tried again at each change; said again only when what failed differs.)
     const f = r.report.failed.length, failed = r.report.failed.map(x => x.key).sort().join(' ');
     if (f && failed !== store.get('zotFailSeen', '')) toast(zotPlural(f, 'work', 'works') + ' couldn\u2019t be sent to Zotero', 10000, [{ label: 'Report', run: () => zotOpen('report') }]);
@@ -1258,6 +1801,8 @@ const zotShown = () => !$('#setup').hidden && !$('#zotSec').hidden && ZUI.wired;
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => { zotAutoSoon(5000); if (zotShown()) zotRender(); });
   window.addEventListener('offline', () => { if (zotShown()) zotRender(); });
+  // (Back in front, perhaps from Zotero.)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ENTRIES.length && Date.now() - ZOT_AUTO.looked > ZOT_LOOK) zotAutoSoon(1500); });
 }
 // Settings > Extensions > Zotero opened, with what's waiting (plan) or
 // the last sync's report shown.
@@ -1303,4 +1848,180 @@ function zotReportShow(open) {
   list('removed', 'Gone from the .bib', last.removed, ZUI.rows.removed[1], 'Left in Zotero: delete them there if you want them gone.');
   list('unlinked', 'Only in Zotero', last.unlinked, ZUI.rows.unlinked[1], 'Left as they are.');
   el.innerHTML = '<div class="zot-works">' + (parts.join('') || '<p class="hint">Nothing to change.</p>') + '</div>';
+}
+
+/* ------------------------------------------------------------ Zotero, both ways: the review */
+// What a sync found changed in Zotero (docs/zotero-twoway-plan.md; the
+// mock-up is _test/mock-zotero-twoway.html), shown before any of it goes
+// into the .bib. Each changed field: the .bib's value and Zotero's, the one
+// chosen going to both. New works go to the Inbox or stay in Zotero; one
+// deleted there is kept or goes to the Trash. Apply writes the .bib in one
+// save (with its backup), then syncs with what was decided (zotDecide,
+// kept on this device until a sync has taken it). Undo puts the .bib and
+// zotero.json back as they were, so the changes wait again.
+// ZUI.wait: { incoming, news, gone, raw: the .bib's entries by key }.
+const zotWaitN = st => { const l = (st.record && st.record.last) || {}; return (l.incoming || 0) + (l.news || 0) + (l.gone || 0); };
+function zotFound(st, r, entries, say) {
+  if (!st.two) return;
+  store.set('zotDecide', null);
+  ZOT_AUTO.looked = Date.now();
+  const n = r.incoming.length + r.news.length + r.gone.length;
+  ZUI.wait = n ? { incoming: r.incoming, news: r.news, gone: r.gone, raw: new Map(entries.map(e => [e[1], e])) } : null;
+  // (Said once for the same changes, on this device.)
+  const seen = r.incoming.map(x => x.zkey + x.changes.concat(x.conflicts).map(c => c.z).join('')).concat(r.news.map(x => x.zkey), r.gone.map(x => '-' + x.zkey)).sort().join(' ');
+  if (say && !ZUI.hush && n && seen !== store.get('zotWaitSeen', '')) toast(zotPlural(n, 'change', 'changes') + ' from Zotero', 12000, [{ label: 'Review', run: () => zotReview() }]);
+  store.set('zotWaitSeen', seen);
+}
+const ZOT_NAMES = { publicationTitle: 'Journal', abstractNote: 'Abstract', creators: 'People', itemType: 'Type', origdate: 'Original year', proceedingsTitle: 'Proceedings',
+  conferenceName: 'Conference', numPages: 'Number of pages', url: 'URL', accessDate: 'Accessed', journalAbbreviation: 'Journal, short', reportNumber: 'Number', seriesNumber: 'Number' };
+const zotName = f => ZOT_NAMES[f] || (/^[A-Z]+$/.test(f) ? f : zotField(f).replace(/^./, c => c.toUpperCase()));
+// Two values with the words that differ marked; long ones cut to those
+// words and what's round them.
+function zotDiff(a, b) {
+  const A = a.split(/(\s+)/), B = b.split(/(\s+)/);
+  let i = 0, j = 0;
+  while (i < A.length && i < B.length && A[i] === B[i]) i++;
+  while (j < A.length - i && j < B.length - i && A[A.length - 1 - j] === B[B.length - 1 - j]) j++;
+  const pre = A.slice(0, i).join(''), post = A.slice(A.length - j).join('');
+  const cut = (t, end) => (t.length <= 90 ? t : end ? '\u2026' + t.slice(-60).replace(/^\S*\s/, '') : t.slice(0, 60).replace(/\s\S*$/, '') + '\u2026');
+  const mid = t => (t.length <= 600 ? t : t.slice(0, 600).replace(/\s\S*$/, '') + '\u2026');
+  const one = X => { const m = X.slice(i, X.length - j).join(''); return !X.join('') ? '<i class="zr-none">empty</i>' : esc(cut(pre, true)) + (m ? '<mark>' + esc(mid(m)) + '</mark>' : '') + esc(cut(post, false)); };
+  return [one(A), one(B)];
+}
+const zotKind = v => String(v || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, c => c.toUpperCase());
+async function zotReview() {
+  if (sheet) { toast('Save or cancel ' + (sheet.mode === 'edit' ? 'Edit' : 'what\u2019s open') + ' first.', 4000); return; }
+  if (isOffline()) { toast('Reviewing Zotero\u2019s changes needs a connection.', 4000); return; }
+  if (!ZUI.wait) {
+    // (Found before the page was opened again: looked for once more.)
+    toast('Reading what changed in Zotero\u2026', 0, null, true);
+    await zotAuto(true);
+    if (!ZUI.wait) { toast(ZUI.busy || ZUI.err ? 'Couldn\u2019t read Zotero. Try again in a moment.' : 'Nothing to review', 3000); if (zotShown()) zotRender(); return; }
+    if (sheet) return;
+  }
+  $('#toast').classList.remove('show');
+  if (!$('#setup').hidden && !$('#setHead').hidden) $('#setClose').click();
+  const w = ZUI.wait;
+  const head = (x, why) => '<div class="zr-t">' + esc(x.title || x.key || 'Untitled') + '</div><div class="zr-m">' + esc(x.who || x.key || '') + (why ? ' \u00b7 <span class="zr-why">' + esc(why) + '</span>' : '') + '</div>';
+  const field = (i, c, both) => {
+    const say = c.field === 'itemType' ? [esc(zotKind(c.bib)), esc(zotKind(c.zotero))] : zotDiff(c.bib, c.zotero), name = zotName(c.field);
+    const v = (side, label, html, on) => '<button type="button" class="zr-v" role="radio" aria-checked="' + on + '" data-zr="' + side + '"><span class="zr-lab">' + label + '</span><span>' + html + '</span></button>';
+    return '<div class="zr-f" role="radiogroup" aria-label="' + esc(name) + '" data-zr-edit="' + i + '" data-field="' + esc(c.field) + '"><span class="zr-n">' + esc(name) + (both ? '<span class="zr-both">Changed in both</span>' : '') + '</span>' +
+      v('bib', '.bib', say[0], both) + v('zotero', 'Zotero', say[1], !both) + '</div>';
+  };
+  const pick = (attr, i, x, opts, on, why) => '<div class="zr-w zr-line"><div>' + head(x, why) + '</div><div class="seg zr-seg" role="radiogroup" aria-label="' + esc(x.title || x.key || 'Untitled') + '" ' + attr + '="' + i + '">' +
+    opts.map(([v, t]) => '<button type="button" role="radio" aria-checked="' + (v === on) + '" data-zr="' + v + '">' + t + '</button>').join('') + '</div></div>';
+  showSheet(sheetHead('Changes from Zotero', 'Apply') + '<div class="zr">' +
+    (w.incoming.length ? '<div class="zot-lh">Edited in Zotero</div><div class="zr-cols" aria-hidden="true"><span></span><span>In the .bib</span><span>In Zotero</span></div>' +
+      w.incoming.map((x, i) => '<div class="zr-w">' + head(x) + x.conflicts.map(c => field(i, c, true)).join('') + x.changes.map(c => field(i, c, false)).join('') + '</div>').join('') : '') +
+    (w.news.length ? '<div class="zot-lh">New in Zotero</div>' + w.news.map((x, i) => pick('data-zr-new', i, x, [['inbox', 'To the Inbox'], ['no', 'Leave in Zotero']], x.already || ibHas(zotCand(x)) ? 'no' : 'inbox', x.already ? 'Already in the library' : ibHas(zotCand(x)) ? 'Already in the Inbox' : '')).join('') : '') +
+    (w.gone.length ? '<div class="zot-lh">Deleted in Zotero</div>' + w.gone.map((x, i) => pick('data-zr-gone', i, x, [['keep', 'Keep'], ['trash', 'Move to Trash']], 'keep')).join('') : '') +
+    '</div>', 'Apply');
+  $('#sheet').classList.add('head-mode');
+  sheet = { mode: 'zotrev', wait: w };
+}
+if (typeof document !== 'undefined' && $('#sheetBody')) $('#sheetBody').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-zr]');
+  if (b) b.closest('[role="radiogroup"]').querySelectorAll('[data-zr]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+});
+// A work of Zotero's as the Inbox takes one.
+function zotCand(x) {
+  if (x.cand) return x.cand;
+  const e = LLZotero.buildEntry(x.data, null, null, ZUI.schema, x.parsed), f = {}, plain = n => LLZotero.clean(e.set[n] || '');
+  Object.keys(e.set).forEach(n => { if (e.set[n]) f[n] = plain(n); });
+  const cr = x.data.creators || [], who = cr.some(c => c.creatorType === 'author') ? cr.filter(c => c.creatorType === 'author') : cr;
+  return (x.cand = { title: x.title || 'Untitled', people: who.map(c => (c.lastName ? c.lastName + (c.firstName ? ', ' + c.firstName : '') : c.name || '')).filter(Boolean), year: (/\d{4}/.exec(f.year || '') || [''])[0],
+    venue: f.journal || f.booktitle || f.publisher || f.howpublished || f.organization || '', doi: x.data.DOI || '', type: e.type, abs: String(x.data.abstractNote || ''), url: x.data.url || '', fields: f,
+    bib: { type: e.type, fields: Object.fromEntries(Object.entries(e.set).filter(([n, v]) => v && n !== 'abstract')) } });
+}
+async function zotApply() {
+  const s = sheet, w = s.wait, body = $('#sheetBody');
+  if (isOffline()) { sheetMsg('Applying these needs a connection.', true); return; }
+  const chosen = el => el.querySelector('[data-zr][aria-checked="true"]').dataset.zr;
+  const decide = { works: {}, news: {}, gone: {} }, items = [], old = [], edits = [], inbox = [], trash = [];
+  body.querySelectorAll('[data-zr-edit]').forEach(el => {
+    const x = w.incoming[+el.dataset.zrEdit], c = x.changes.concat(x.conflicts).find(y => y.field === el.dataset.field);
+    (decide.works[x.key] = decide.works[x.key] || {})[c.field] = { keep: chosen(el), z: c.z };
+  });
+  body.querySelectorAll('[data-zr-new]').forEach(el => { const x = w.news[+el.dataset.zrNew]; decide.news[x.zkey] = true; if (chosen(el) === 'inbox') inbox.push(x); });
+  body.querySelectorAll('[data-zr-gone]').forEach(el => { const x = w.gone[+el.dataset.zrGone]; if (chosen(el) === 'trash') trash.push(x.key); else decide.gone[x.key] = 'keep'; });
+  for (const x of w.incoming) {
+    const take = Object.keys(decide.works[x.key]).filter(p => decide.works[x.key][p].keep === 'zotero');
+    if (!take.length) continue;
+    const raw = w.raw.get(x.key), e = LLZotero.buildEntry(x.data, raw, take, ZUI.schema, x.parsed), was = {};
+    Object.keys(e.set).forEach(n => { was[n] = raw[2][n] || null; });
+    const type = e.type !== raw[0] ? e.type : null;
+    if (!type && !Object.keys(e.set).length) continue;
+    items.push(Object.assign({ key: x.key, set: e.set, was, wasType: raw[0] }, type ? { type } : {}));
+  }
+  sheetBusy(true);
+  const before = ZUI.st && ZUI.st.record ? JSON.stringify(ZUI.st.record) : null;
+  let skipped = [];
+  try {
+    if (items.length) {
+      const res = await inTurn(() => zotWrite(items));
+      skipped = res.skipped.map(x => x.key);
+      items.filter(x => !skipped.includes(x.key)).forEach(x => edits.push(x));
+      // (What it put, as the .bib has it now: a bare & became \&.)
+      edits.forEach(x => old.push(Object.assign({ key: x.key, set: x.was, was: x.put, wasType: x.type || x.wasType }, x.type ? { type: x.wasType } : {})));
+    }
+  } catch (err) {
+    if (sheet === s) { sheetBusy(false); sheetMsg(errText(err), true); } else toast('Couldn\u2019t save Zotero\u2019s changes: ' + errText(err), 8000);
+    return;
+  }
+  // (Changed in the .bib meanwhile: that work waits, as it was.)
+  skipped.forEach(k => { delete decide.works[k]; });
+  if (sheet === s) { sheetBusy(false); closeSheet(); }
+  inbox.forEach(x => { if (!ibHas(zotCand(x))) ibPut(ibItem(zotCand(x), { src: 'Zotero' })); });
+  const moved = trash.length ? await trMove(trash) : [];
+  store.set('zotDecide', decide);
+  ZUI.wait = null;
+  const bits = [edits.length ? zotPlural(edits.length, 'work', 'works') + ' updated' : '', inbox.length ? zotN(inbox.length) + ' to the Inbox' : '', moved.length ? zotN(moved.length) + ' to the Trash' : ''].filter(Boolean);
+  const kept = !bits.length, more = skipped.length ? '; ' + zotPlural(skipped.length, 'work', 'works') + ' changed meanwhile, still to review' : '';
+  if (moved.length === trash.length) toast((kept ? 'Nothing changed in your .bib' : 'From Zotero: ' + bits.join(', ')) + more, more ? 10000 : 8000,
+    kept ? null : [{ label: 'Undo', run: () => zotUndo(old, inbox, moved, before) }]);
+  ZUI.applying = zotAgain();
+}
+// (A sync now, or once the one running is done. hush: what's still to
+// review isn't said, over the message with Undo.)
+async function zotAgain() {
+  for (let i = 0; i < 240 && ZUI.busy; i++) await new Promise(r => setTimeout(r, 500));
+  ZUI.hush = true;
+  try { await zotAuto(true); } finally { ZUI.hush = false; }
+}
+// Fields written in one save, and shown at once.
+async function zotWrite(items) {
+  const now = bibdeskTime();
+  const res = await zotCall('saveEntries', { items, modified: now, backupName: fileTime() });
+  if (res.stamp) lastBibStamp = res.stamp;
+  items.forEach(x => {
+    if (!res.hashes[x.key]) return;
+    x.put = (res.sets && res.sets[x.key]) || x.set;
+    const e = BYKEY.get(x.key);
+    if (!e) return;
+    e.h = res.hashes[x.key];
+    if (x.type) e.t = x.type;
+    setFields(e, Object.assign({}, x.put, { 'date-modified': now }));
+  });
+  init(DATA, true);
+  afterWrite();
+  return res;
+}
+async function zotUndo(old, inbox, moved, before) {
+  toast('Undoing\u2026', 0, null, true);
+  try {
+    // (Not while the sync that follows Apply is still at work.)
+    await ZUI.applying;
+    store.set('zotDecide', null);
+    if (old.length) {
+      const res = await inTurn(() => zotWrite(old));
+      if (res.skipped.length) throw new Error(zotPlural(res.skipped.length, 'work has', 'works have') + ' been changed since.');
+    }
+    inbox.forEach(x => { const y = ibHas(zotCand(x)); if (y) ibPut({ id: y.id, gone: 1, title: y.title, doi: y.doi, year: y.year, people: (y.people || []).slice(0, 1) }); });
+    for (const x of moved) await trRestore(x.id, true);
+    if (before) { await zotCall('putZotero', JSON.parse(before)); ZUI.st = null; }
+    toast('Undone', 2000);
+  } catch (err) { toast('Couldn\u2019t undo all of it: ' + errText(err), 8000); }
+  store.set('zotWaitSeen', '');
+  await zotAgain();
 }

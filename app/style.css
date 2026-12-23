@@ -3549,6 +3549,45 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .zot-m { font-size: 12.5px; color: var(--muted); }
 .zot-works .linkish { justify-self: start; }
 @media (pointer: coarse) { .zot-works .linkish, .zot-go .linkish { min-height: 44px; } #zotLast .linkish { min-height: 44px; display: inline-flex; align-items: center; } }
+/* Zotero's changes, to review (_test/mock-zotero-twoway.html): each field's
+   two values side by side, the chosen one green; on a phone one under the
+   other, each named. */
+#sheet:has(.zr) .setup-card { width: min(860px, 100%); }
+.zr { min-width: 0; padding-bottom: 12px; }
+.zr .zot-lh { padding: 18px 0 6px; border-bottom: 1px solid var(--line); }
+.zr-w { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.zr-t { font: 600 14.5px/1.35 var(--serif); }
+.zr-m { margin-top: 1px; font-size: 12.5px; color: var(--muted); }
+.zr-why { color: var(--accent); }
+.zr-line { display: flex; align-items: center; gap: 12px; }
+.zr-line > :first-child { flex: 1; min-width: 0; }
+.seg.zr-seg { flex: none; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto; }
+.zr-seg button { padding: 4px 12px; white-space: nowrap; }
+.zr-cols, .zr-f { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.zr-cols { padding-top: 10px; font-size: 12.5px; color: var(--muted); }
+.zr-cols span + span { padding: 0 11px; }
+.zr-f { margin-top: 6px; }
+.zr-n { align-self: center; font-size: 12.5px; color: var(--muted); }
+.zr-both { display: block; font-size: 11px; font-weight: 600; color: var(--warn); }
+.zr-v { display: flex; align-items: flex-start; gap: 8px; min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 13.5px; line-height: 1.45; text-align: left; color: var(--muted); cursor: pointer; }
+.zr-v > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.zr-v::before { content: ''; flex: none; box-sizing: border-box; width: 13px; height: 13px; margin-top: 3px; padding: 2px; border: 1.5px solid var(--muted); border-radius: 50%; }
+.zr-v[aria-checked="true"] { background: var(--accent-soft); color: var(--text); }
+.zr-v[aria-checked="true"]::before { border-color: var(--accent); background: var(--accent) content-box; }
+.zr-v mark { background: none; color: inherit; font-weight: 600; }
+.zr-none { font-style: normal; }
+.zr-lab { display: none; }
+@media (hover: hover) { .zr-v:not([aria-checked="true"]):hover { background: var(--side-hover); } }
+@media (pointer: coarse) { .zr-v { min-height: 44px; padding: 10px; } .zr-seg button { min-height: 44px; } }
+@media (max-width: 699px) {
+  .zr-cols { display: none; }
+  .zr-f { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
+  .zr-both { display: inline; margin-left: 8px; }
+  .zr-lab { display: block; flex: none; width: 46px; font-size: 12.5px; line-height: 19.5px; color: var(--muted); }
+  .zr-line { flex-direction: column; align-items: flex-start; gap: 8px; }
+}
+#zotTwoRow { margin-top: 8px; }
+#zotReview { margin: 0 0 0 6px; padding: 0; font-size: inherit; }
 .zot-t.zot-ck { font-family: var(--mono); font-size: 12.5px; }
 #zotProg:focus, .zot-sum:focus { outline: none; }
 /* (The markup toolbar 44 points on an iPad; a phone's keeps to one row.) */

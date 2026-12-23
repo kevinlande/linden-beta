@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-22.09';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.01';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -826,7 +826,7 @@
       const folder = await dataFolder();
       const record = folder ? await builder.readJson(folder, ZOTERO_FILE) : null;
       return { connected: true, key: z.key, user: { id: z.userID, name: z.username || '' }, bibName: z.bibName || '',
-        thisLibrary: !z.bibId || z.bibId === s.bibId, record: record && record.entries ? record : null };
+        two: !!z.two, thisLibrary: !z.bibId || z.bibId === s.bibId, record: record && record.entries ? record : null };
     },
     // The key saved for the open library ({ key, userID, username }), or
     // removed (null), and with it what was linked.
@@ -841,6 +841,11 @@
         const folder = await dataFolder();
         if (folder && await fileIn(folder, ZOTERO_FILE)) await builder.writeFile(folder, ZOTERO_FILE, JSON.stringify({ v: 1, entries: {} }), 'application/json');
       }
+      return { ok: true };
+    },
+    // Changes brought in from Zotero too, or not: for every device.
+    async setZoteroTwo(on) {
+      await builder.updateSettings(s => { if (s.zotero) { if (on) s.zotero.two = true; else delete s.zotero.two; } });
       return { ok: true };
     },
     // base: the keys the sync started from; links another device made
@@ -885,7 +890,7 @@
       if (!z || !z.key) return { connected: false };
       const thisLibrary = !z.bibId || z.bibId === s.bibId;
       const bib = thisLibrary ? await builder.meta(s.bibId, 'id,modifiedTime') : null;
-      return { connected: true, thisLibrary, bibStamp: bib ? bib.modifiedTime : null };
+      return { connected: true, two: !!z.two, thisLibrary, bibStamp: bib ? bib.modifiedTime : null };
     },
     // The PDFs' highlights, indexed for searching (LibLande/marks.json:
     // see marksindex.js): read whole; written as changes onto what's there.

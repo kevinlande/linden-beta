@@ -19,7 +19,7 @@
  */
 (function (root) {
   'use strict';
-  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-22.09';
+  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-23.01';
   const READING_FILE = 'reading-list.json',
     INBOX_FOLDER = 'Inbox', INBOX_FILE = 'LibLande inbox.bib', BACKUP_FOLDER = 'Backups';
   const READING_GROUP = '★ Reading List';
@@ -244,6 +244,9 @@
     // checked once. An entry that can't be edited is left out, with why.
     // An item can also go into static groups, or out of them (groups: {add,
     // remove}), which leaves its fields and date be.
+    // An item's type can change too (type), and was ({field: its value as
+    // it should be now, or null for none}) leaves the entry alone if one of
+    // those is something else.
     // (Also new entries added (adds: {type, key, fields}, at the end, so a
     // book comes after the chapters that name it, as BibTeX wants), and
     // entries taken out (removes: {key, expectHash}, as Undo does with
@@ -271,14 +274,20 @@
       for (const it of items) {
         try {
           if (it.expectHash && hashOf(cur, it.key) !== it.expectHash) throw new Error('It has been changed since Linden Beta last read it (perhaps in another app).');
-          const fields = it.set && Object.keys(it.set).length;
+          if (it.was) {
+            const now = before.find(e => e[1] === it.key);
+            if (!now) throw new Error('It isn\u2019t in the library any more.');
+            if (Object.keys(it.was).some(n => (now[2][n] || '') !== (it.was[n] || '')) || (it.wasType && now[0] !== it.wasType)) throw new Error('It has been changed since Linden Beta last read it (perhaps in another app).');
+          }
+          const fields = (it.set && Object.keys(it.set).length) || it.type;
           const set = fields ? Object.assign({}, it.set, { 'date-modified': modified }) : {};
           const g = it.groups || {}, add = g.add || [], remove = g.remove || [];
           let next = fields ? editEntry_(cur, it.key, set) : cur;
+          if (it.type) next = setEntryType_(next, it.key, it.type);
           if (add.length) add.forEach(name => { next = ensureStaticGroup_(next, name); });
           if (add.length || remove.length) next = editGroups_(next, it.key, add, remove);
           cur = next;
-          applied.push({ key: it.key, set, add, remove });
+          applied.push({ key: it.key, set, add, remove, type: it.type });
         } catch (e) {
           skipped.push({ key: it.key, reason: e.message });
         }
@@ -289,6 +298,7 @@
       const keysAfter = new Set(after.map(e => e[1]));
       if (adds.some(a => !keysAfter.has(a.key)) || removes.some(r => keysAfter.has(r.key))) throw new Error('The publications added or taken out didn\u2019t come out as expected, so Linden Beta didn\u2019t save the changes.');
       const byKey = new Map(after.map(e => [e[1], e]));
+      applied.forEach(a => { if (a.type && byKey.get(a.key)[0] !== a.type) throw new Error('The type of ' + a.key + ' didn\u2019t come out as expected, so Linden Beta didn\u2019t save the updates.'); });
       applied.forEach(a => Object.keys(a.set).forEach(n => {
         const want = a.set[n] == null ? '' : String(a.set[n]), e = byKey.get(a.key);
         const got = e && e[2][n] !== undefined ? e[2][n] : '';
@@ -1049,7 +1059,8 @@
       const items = (req.items || []).map(x => Object.assign({}, x, x.set ? { set: texSafe(Object.assign({}, x.set)) } : {}));
       const adds = (req.adds || []).map(a => Object.assign({}, a, { fields: texSafe(Object.assign({}, a.fields)) }));
       const out = await changeFile(await mainBibId(), text => run('saveMany', text, items, req.modified, adds, req.removes || []), req.backupName, step);
-      return { stamp: out.stamp || null, hashes: out.hashes || {}, skipped: out.skipped || [], gh: out.gh || null };
+      // (sets: the fields as they were written, a bare & made \&.)
+      return { stamp: out.stamp || null, hashes: out.hashes || {}, skipped: out.skipped || [], gh: out.gh || null, sets: Object.fromEntries(items.filter(x => x.set).map(x => [x.key, x.set])) };
       });
     };
 

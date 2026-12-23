@@ -429,7 +429,9 @@ try {
             <div class="set-file" id="zotLibRow" hidden><span class="set-name">Library</span><span id="zotLib"></span></div>
             <div class="set-file"><span class="set-name">Key</span><span id="zotKeyWhere"></span></div>
             <div class="set-file"><span class="set-name">Last synced</span><span id="zotLast"></span></div>
+            <div class="set-file" id="zotFromRow" hidden><span class="set-name">From Zotero</span><span><span id="zotFrom"></span> <button type="button" class="linkish" id="zotReview">Review</button></span></div>
           </div>
+          <label class="keep-sw" id="zotTwoRow" hidden><span class="set-text"><span class="set-name">Bring in changes from Zotero</span><span class="hint">Edits made there, works saved there. You see them before anything changes.</span></span><span class="switch"><input type="checkbox" role="switch" id="zotTwo"><span aria-hidden="true"></span></span></label>
           <p class="keep-prog" id="zotProg" role="status" tabindex="-1" hidden></p>
           <div class="keep-meter" id="zotMeter" aria-hidden="true" hidden><i id="zotBar"></i></div>
           <div id="zotPlan" hidden></div>
@@ -524,7 +526,7 @@ try {
     </div>
   </form>
 </div>
-<div class="loading" id="loading"><b>Linden Beta</b><span>Starting up&#x2026;</span><small id="version">Version 2026-12-22.09</small></div>
+<div class="loading" id="loading"><b>Linden Beta</b><span>Starting up&#x2026;</span><small id="version">Version 2026-12-23.01</small></div>
 <script>
 // Show any error that stops the page on the loading screen, including
 // syntax errors in the main script below; once the library is showing, in
@@ -539,7 +541,7 @@ try {
     if (l && !l.hidden) {
       l.innerHTML = '<b>The page hit an error</b><span></span><small></small>';
       l.querySelector('span').textContent = msg;
-      l.querySelector('small').textContent = 'Version 2026-12-22.09';
+      l.querySelector('small').textContent = 'Version 2026-12-23.01';
       return;
     }
     var bar = document.getElementById('errBar');
@@ -552,7 +554,7 @@ try {
       bar.addEventListener('click', function () { bar.remove(); });
       document.body.appendChild(bar);
     }
-    bar.firstChild.textContent = 'Linden Beta hit an error (version 2026-12-22.09): ' + msg;
+    bar.firstChild.textContent = 'Linden Beta hit an error (version 2026-12-23.01): ' + msg;
   }
   window.addEventListener('error', function (e) { report((e.message || 'Unknown error') + (e.lineno ? ' [line ' + e.lineno + ':' + (e.colno || 0) + ']' : '')); });
   window.addEventListener('unhandledrejection', function (e) { report((e.reason && e.reason.message) || String(e.reason)); });
