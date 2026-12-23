@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.09';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -1009,6 +1009,16 @@ const LLZotero = (() => {
       }
       return out;
     }
+    // The links on items (attachments that are an address), as they are.
+    async function linked() {
+      const out = [];
+      for (let start = 0; ; start += 100) {
+        const r = await request('GET', need() + '/items?' + query({ itemType: 'attachment', format: 'json', start, limit: 100 }));
+        if (r.status !== 200 || !r.json) throw new ZoteroError('Zotero\u2019s items couldn\u2019t be read (' + r.status + ').', r.status);
+        out.push(...r.json.filter(it => it.data.linkMode === 'linked_url'));
+        if (r.json.length < 100) return out;
+      }
+    }
     // Zotero's own search (title, creators and year; 'everything' for a DOI).
     async function search(q, mode) {
       const r = await request('GET', need() + '/items?' + query({ q, qmode: mode || 'titleCreatorYear', format: 'json', limit: 25 }));
@@ -1040,7 +1050,7 @@ const LLZotero = (() => {
       if (r.status !== 200 || !r.json) throw new ZoteroError('Zotero\u2019s schema couldn\u2019t be read (' + r.status + ').', r.status);
       return slimSchema(r.json);
     }
-    return { request, checkKey, version, items, deleted, byKeys, search, write, schema };
+    return { request, checkKey, version, items, deleted, byKeys, linked, search, write, schema };
   }
 
   /* ---- the record of what's in Zotero (zotero.json) */
@@ -1487,6 +1497,10 @@ function zotRender(shown) {
   $('#zotTwo').disabled = off || ZUI.busy || !!st.was;
   $('#zotHowRow').hidden = $('#zotTwoRow').hidden || !st.two;
   $('#zotHow').querySelectorAll('[data-how]').forEach(b => { b.setAttribute('aria-checked', String((b.dataset.how === 'auto') === !!st.auto)); b.disabled = off || ZUI.busy || !!st.was; });
+  // (With Dropbox there's no address that opens a file: not offered.)
+  $('#zotPdfRow').hidden = !st.pdfs && ($('#zotTwoRow').hidden || dbxKind() === 'dropbox');
+  $('#zotPdf').checked = !!st.pdfs;
+  $('#zotPdf').disabled = off || ZUI.busy || !!st.was;
   $('#zotHowHint').textContent = st.auto ? 'Edits, new works and deletions are made in your library as they come. Review shows them, to put any back. What\u2019s changed in both places waits for you.' : 'You see each change before it goes into your .bib.';
   const n = st.two ? zotWaitN(st) : 0;
   if (ZUI.st === st && st.connected) zotWaitSet(n);
@@ -1525,6 +1539,13 @@ function zotWire() {
     zotRender();
     // (Turned on: Zotero read once, to know what's there already.)
     if (on && ZUI.st.two) zotRun();
+  });
+  $('#zotPdf').addEventListener('change', async () => {
+    const on = $('#zotPdf').checked;
+    $('#zotPdf').disabled = true;
+    try { await zotCall('setZoteroPdfs', on); ZUI.st.pdfs = on; } catch (e) { toast('Couldn\u2019t change it: ' + errText(e), 5000); zotRender(); return; }
+    zotRender();
+    zotRun();
   });
   $('#zotHow').addEventListener('click', async ev => {
     const b = ev.target.closest('[data-how]'), st = ZUI.st, on = b && b.dataset.how === 'auto';
@@ -1601,6 +1622,66 @@ async function zotConnect() {
 // A sync: the first one looks only, and shows what it would do; later
 // ones send, unless there are more than 100 changes, which are shown
 // first in the same way.
+// Links to PDFs (Settings; docs/zotero-twoway-plan.md): on each work's item
+// in Zotero, an attachment that's an address: its first PDF, in Google
+// Drive. No file is sent. record.pdfs, in zotero.json: { item's key:
+// { k: the link's key, f: the PDF's id } }; x: Zotero refused it. One
+// deleted in Zotero isn't made again; another PDF in its place changes the
+// link. Turned off, those made here go to Zotero's trash. Returns how many
+// were made (or taken out). Kept every ZOT_PDFS, so one cut short goes on
+// from there, each time in this device's turn (zotLock).
+const ZOT_PDFS = 250;
+async function zotPdfLinks(st, z, gen, progress) {
+  const had = st.record && st.record.pdfs;
+  if (!st.pdfs && !(had && Object.keys(had).length)) return 0;
+  const want = () => {
+    const pdfs = st.record.pdfs || {}, out = [];
+    if (!st.pdfs) { for (const zkey of Object.keys(pdfs)) out.push({ zkey }); return out; }
+    for (const [key, l] of Object.entries(st.record.entries)) {
+      const e = !l.left && BYKEY.get(key), f = e && readablePdfs(e).find(x => !inDropbox(x.id));
+      if (f && (pdfs[l.zkey] || {}).f !== f.id) out.push({ zkey: l.zkey, f });
+    }
+    return out;
+  };
+  const all = want().length;
+  let done = 0, seen = null;
+  if (!all) return 0;
+  if (progress) progress(0, all);
+  // (A record begun again, after Disconnect: the links there already found.)
+  if (st.pdfs && !had) seen = await z.linked();
+  for (;;) {
+    if (!(await zotLock(st)).ok || gen !== ZUI.gen) return done;
+    const base = zotBase(st.record), pdfs = st.record.pdfs = st.record.pdfs || {};
+    if (seen) for (const it of seen) {
+      const m = /^https:\/\/drive\.google\.com\/file\/d\/([^/]+)\/view$/.exec(it.data.url || '');
+      if (m && it.data.parentItem && !pdfs[it.data.parentItem]) pdfs[it.data.parentItem] = { k: it.key, f: decodeURIComponent(m[1]) };
+    }
+    seen = null;
+    const now = want().slice(0, ZOT_PDFS);
+    if (!now.length) { await zotPut(st.record, base); return done; }
+    const old = now.filter(x => pdfs[x.zkey] && pdfs[x.zkey].k), there = old.length ? await z.byKeys(old.map(x => pdfs[x.zkey].k)) : {}, send = [];
+    for (const x of now) {
+      const p = pdfs[x.zkey], it = p && p.k && there[p.k], gone = p && p.k && (!it || it.data.deleted);
+      if (!st.pdfs) { if (it && !gone && it.data.linkMode === 'linked_url') send.push([x, { key: it.key, version: it.version, deleted: 1 }]); else delete pdfs[x.zkey]; }
+      else if (gone) p.f = x.f.id;
+      else if (it) send.push([x, { key: it.key, version: it.version, url: FILES.link(x.f) }]);
+      else send.push([x, { itemType: 'attachment', linkMode: 'linked_url', parentItem: x.zkey, title: 'PDF in Google Drive', url: FILES.link(x.f), contentType: 'application/pdf', tags: [], relations: {} }]);
+    }
+    const res = send.length ? await z.write(send.map(s => s[1])) : [];
+    let refused = 0;
+    send.forEach(([x, o], i) => {
+      const r = res[i], p = pdfs[x.zkey];
+      if (r.ok) { done++; if (!st.pdfs) delete pdfs[x.zkey]; else pdfs[x.zkey] = { k: (r.item && r.item.key) || o.key, f: x.f.id }; }
+      // (Its item in Zotero's trash, say: not tried at every sync. A whole batch refused: later.)
+      else if (/^Zotero refused/.test(r.error)) refused++;
+      else if (st.pdfs) pdfs[x.zkey] = Object.assign({}, p, { f: x.f.id, x: 1 });
+      else delete pdfs[x.zkey];
+    });
+    await zotPut(st.record, base);
+    if (progress) progress(Math.min(done, all), all);
+    if (refused) return done;
+  }
+}
 async function zotRun() {
   const st = ZUI.st;
   if (!st || !st.connected || ZUI.busy) return;
@@ -1635,6 +1716,9 @@ async function zotRun() {
       st.record = r.record;
       zotSynced(bib.stamp, r.report);
       zotFound(st, r, entries);
+      const n = await zotPdfLinks(st, z, gen, (done, all) => zotProg((st.pdfs ? 'Adding links to PDFs: ' : 'Taking the links to PDFs out: ') + zotN(done) + ' of ' + zotN(all), done / all));
+      zotProg('');
+      if (n) toast(st.pdfs ? zotPlural(n, 'link', 'links') + ' to PDFs added in Zotero' : zotPlural(n, 'link', 'links') + ' moved to Zotero\u2019s trash', 5000);
       zotRender();
       if (!$('#zotReport').hidden) zotReportShow(true);
     }
@@ -1849,6 +1933,7 @@ async function zotAuto(now) {
     const f = r.report.failed.length, failed = r.report.failed.map(x => x.key).sort().join(' ');
     if (f && failed !== store.get('zotFailSeen', '')) toast(zotPlural(f, 'work', 'works') + ' couldn\u2019t be sent to Zotero', 10000, [{ label: 'Report', run: () => zotOpen('report') }]);
     store.set('zotFailSeen', failed);
+    await zotPdfLinks(st, z, gen);
   } catch (e) {
     // (A dropped connection: tried again next time. A key Zotero refuses:
     // said once.)

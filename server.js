@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.08';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.09';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -826,7 +826,7 @@
       const folder = await dataFolder();
       const record = folder ? await builder.readJson(folder, ZOTERO_FILE) : null;
       return { connected: true, key: z.key, user: { id: z.userID, name: z.username || '' }, bibName: z.bibName || '',
-        two: !!z.two, auto: !!z.auto, thisLibrary: !z.bibId || z.bibId === s.bibId, record: record && record.entries ? record : null };
+        two: !!z.two, auto: !!z.auto, pdfs: !!z.pdfs, thisLibrary: !z.bibId || z.bibId === s.bibId, record: record && record.entries ? record : null };
     },
     // The key saved for the open library ({ key, userID, username }), or
     // removed (null), and with it what was linked.
@@ -851,6 +851,11 @@
     // Those changes made in the .bib without asking, or reviewed first.
     async setZoteroAuto(on) {
       await builder.updateSettings(s => { if (s.zotero) { if (on) s.zotero.auto = true; else delete s.zotero.auto; } });
+      return { ok: true };
+    },
+    // A link to each work's PDF put on its item in Zotero, or not.
+    async setZoteroPdfs(on) {
+      await builder.updateSettings(s => { if (s.zotero) { if (on) s.zotero.pdfs = true; else delete s.zotero.pdfs; } });
       return { ok: true };
     },
     // base: the keys the sync started from; links another device made
