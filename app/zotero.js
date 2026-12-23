@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.07';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -2012,10 +2012,16 @@ const zotKind = v => String(v || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLower
 async function zotReview() {
   if (sheet) { toast('Save or cancel ' + (sheet.mode === 'edit' ? 'Edit' : 'what\u2019s open') + ' first.', 4000); return; }
   if (isOffline()) { toast('Reviewing Zotero\u2019s changes needs a connection.', 4000); return; }
-  // (Automatic at work: its changes, once they're in.)
-  if (ZUI.doing) { for (let i = 0; i < 240 && ZUI.doing; i++) await new Promise(r => setTimeout(r, 250)); if (sheet) return; }
-  const made = zotMade(), has = made.works.length + made.added.length + made.trashed.length;
-  if (!ZUI.wait && (!has || zotWaiting())) {
+  const done = async () => { for (let i = 0; i < 480 && ZUI.doing; i++) await new Promise(r => setTimeout(r, 250)); };
+  // (Automatic still making them: once they're made. The sync after that
+  // isn't waited for: what it finds left to review is put in as it comes.)
+  if (ZUI.doing && (ZUI.wait || !zotMadeN())) {
+    toast('Making Zotero\u2019s changes\u2026', 0, null, true);
+    await done();
+    if (sheet) return;
+  }
+  const made = zotMade(), has = made.works.length + made.added.length + made.trashed.length, early = ZUI.doing;
+  if (!early && !ZUI.wait && (!has || zotWaiting())) {
     // (Found before the page was opened again: looked for once more.)
     toast('Reading what changed in Zotero\u2026', 0, null, true);
     await zotAuto(true);
@@ -2048,7 +2054,13 @@ async function zotReview() {
     (made.trashed.length ? '<div class="zot-lh">Moved to the Trash</div>' + made.trashed.map((x, i) => pick('data-zr-trashed', i, x, [['keep', 'In the Trash'], ['back', 'Restore']], 'keep')).join('') : '') +
     (has ? '</div>' : '') + '</div>', 'Apply');
   $('#sheet').classList.add('head-mode');
-  sheet = { mode: 'zotrev', wait: w, waits, made };
+  const mine = sheet = { mode: 'zotrev', wait: w, waits, made };
+  if (early) {
+    const html = $('#sheetBody').innerHTML;
+    await done();
+    // (Unless something's been switched, or Apply pressed: the rest stays under From Zotero.)
+    if (sheet === mine && ZUI.wait && !mine.applying && $('#sheetBody').innerHTML === html) { closeSheet(); zotReview(); }
+  }
 }
 if (typeof document !== 'undefined' && $('#sheetBody')) $('#sheetBody').addEventListener('click', ev => {
   const b = ev.target.closest('[data-zr]');
@@ -2084,7 +2096,15 @@ async function zotApply() {
   body.querySelectorAll('[data-zr-trashed]').forEach(el => { if (chosen(el) === 'back') back.trashed.push(s.made.trashed[+el.dataset.zrTrashed]); });
   const any = back.works.length + back.added.length + back.trashed.length;
   if (!any && !s.waits) { closeSheet(); return; }
+  s.applying = true;
   sheetBusy(true);
+  // (Not while Automatic's own sync is still at work.)
+  if (ZUI.doing) {
+    sheetMsg('Finishing the sync with Zotero\u2026');
+    await ZUI.applying;
+    if (sheet !== s) return;
+    sheetMsg('');
+  }
   let put = null;
   if (any) {
     try { put = await zotPutBack(back); } catch (err) { if (sheet === s) { sheetBusy(false); sheetMsg(errText(err), true); } return; }
