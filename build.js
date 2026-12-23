@@ -401,7 +401,7 @@ function buildLibrary_(text, driveIds, opts) {
   });
 
   return {
-    data: Object.assign({ built: opts.built, source: opts.source, groups: staticGroups_(parsed[1]), gh: fingerprint_(groupsComment_(parsed[1])), entries: entries }, bm ? { bm: bm } : {}),
+    data: Object.assign({ built: opts.built, source: opts.source, groups: staticGroups_(parsed[1]), gh: fingerprint_(groupsComment_(parsed[1])), entries: entries }, { bm: bm }),
     stats: stats,
   };
 }
@@ -744,4 +744,4 @@ function checkRename_(before, after, oldKey, newKey) {
   return b;
 }
 
-;if (self.document) (self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {}).build = '2026-12-23.11';
+;if (self.document) (self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {}).build = '2026-12-23.12';

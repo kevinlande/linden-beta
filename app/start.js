@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.11';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.12';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -258,7 +258,7 @@ $('#smallBox').addEventListener('change', async ev => {
     if (status) status.smallBib = on;
     if (r.stamp) lastBibStamp = r.stamp;
     if (on) {
-      if (DATA) delete DATA.bm;
+      if (DATA) DATA.bm = 0;
       toast(r.now < r.was ? 'Your .bib is now ' + smallMB(r.now) + ' (it was ' + smallMB(r.was) + ')' : 'Your .bib is as small as it goes already', 6000);
       if (r.now < r.was) rebuildNow();
     } else toast('Bookmarks are left alone from now on', 3000);
@@ -1477,7 +1477,8 @@ if (RELOADING) {
       citeLabels();
       $('#setup').querySelectorAll('[data-sync]').forEach(b => { b.checked = SYNC[b.dataset.sync] !== false; });
       $('#curBib').textContent = st.bibName || '';
-      $('#smallRow').hidden = !(st.smallBib || DATA.bm > 100000);
+      // (Not known, in a library built before this was: offered.)
+      $('#smallRow').hidden = !(st.smallBib || !DATA || DATA.bm == null || DATA.bm > 100000);
       $('#smallBox').checked = !!st.smallBib;
       $('#smallHint').textContent = smallSays(st.smallBib);
       $('#curPapers').textContent = st.papersName || '';
