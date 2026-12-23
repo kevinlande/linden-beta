@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-23.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-23.14';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -330,7 +330,7 @@ function nvListNumbers(el) {
     m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left - 28)) + 'px';
     // (Just under the number's line, so the pointer goes straight onto it.)
     const line = Math.min(r.bottom, r.top + (parseFloat(getComputedStyle(li).lineHeight) || 20));
-    m.style.top = Math.min(innerHeight - m.offsetHeight - 8, line + 2) + 'px';
+    m.style.top = Math.min(seenBottom() - m.offsetHeight - 8, line + 2) + 'px';
     m.addEventListener('mousedown', ev => ev.preventDefault());
     m.addEventListener('pointerenter', () => clearTimeout(hide));
     m.addEventListener('pointerleave', () => { hide = setTimeout(close, 400); });
@@ -388,7 +388,7 @@ function nvLink(el) {
   document.body.appendChild(box);
   const r = at.width || at.height ? at : host.getBoundingClientRect();
   box.style.left = Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, r.left)) + 'px';
-  box.style.top = Math.min(innerHeight - box.offsetHeight - 8, r.bottom + 6) + 'px';
+  box.style.top = Math.min(seenBottom() - box.offsetHeight - 8, r.bottom + 6) + 'px';
   const input = box.querySelector('input');
   input.focus();
   const done = add => {
@@ -888,7 +888,7 @@ const rnShown = () => !!(RN.ed && RN.ed.isConnected && !$('#viewer').hidden && (
 // phone, the sidebar's Notes tab, which fills the screen there.)
 // (Moved with the button for it: kept, for the screen held that way, wide
 // or tall.)
-const rnWhereKey = () => innerWidth > innerHeight ? 'notesWhereWide' : 'notesWhereTall';
+const rnWhereKey = () => innerWidth > screenH() ? 'notesWhereWide' : 'notesWhereTall';
 function rnWhere() {
   if (handheld()) return 'side';
   const chosen = store.get(rnWhereKey(), null);
@@ -945,8 +945,12 @@ function rnFlush() {
   clearTimeout(RN.timer);
   if (!RN.ed || !RN.e || !gs) return Promise.resolve(true);
   const ed = RN.ed, k = RN.e.k, st = RN.host && RN.host.querySelector('.rn-state'), md = htmlToMd(ed);
+  // (Not changed since they were shown: nothing to save, though they come
+  // back out of the editor written a little differently.)
+  if (ed._was === md) return Promise.resolve(true);
   const last = RN.last = { k, md };
   return notesSave(k, md, true).then(ok => {
+    if (ok) ed._was = md;
     if (ok && RN.last === last) RN.last = null;
     if (st && st.isConnected && RN.ed === ed) rnState(st, ok ? 'Saved' : 'Not saved');
     return ok;
@@ -968,11 +972,18 @@ function rnMount(host, e, where) {
     RN.timer = setTimeout(() => { if (st) rnState(st, 'Saving\u2026'); rnFlush(); }, 1500);
   }, e.k);
   nvTagPages(ed);
+  ed._was = RN.last && RN.last.k === e.k ? null : htmlToMd(ed);
   // (Not to the Cite field: its place in the text kept as it is.)
   ed.addEventListener('blur', ev => { if (RN.ed === ed) { if (!ciToField(ev)) nvTagPages(ed); rnFlush(); } });
   // (Where the caret was, for the buttons and Add to notes, which take the focus.)
   ['input', 'keyup', 'mouseup', 'touchend', 'focus'].forEach(t => ed.addEventListener(t, rnKeep));
   // Alt-N closes them again, from inside too (the editor keeps its keys).
+  // (Escape too, beside the page, as it does below it.)
+  ed.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || where !== 'side' || ev.defaultPrevented || ciOpen() || document.querySelector('.nv-linkbox') || $('#viewer').hidden) return;
+    ev.preventDefault(); ev.stopPropagation();
+    closeReaderNotes();
+  });
   ed.addEventListener('keydown', ev => { if (keyIs(ev, 'notesView')) { ev.preventDefault(); ev.stopPropagation(); toggleReaderNotes(); } }, true);
 }
 function rnKeep() { const s = getSelection(); if (RN.ed && s.rangeCount && RN.ed.contains(s.anchorNode)) RN.range = s.getRangeAt(0).cloneRange(); }
@@ -1095,6 +1106,7 @@ function rnPressed() { const b = $('#vNotesBtn'); if (b) b.setAttribute('aria-pr
 // Below the paper: the split screen's panel, showing the notes instead.
 function rnBottom() {
   const panel = $('#vPeek');
+  peekGone();
   rpBottomOff();
   PEEK.token++;
   PEEK.dest = null;
@@ -1104,8 +1116,8 @@ function rnBottom() {
   $('#vPeekNotes').hidden = false;
   $('#vSplitBtn').setAttribute('aria-pressed', 'false');
   if (panel.hidden) {
-    peekHeight(store.get('peekH', 1 / 3) < 0.4 ? 0.45 : store.get('peekH', 1 / 3));
-    panel.hidden = false; panel.classList.add('entering'); void panel.offsetWidth; panel.classList.remove('entering');
+    peekHeight(peekShare());
+    peekIn();
   }
   rnMount($('#vPeekNotes'), notesEntry(), 'bottom');
   showBack();
@@ -1162,7 +1174,7 @@ function rnAddPassage(text, pg, note, mine) {
   // (Not open: on an iPad held upright, below the page, whatever the notes
   // button opens; elsewhere where the notes button opens them.)
   if (!rnShown()) {
-    if (coarseMQ.matches && innerHeight > innerWidth) { rnBottom(); rnPressed(); } else openReaderNotes();
+    if (coarseMQ.matches && screenH() > innerWidth) { rnBottom(); rnPressed(); } else openReaderNotes();
   }
   if (!RN.ed) return;
   rnBack();
@@ -1231,7 +1243,7 @@ function rnAddFigure(md, at) {
     return;
   }
   if (!rnShown()) {
-    if (coarseMQ.matches && innerHeight > innerWidth) { rnBottom(); rnPressed(); } else openReaderNotes();
+    if (coarseMQ.matches && screenH() > innerWidth) { rnBottom(); rnPressed(); } else openReaderNotes();
   }
   if (!RN.ed) return;
   rnBack();

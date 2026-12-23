@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/cite.js'] = '2026-12-23.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/cite.js'] = '2026-12-23.14';
 /* ------------------------------------------------------------ citation styles */
 // Your citation style, chosen in Settings > Citing, kept with your account:
 // APA by default, which Linden Beta formats itself (apaCitation, apaInText:
@@ -17,24 +17,72 @@
 const CSL_LIB = './vendor/citeproc/2.5.0/citeproc_commonjs.js';
 const CSL_RAW = 'https:\/\/raw.githubusercontent.com/citation-style-language/';
 const CSL_INDEX = 'https:\/\/www.zotero.org/styles-files/styles.json';
+// (Styles the repository has renamed: the old names, which may be kept as
+// yours or among those used lately.)
+const CITE_RENAMED = { 'chicago-note-bibliography': 'chicago-notes-bibliography' };
+const citeIdNow = id => CITE_RENAMED[id] || id;
+const citeRecentNow = list => list.map(x => ({ id: citeIdNow(x.id), title: x.title })).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
 const CITE = {
-  id: store.get('citeStyle', 'apa'),
+  id: citeIdNow(store.get('citeStyle', 'apa')),
   // The styles chosen lately ({ id, title }), the newest first: offered in
   // the Copy menu and at the top of Settings' list.
-  recent: store.get('citeRecent', []),
+  recent: citeRecentNow(store.get('citeRecent', [])),
   engines: new Map(), loading: new Map(), items: new Map(), locales: {},
   lib: null, index: null, said: false,
 };
-// Offered in Settings before any search.
-const CITE_COMMON = [
-  ['apa', 'APA 7th edition', 'author-date'],
-  ['chicago-author-date', 'Chicago (author-date)', '17th edition'],
-  ['chicago-note-bibliography', 'Chicago (notes and bibliography)', 'footnotes'],
-  ['modern-language-association', 'MLA 9th edition', 'author-page'],
-  ['harvard-cite-them-right', 'Harvard (Cite Them Right)', 'author-date'],
-  ['philosophical-studies', 'Philosophical Studies', 'Springer, author-date'],
+// Offered in Settings before any search, by kind: each a style's id in the
+// repository, its name and a word on it. (Any other: by its name, there.)
+const CITE_GROUPS = [
+  ['Used most', [
+    ['apa', 'APA 7th edition', 'author-date'],
+    ['chicago-author-date', 'Chicago (author-date)', '18th edition'],
+    ['chicago-notes-bibliography', 'Chicago (notes and bibliography)', 'footnotes'],
+    ['modern-language-association', 'MLA 9th edition', 'author-page'],
+    ['harvard-cite-them-right', 'Harvard (Cite Them Right)', 'author-date'],
+    ['ieee', 'IEEE', 'numbered'],
+    ['nlm-citation-sequence', 'Vancouver (NLM)', 'numbered'],
+  ]],
+  ['Philosophy and linguistics', [
+    ['philosophical-studies', 'Philosophical Studies', 'author-date'],
+    ['synthese', 'Synthese', 'author-date'],
+    ['mind-and-language', 'Mind & Language', 'author-date'],
+    ['australasian-journal-of-philosophy', 'Australasian Journal of Philosophy', 'author-date'],
+    ['the-british-journal-for-the-philosophy-of-science', 'British Journal for the Philosophy of Science', 'author-date'],
+    ['linguistics-and-philosophy', 'Linguistics and Philosophy', 'author-date'],
+    ['unified-style-sheet-for-linguistics', 'Unified style sheet for linguistics', 'author-date'],
+  ]],
+  ['Psychology and cognitive science', [
+    ['cognition', 'Cognition', 'author-date'],
+    ['journal-of-vision', 'Journal of Vision', 'author-date'],
+    ['frontiers-in-psychology', 'Frontiers in Psychology', 'author-date'],
+    ['the-journal-of-neuroscience', 'Journal of Neuroscience', 'author-date'],
+    ['apa-6th-edition', 'APA 6th edition', 'author-date'],
+  ]],
+  ['Social sciences and law', [
+    ['american-sociological-association', 'ASA (sociology)', 'author-date'],
+    ['american-political-science-association', 'APSA (political science)', 'author-date'],
+    ['american-anthropological-association', 'AAA (anthropology)', 'author-date'],
+    ['chicago-author-date-17th-edition', 'Chicago 17th edition', 'author-date'],
+    ['turabian-author-date', 'Turabian 9th edition', 'author-date'],
+    ['mcgill-en', 'McGill Guide (Canadian law)', 'footnotes'],
+    ['oscola', 'OSCOLA (UK law)', 'footnotes'],
+  ]],
+  ['Sciences and medicine', [
+    ['american-medical-association', 'AMA 11th edition', 'numbered'],
+    ['nature', 'Nature', 'numbered'],
+    ['science', 'Science', 'numbered'],
+    ['cell', 'Cell', 'numbered'],
+    ['pnas', 'PNAS', 'numbered'],
+    ['plos-one', 'PLOS ONE', 'numbered'],
+    ['american-chemical-society', 'ACS (chemistry)', 'numbered'],
+    ['association-for-computing-machinery', 'ACM (computing)', 'numbered'],
+    ['elsevier-harvard', 'Elsevier (Harvard)', 'author-date'],
+    ['springer-basic-author-date', 'Springer Basic', 'author-date'],
+  ]],
 ];
+const CITE_COMMON = CITE_GROUPS.flatMap(g => g[1]);
 function citeTitle(id = CITE.id) {
+  id = citeIdNow(id);
   const c = CITE_COMMON.find(x => x[0] === id), r = CITE.recent.find(x => x.id === id), s = store.get('csl:' + id, null);
   return (c && c[1]) || (r && r.title) || (s && s.title) || id;
 }
@@ -61,6 +109,7 @@ async function cslText(path) {
 // A style: { xml, title, lang }, the xml the independent style's (a
 // journal's style only names the one it follows). Kept on this device.
 async function cslStyle(id) {
+  id = citeIdNow(id);
   const kept = store.get('csl:' + id, null);
   if (kept && kept.xml) return kept;
   let text;
@@ -186,9 +235,9 @@ function citeChoose(id, title) {
 // From your account, on opening: its style wins.
 function citeMerge(prefs) {
   if (!prefs) return;
-  if (Array.isArray(prefs.citeRecent)) { CITE.recent = prefs.citeRecent.slice(0, 6); store.set('citeRecent', CITE.recent); }
-  if (typeof prefs.citeStyle === 'string' && prefs.citeStyle !== CITE.id) {
-    CITE.id = prefs.citeStyle;
+  if (Array.isArray(prefs.citeRecent)) { CITE.recent = citeRecentNow(prefs.citeRecent).slice(0, 6); store.set('citeRecent', CITE.recent); }
+  if (typeof prefs.citeStyle === 'string' && citeIdNow(prefs.citeStyle) !== CITE.id) {
+    CITE.id = citeIdNow(prefs.citeStyle);
     store.set('citeStyle', CITE.id);
     citeLabels();
   }
@@ -272,9 +321,9 @@ function citeSettings() {
   const q = norm($('#citeFind').value).trim();
   if (!q) {
     const common = CITE_COMMON.map(x => x[0]);
-    const extra = CITE.recent.filter(x => !common.includes(x.id)).map(x => [x.id, x.title, 'used lately']);
+    const extra = CITE.recent.filter(x => !common.includes(x.id)).map(x => [x.id, x.title, '']);
     if (CITE.id !== 'apa' && !common.includes(CITE.id) && !extra.some(x => x[0] === CITE.id)) extra.unshift([CITE.id, citeTitle(), '']);
-    box.innerHTML = citeRows(CITE_COMMON.concat(extra));
+    box.innerHTML = (extra.length ? [['Used lately', extra]] : []).concat(CITE_GROUPS).map(([name, rows]) => `<div class="cite-grp">${esc(name)}</div>` + citeRows(rows)).join('');
     citePreview();
     return;
   }

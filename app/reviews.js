@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-23.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-23.14';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -263,7 +263,7 @@ const rpShown = () => !!(RP.host && RP.host.isConnected && RP.id && !RP.pop && !
 // it would be too narrow, or where it's been moved, kept for the screen
 // held this way, wide or tall. On a phone or an iPad held in the hand,
 // always the sidebar.
-const rpWhereKey = () => innerWidth > innerHeight ? 'reportWhereWide' : 'reportWhereTall';
+const rpWhereKey = () => innerWidth > screenH() ? 'reportWhereWide' : 'reportWhereTall';
 function rpWhere() {
   if (handheld()) return 'side';
   const chosen = store.get(rpWhereKey(), null);
@@ -276,6 +276,7 @@ const rpAtBottom = () => !!(RP.bottom && !$('#vPeek').hidden);
 // (Below the page: the panel your notes use there, showing the report.)
 function rpBottom() {
   const panel = $('#vPeek');
+  peekGone();
   if (panel.classList.contains('notes') && RN.where === 'bottom' && RN.ed) { rnFlush(); RN.ed = null; }
   PEEK.token++;
   PEEK.dest = null;
@@ -285,8 +286,8 @@ function rpBottom() {
   $('#vPeekNotes').hidden = false;
   $('#vSplitBtn').setAttribute('aria-pressed', 'false');
   if (panel.hidden) {
-    peekHeight(store.get('peekH', 1 / 3) < 0.4 ? 0.45 : store.get('peekH', 1 / 3));
-    panel.hidden = false; panel.classList.add('entering'); void panel.offsetWidth; panel.classList.remove('entering');
+    peekHeight(peekShare());
+    peekIn();
   }
   RP.bottom = true;
   rpMount($('#vPeekNotes'));

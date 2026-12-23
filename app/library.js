@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.14';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -16,7 +16,13 @@ const coarseMQ = matchMedia('(pointer: coarse)');
 // A phone (or a slim column on an iPad): a touch screen under 500 points
 // on its short side. Too small for panels beside or below the paper: links
 // go straight there, notes fill the screen.
-const handheld = () => coarseMQ.matches && Math.min(innerWidth, innerHeight) < 500;
+// (screenH: the page's height with the keyboard down. Safari on the iPad
+// takes the on-screen keyboard off innerHeight, so an iPad held upright
+// looked wide, and one held wide looked like a phone, while typing.
+// seenBottom: where what can be seen ends, above the keyboard.)
+const screenH = () => Math.max(innerHeight, document.documentElement.clientHeight);
+const seenBottom = () => window.visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight;
+const handheld = () => coarseMQ.matches && Math.min(innerWidth, screenH()) < 500;
 
 const ICON = {
   history: '<svg class="i" viewBox="0 0 24 24"><path d="M3.8 12a8.2 8.2 0 1 0 2.4-5.8"/><path d="M3.5 3.8v4.4h4.4"/><path d="M12 8v4.2l2.8 1.8"/></svg>',
@@ -3992,7 +3998,12 @@ document.addEventListener('click', ev => {
   if (item) { const d = item.closest('details.menu'); setTimeout(() => { d.open = false; }, 0); }
 });
 document.addEventListener('keydown', ev => {
-  if (ev.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(d => { d.open = false; });
+  if (ev.key !== 'Escape') return;
+  // (Only the menu: not the paper behind it as well.)
+  const open = [...document.querySelectorAll('details.menu[open]')];
+  if (!open.length) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  open.forEach(d => { const back = d.contains(document.activeElement); d.open = false; if (back) { const s = d.querySelector('summary'); if (s) s.focus({ preventScroll: true }); } });
 });
 
 

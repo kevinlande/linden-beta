@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2026-12-23.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2026-12-23.14';
 // Where you can cite: a report's sections, a publication's notes (in the
 // details, beside the paper, popped out) and your notes on a draft.
 const CI_ED = '.notes-rich[data-rp-sec], .notes-rich[data-notes-key], .rv-nedit';
@@ -259,7 +259,7 @@ function ciPlace() {
   }
   const fr = f.el.getBoundingClientRect(), h = f.list.offsetHeight, lw = f.list.offsetWidth;
   f.list.style.left = Math.max(8, Math.min(innerWidth - lw - 8, fr.left)) + 'px';
-  f.list.style.top = (fr.bottom + 4 + h <= innerHeight - 8 ? fr.bottom + 4 : Math.max(8, fr.top - h - 4)) + 'px';
+  f.list.style.top = (fr.bottom + 4 + h <= seenBottom() - 8 ? fr.bottom + 4 : Math.max(8, fr.top - h - 4)) + 'px';
 }
 // The list: empty, what's cited here and lately; else the works with
 // every word typed (cited here first), then Find online.
@@ -540,7 +540,7 @@ function ciChip(ed, range, info) {
   const touch = matchMedia('(pointer: coarse)').matches;
   const tl = last.right + 18 + w <= innerWidth - 8 ? last.right + 18 : last.left - 18 - w >= 8 ? last.left - 18 - w : last.right - w / 2;
   el.style.left = Math.max(8, Math.min(innerWidth - w - 8, touch ? tl : last.right - w / 2)) + 'px';
-  el.style.top = (last.bottom + 6 + h <= Math.min(innerHeight, box.bottom + 40) - 8 ? last.bottom + 6 : Math.max(8, first.top - h - 6)) + 'px';
+  el.style.top = (last.bottom + 6 + h <= Math.min(seenBottom(), box.bottom + 40) - 8 ? last.bottom + 6 : Math.max(8, first.top - h - 6)) + 'px';
 }
 function ciChipClose() { if (CI.chip) { CI.chip.el.remove(); CI.chip = null; } }
 ['pointerdown', 'mousedown'].forEach(t => document.addEventListener(t, ev => { if ((CI.chip && CI.chip.el.contains(ev.target)) || (CI.card && CI.card.contains(ev.target))) ev.preventDefault(); }, true));
@@ -611,7 +611,7 @@ function ciCardPlace() {
   if (!el || !a) return;
   const w = el.offsetWidth, h = el.offsetHeight;
   el.style.left = Math.max(8, Math.min(innerWidth - w - 8, a.left - 12)) + 'px';
-  el.style.top = (a.bottom + 4 + h <= innerHeight - 8 ? a.bottom + 4 : Math.max(8, a.top - h - 4)) + 'px';
+  el.style.top = (a.bottom + 4 + h <= seenBottom() - 8 ? a.bottom + 4 : Math.max(8, a.top - h - 4)) + 'px';
 }
 const ciMeta = it => {
   if (it.e) return [ccNames({ e: it.e }), it.e.venue || it.e.f.journal || it.e.f.booktitle || it.e.f.publisher || '', it.e.f.year || ''].map(s => String(s).replace(/[{}]/g, '')).filter(Boolean).join(' \u00b7 ');

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/commentsview.js'] = '2026-12-23.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/commentsview.js'] = '2026-12-23.14';
 // The comments are found a page at a time, as the pages are drawn, by the
 // note icons (refreshPins, in reader.js), whose place these take. The one
 // picked is the comment box itself (#vComment), moved into the margin: so
@@ -28,7 +28,10 @@ function cmFit() {
   const v = $('#viewer'), want = CM.on && !!V.doc && cmRoom(), w = want ? cmWidth() : 0;
   const b = $('#vCmBtn');
   if (v.hidden || !$('#vScroll').offsetWidth) return;
-  b.setAttribute('aria-pressed', String(CM.on));
+  // (A panel sliding beside it: once that's done; see paneSlide.)
+  if (PANE.t) return;
+  b.setAttribute('aria-pressed', String(want));
+  b.title = CM.on && !want && V.doc ? 'Comments, beside the page: no room for them now. Click to make room' : 'Comments, beside the page';
   if (want === cmShown() && w === (CM.taken || 0)) return;
   // (One open where it was: put down, before it's moved.)
   if (!$('#vComment').hidden && want !== cmShown()) closeComment(true);
@@ -53,13 +56,20 @@ function cmNarrow() {
   if (val !== 'page-width' && pv && pv.div && pv.div.offsetWidth + CM.taken > $('#vScroll').offsetWidth) { V.viewer.currentScaleValue = 'page-width'; CM.was = val; }
 }
 $('#vCmBtn').addEventListener('click', () => {
-  CM.on = !CM.on;
-  store.set('cmView', CM.on);
-  // (No room beside the sidebar, or search: that's put away.)
-  if (CM.on && !cmRoom()) { if (sideOpen()) toggleSide(false, true); if (!cmRoom() && fsideOpen()) closePaperSearch(); }
-  cmFit();
-  if (CM.on && cmShown()) cmNone();
+  // (On, but with no room for them: room made, rather than turned off.)
+  cmTurn(!CM.on || !cmShown());
 });
+function cmTurn(on) {
+  CM.on = on;
+  CM.at = on ? performance.now() : 0;
+  store.set('cmView', on);
+  // (No room beside the sidebar, or search: that's put away.)
+  if (on && !cmRoom()) { if (sideOpen()) toggleSide(false, true); if (!cmRoom() && fsideOpen()) closePaperSearch(); }
+  // (The page eased to its new size, not put there at once.)
+  const pv = V.viewer && V.doc && V.viewer.getPageView(V.viewer.currentPageNumber - 1);
+  if (pv && pv.div && !PANE.t && !LESS_MOTION.matches) tapZoomGlide(pv.div, cmFit); else cmFit();
+  if (on) setTimeout(() => { if (CM.on && cmShown()) cmNone(); }, PANE.t ? 300 : 0);
+}
 // (Turned on where there are none: said, rather than an empty margin.)
 async function cmNone() {
   const d = V.doc;
