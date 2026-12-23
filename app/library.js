@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.10';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-23.11';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -985,31 +985,159 @@ function attachFile(e, file) {
   runAttach(e, file, false);
 }
 
-async function runAttach(e, file, replace) {
-  toast('Uploading ' + file.name + '\u2026', 0);
+function runAttach(e, file, replace) {
+  const old = replace && e.files && e.files[0];
+  pdfSend(e, file, { replace: !!replace, replaceId: (old && old.id) || null, oldName: old ? old.n : '' });
+  toast('Its PDF is uploading. You can carry on.', 2600);
+}
+/* ---- PDFs on their way */
+// A PDF attached, or added with a publication, goes in the background:
+// kept on this device first (so it isn't lost if Linden Beta is closed),
+// uploaded, then filed and linked, one at a time. One that can't be is
+// said, and kept to try again (in the list the cloud opens). Each tab does
+// its own; one left by a tab that's gone is taken up by the next.
+const PDFUP = { jobs: [], busy: false, timer: 0, wait: 0, tab: Math.random().toString(36).slice(2, 10) };
+const PDF_DB = 'linden-pdfs';
+if (navigator.locks && navigator.locks.request) navigator.locks.request('linden-tab-' + PDFUP.tab, () => new Promise(() => {})).catch(() => {});
+function pdfStore(mode, fn) {
+  return new Promise((ok, no) => {
+    if (window.LIBLANDE_TRY || !window.indexedDB) { no(new Error('not kept')); return; }
+    const r = indexedDB.open(PDF_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('jobs', { keyPath: 'id' });
+    r.onerror = () => no(r.error);
+    r.onsuccess = () => {
+      const db = r.result, tx = db.transaction('jobs', mode), q = fn(tx.objectStore('jobs'));
+      tx.oncomplete = () => { db.close(); ok(q && q.result); };
+      tx.onerror = tx.onabort = () => { db.close(); no(tx.error || new Error('not kept')); };
+    };
+  });
+}
+const pdfPending = k => PDFUP.jobs.find(j => j.key === k && !j.stuck) || PDFUP.jobs.find(j => j.key === k) || null;
+// (In memory, not its bytes: those are read when they're wanted.)
+const pdfNote = async j => { if (!j.file) await pdfStore('readwrite', st => { const q = st.get(j.id); q.onsuccess = () => { if (q.result) st.put(Object.assign({}, j, { bytes: q.result.bytes })); }; return q; }).catch(() => {}); };
+function pdfShown() {
+  netBadge();
+  if (!sheet || sheet.mode !== 'edit') renderDetail();
+  if (sheet && sheet.mode === 'waiting') openWaiting();
+}
+async function pdfSend(e, file, opts) {
+  const j = Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), key: e.k, title: e.f.title || e.k, name: file.name || 'paper.pdf', who: e.authorsShort || '', year: e.f.year || '', at: Date.now(), tab: PDFUP.tab, file }, opts || {});
+  PDFUP.jobs.push(j);
+  pdfShown();
   try {
-    const info = await callServer('getInboxUploadInfo');
-    const up = await uploadPdf(file, e.k + '.pdf', info);
-    toast('Filing it in your papers folder\u2026', 0);
-    const old = replace && e.files && e.files[0];
-    const now = bibdeskTime();
-    const res = await callServer('attachPdf', {
-      key: e.k, uploadId: up.id, replace: !!replace, replaceId: old && old.id ? old.id : null, avoid: unseenFolders(),
-      title: String(e.f.title || '').replace(/[{}]/g, '') + (old ? ' (' + old.n + ')' : ''), who: e.authorsShort || '', year: e.f.year || '',
-      expectHash: e.h || null, prefix: papersPrefix(), modified: now, backupName: fileTime(),
+    const bytes = await file.arrayBuffer();
+    await pdfStore('readwrite', st => st.put(Object.assign({}, j, { file: undefined, bytes })));
+    delete j.file;
+  } catch (err) { /* no room to keep it here: sent from memory, and closing is asked about */ }
+  pdfGo();
+}
+window.addEventListener('beforeunload', ev => { if (!window.LIBLANDE_TRY && PDFUP.jobs.some(j => j.file)) { ev.preventDefault(); ev.returnValue = ''; } });
+async function pdfDrop(j) {
+  PDFUP.jobs = PDFUP.jobs.filter(x => x !== j);
+  await pdfStore('readwrite', st => st.delete(j.id)).catch(() => {});
+}
+// Those kept here, with the ones other tabs left.
+async function pdfRead() {
+  let kept;
+  try { kept = await pdfStore('readonly', st => st.getAll()); } catch (err) { return; }
+  let tabs = null;
+  try { tabs = new Set((await navigator.locks.query()).held.map(l => l.name)); } catch (err) { /* told by their age */ }
+  const ids = new Set(kept.map(x => x.id));
+  // (One of this tab's gone: done, or let go, in another.)
+  PDFUP.jobs = PDFUP.jobs.filter(j => j.file || ids.has(j.id));
+  kept.forEach(x => {
+    if (PDFUP.jobs.some(j => j.id === x.id)) return;
+    if (x.tab !== PDFUP.tab && (tabs ? tabs.has('linden-tab-' + x.tab) : Date.now() - x.at < 5 * 60000)) return;
+    const j = Object.assign({}, x, { tab: PDFUP.tab });
+    delete j.bytes;
+    PDFUP.jobs.push(j);
+    pdfNote(j);
+  });
+}
+function pdfGo() {
+  clearTimeout(PDFUP.timer); PDFUP.timer = 0;
+  if (PDFUP.busy || !gs || !ENTRIES.length) return;
+  PDFUP.busy = true;
+  (async () => {
+    await pdfRead();
+    pdfShown();
+    for (let j; (j = PDFUP.jobs.find(x => !x.stuck));) if (!(await pdfOne(j))) break;
+  })().catch(err => console.warn('PDFs:', err)).then(() => {
+    PDFUP.busy = false;
+    if (PDFUP.jobs.some(j => !j.stuck)) {
+      PDFUP.wait = Math.min(PDFUP.wait ? PDFUP.wait * 2 : 8000, 5 * 60000);
+      PDFUP.timer = setTimeout(pdfGo, PDFUP.wait);
+    }
+  });
+}
+const pdfSoon = () => { if (PDFUP.jobs.some(j => !j.stuck)) { PDFUP.wait = 0; setTimeout(pdfGo, 800); } };
+window.addEventListener('online', pdfSoon);
+window.addEventListener('liblande-reach', ev => { if (ev.detail && ev.detail.ok) pdfSoon(); });
+// One sent. Answers whether to go on to the next (not, with no connection).
+async function pdfOne(j) {
+  if (isOffline()) return false;
+  try {
+    if (!j.upload) {
+      const bytes = j.file || ((await pdfStore('readonly', st => st.get(j.id))) || {}).bytes;
+      if (!bytes) { await pdfDrop(j); pdfShown(); return true; }
+      const info = await callServer('getInboxUploadInfo');
+      const up = await uploadPdf(new File([bytes], j.key + '.pdf', { type: 'application/pdf' }), j.key + '.pdf', info);
+      j.upload = up.id;
+      await pdfNote(j);
+    }
+    // (A publication just added, or edited, goes first.)
+    await callServer('allSaved');
+    if (!PDFUP.jobs.includes(j)) return true;
+    const res = await inTurn(async () => {
+      const e = BYKEY.get(j.key);
+      if (!e || e.ib) throw new Error('Its publication isn\u2019t in your library now.');
+      const req = { key: e.k, uploadId: j.upload, replace: !!j.replace, replaceId: j.replaceId || null, avoid: unseenFolders(), again: !!j.sent,
+        title: String(e.f.title || '').replace(/[{}]/g, '') + (j.oldName ? ' (' + j.oldName + ')' : ''), who: e.authorsShort || '', year: e.f.year || '',
+        expectHash: e.h || null, prefix: papersPrefix(), modified: bibdeskTime(), backupName: fileTime() };
+      j.sent = true;
+      await pdfNote(j);
+      const r = await callServer('attachPdf', req), now = BYKEY.get(j.key);
+      if (now) {
+        now.h = r.hash;
+        const files = (now.files || []).filter(f => f.id !== r.file.id);
+        now.files = r.replaced ? [r.file].concat(files.filter(f => f.id !== j.replaceId)) : files.concat([r.file]);
+        setFields(now, { 'date-modified': req.modified });
+      }
+      return r;
     });
-    e.h = res.hash;
+    PDFUP.wait = 0;
+    await pdfDrop(j);
     if (res.trash) trSet(res.trash);
-    e.files = res.replaced ? [res.file].concat(e.files.slice(1)) : (e.files || []).concat([res.file]);
-    setFields(e, { 'date-modified': now });
     init(DATA, true);
-    toast('', 1);
-    showDone(e.f.title || e.k, 'PDF filed as ' + res.file.p);
+    pdfShown();
+    toast('The PDF of \u201c' + shortTitle(j.title) + '\u201d is saved in ' + res.file.p.replace(/[/][^/]*$/, ''), 3500);
     afterWrite();
+    return true;
   } catch (err) {
-    toast('Couldn\u2019t attach the PDF: ' + errText(err), err && err.unseenFolder ? 12000 : 6000, err && err.unseenFolder ? { label: 'Add papers', run: addPapers } : null);
+    const why = errText(err);
+    if (isOffline() || (err && (err.offline || err.unsure || err.noAnswer)) || /can\u2019t be reached|didn\u2019t finish uploading|still being saved|updating your library right now|\(error (429|5\d\d)\)/i.test(why)) return false;
+    // (Changed in another app, or on another device: read again, once.)
+    if (/changed since/.test(why) && !j.reread) { j.reread = true; await rebuildNow(); return true; }
+    if (/not found|\b404\b/i.test(why)) delete j.upload;
+    j.stuck = why;
+    await pdfNote(j);
+    pdfShown();
+    toast('The PDF of \u201c' + shortTitle(j.title) + '\u201d couldn\u2019t be saved: ' + why, 12000,
+      (err && err.unseenFolder ? [{ label: 'Add papers', run: addPapers }] : []).concat([{ label: 'Try again', run: () => pdfAgain(j.id) }]));
+    return true;
   }
 }
+async function pdfAgain(id) {
+  const j = PDFUP.jobs.find(x => x.id === id);
+  if (!j) return;
+  delete j.stuck; delete j.reread;
+  await pdfNote(j);
+  PDFUP.wait = 0;
+  pdfShown();
+  pdfGo();
+}
+// (Its publication's new cite key.)
+function pdfRekey(from, to) { PDFUP.jobs.filter(j => j.key === from).forEach(j => { j.key = to; pdfNote(j); }); }
 
 $('#attachInput').addEventListener('change', ev => {
   const file = ev.target.files[0], e = state.selKey && BYKEY.get(state.selKey);
@@ -3359,7 +3487,9 @@ function renderDetail() {
       btns.push(`<a class="btn${j === 0 ? ' primary act-read' : ''}" href="${esc(driveUrl(fl))}" target="_blank" rel="noopener" title="${esc(fl.p)}">${ICON.doc}<span>${fl.id ? 'Open PDF' : 'Find in ' + STORE_SHORT()}${num}</span></a>`);
     });
   }
-  if (gs && !e.ib) {
+  const coming = gs && !e.ib && pdfPending(e.k);
+  if (coming) btns.push(`<button type="button" class="btn act-read pdf-coming${coming.stuck ? ' stuck' : ''}" data-pdf-coming title="${coming.stuck ? esc(coming.stuck) : 'Uploading to ' + STORE_NAME() + '. You can carry on.'}">${coming.stuck ? ICON.clip : '<i class="spin" aria-hidden="true"></i>'}<span>${coming.stuck ? 'PDF not saved\u2026' : 'Uploading PDF\u2026'}</span></button>`);
+  if (gs && !e.ib && !(coming && !e.files)) {
     // (With no PDF yet, attaching one is the main thing to do: a button.)
     if (e.files) more.push(`<button type="button" role="menuitem" data-attach title="Attach a PDF (or drop one here)">${ICON.clip}<span>Attach a PDF\u2026</span></button>`);
     else btns.push(`<button type="button" class="btn primary act-read" data-attach title="Attach a PDF (or drop one here)">${ICON.clip}<span>Attach</span></button>`);
@@ -3722,6 +3852,7 @@ detailEl.addEventListener('click', ev => {
     quickSet(e, { rating: rating || e.f.rating != null ? String(rating) : '' });
     return;
   }
+  if (ev.target.closest('[data-pdf-coming]')) { openWaiting(); return; }
   if (e && ev.target.closest('[data-attach]')) { $('#attachInput').click(); return; }
   const fp = ev.target.closest('[data-find-pdf]');
   if (e && fp) { const d = fp.closest('details'); if (d) d.open = false; findPdf(e, fp.dataset.findPdf); return; }

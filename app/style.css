@@ -4520,3 +4520,8 @@ button.rel-title, a.rel-title { cursor: pointer; }
 ::highlight(ci-cited) { text-decoration: underline dotted; text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; }
 /* (A list to choose from, nearly solid, as the menus.) */
 :root[data-glass] .ci-list:not(.ci-strip), :root[data-glass] .ci-sel { background: color-mix(in srgb, var(--panel) 90%, transparent); }
+/* a PDF on its way to its publication (library.js, PDFUP) */
+.btn.pdf-coming, .btn.pdf-coming:hover { background: var(--panel); border-color: var(--line); color: var(--muted); }
+.btn.pdf-coming.stuck { color: var(--warn); }
+.pdf-coming .spin { flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .pdf-coming .spin { animation-duration: 3s; } }

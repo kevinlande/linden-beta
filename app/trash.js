@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/trash.js'] = '2026-12-23.10';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/trash.js'] = '2026-12-23.11';
 /* ------------------------------------------------------------ the Trash */
 // Kept in Drive (LibLande/trash.json, the files in LibLande/Trash: see
 // pages/edits.js), the same on every device. A publication moved to the
@@ -111,6 +111,8 @@ async function trMove(keys) {
   for (const k of keys) {
     const e = BYKEY.get(k);
     if (!e) continue;
+    // (Its PDF first, or it would be left with nothing to go with.)
+    if (PDFUP.jobs.some(j => j.key === k && !j.stuck)) { toast('The PDF of \u201c' + shortTitle(e.f.title || k) + '\u201d is still uploading. Try again in a moment.', 5000); break; }
     toast('Moving \u201c' + shortTitle(e.f.title || k) + '\u201d to the Trash\u2026', 0, null, true);
     try {
       // (Not a PDF another publication links too, as a duplicate does: it stays.)

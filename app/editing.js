@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-23.10';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-23.11';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -1313,6 +1313,8 @@ async function saveAdd() {
   // fails, Try again opens the panel again as you left it.
   const snap = { type, vals: Object.assign({}, vals), groups, pdf, toRead, dup: sheet.dupWarned, inboxId, inboxPdf: sheet.inboxPdf }, name = '\u201c' + shortTitle(vals.title) + '\u201d';
   closeSheet();
+  // (Not from the Inbox: shown at once, and saved in the background.)
+  if (!inboxId) { addAtOnce(snap, name, bookOf); return; }
   // (From the Inbox: said in its bar and its details while it's added.)
   if (inboxId) ibAdding(inboxId, pdf ? 'Uploading its PDF\u2026' : 'Adding to your library\u2026');
   try {
@@ -1361,6 +1363,66 @@ async function saveAdd() {
     // (A folder Linden Beta isn't given yet: Add papers first.)
     toast('Couldn\u2019t add ' + name + ': ' + errText(err), 12000, (err && err.unseenFolder ? [{ label: 'Add papers', run: addPapers }] : []).concat([{ label: 'Try again', run: () => reopenAdd(snap, errText(err)) }]));
   }
+}
+// A new publication shown at once and saved a moment later (soon: as
+// edits are), and its PDF after it (pdfSend). One that can't be added is
+// taken off again, and Try again opens Add as it was.
+const ADDED = [];
+async function addAtOnce(snap, name, bookOf) {
+  const { type, vals, groups, pdf, toRead } = snap, now = bibdeskTime();
+  let e, res;
+  toast('Adding ' + name + '\u2026', 0, null, true);
+  try {
+    // (Its cite key made in its turn, after any added before it.)
+    e = await inTurn(async () => {
+      const key = makeCiteKey(vals);
+      res = await callServer('addToMain', Object.assign({ type, key, fields: vals, groups, uploadId: null, prefix: papersPrefix(), avoid: unseenFolders(), now, backupName: fileTime(), soon: true }, groups.length && DATA.gh ? { expectGroupsHash: DATA.gh } : {}));
+      const x = newEntry(type, key, vals, now, false);
+      if (res.hash) x.h = res.hash;
+      if (res.queued && !res.soon) x.offline = true;
+      if (res.soon) ADDED.push({ id: res.id, key, snap });
+      DATA.entries.push(x);
+      regroup(DATA, key, groups, []);
+      if (res.gh) DATA.gh = res.gh;
+      return x;
+    });
+  } catch (err) {
+    toast('Couldn\u2019t add ' + name + ': ' + errText(err), 12000, [{ label: 'Try again', run: () => reopenAdd(snap, errText(err)) }]);
+    return;
+  }
+  init(DATA, true);
+  toast('', 1);
+  const key = e.k;
+  if (pdf) pdfSend(e, pdf);
+  // (Shown, unless you've gone on to something else meanwhile.)
+  if (!sheet && $('#viewer').hidden) {
+    setGroup('all');
+    state.selKey = key;
+    renderDetail();
+    revealSelected();
+    if (phoneMQ.matches) go('detail');
+  }
+  if (toRead) rlAdd(key);
+  if (res.queued && !res.soon) { showDone(vals.title, 'Added on this device; it goes to ' + DATA.source + ' when you\u2019re back online'); return; }
+  showDone(vals.title, 'Added to ' + DATA.source + (pdf ? '; its PDF is uploading' : '') + (bookOf ? '; linked to its book, \u201c' + shortTitle(bookOf.f.title || bookOf.k) + '\u201d' : ''));
+  afterWrite();
+  if (isBook(e)) setTimeout(() => lcOfferFor(e), 1200);
+}
+// Those that couldn't be added (their outbox ids): off the page again.
+function addedNot(failed) {
+  const mine = failed.filter(f => (f.ids || []).some(id => ADDED.some(a => a.id === id)));
+  mine.forEach(f => {
+    const a = ADDED.splice(ADDED.findIndex(x => f.ids.includes(x.id)), 1)[0];
+    DATA.entries = DATA.entries.filter(x => x.ib || x.k !== a.key);
+    (DATA.groups || []).forEach(g => { g.keys = g.keys.filter(k => k !== a.key); });
+    PDFUP.jobs.filter(j => j.key === a.key).forEach(pdfDrop);
+    if (READING.items.some(x => x.key === a.key)) rlRemove(a.key);
+    if (state.selKey === a.key) state.selKey = null;
+    if (window.liblandeDiscardStuck) window.liblandeDiscardStuck(a.id);
+    toast('Couldn\u2019t add \u201c' + shortTitle(a.snap.vals.title) + '\u201d: ' + f.reason, 0, [{ label: 'Try again', run: () => reopenAdd(a.snap, f.reason) }]);
+  });
+  if (mine.length) { init(DATA, true); if (!sheet) renderDetail(); }
+  return failed.filter(f => !mine.includes(f));
 }
 // Into the Inbox (Add opened with the Inbox open): its details, and its
 // PDF (uploaded to LibLande/Inbox/Papers); not in the .bib.
@@ -1605,7 +1667,7 @@ function overlayOffline(data) {
     // (Added, renamed and new groups first, in the order made.)
     if ((x.name === 'addToMain' || x.name === 'addToInbox') && !main.has(r.key) && !inbox.has(r.key)) {
       const e = newEntry(r.type, r.key, r.fields || {}, r.now, x.name === 'addToInbox');
-      e.offline = true;
+      if (!x.soon || isOffline() || Date.now() - x.at > 60000) e.offline = true;
       data.entries.push(e);
       if (x.name === 'addToMain') regroup(data, r.key, r.groups || [], []);
       (x.name === 'addToInbox' ? inbox : main).set(r.key, e);
@@ -1638,9 +1700,10 @@ function overlayOffline(data) {
 // that means.
 async function netBadge() {
   NET.changes = (window.liblandeOutbox ? window.liblandeOutbox().length : 0) + Object.keys(INBOX.pending || {}).length;
-  // (Edits just made, on their way.)
-  NET.soon = !!NET.changes && !isOffline() && !Object.keys(INBOX.pending || {}).length && window.liblandeOutbox().every(x => x.soon && Date.now() - x.at < 60000);
-  NET.stuck = window.liblandeStuck ? window.liblandeStuck().length : 0;
+  NET.pdfs = PDFUP.jobs.filter(j => !j.stuck).length;
+  // (Edits just made, and PDFs, on their way.)
+  NET.soon = !!(NET.changes + NET.pdfs) && !isOffline() && !Object.keys(INBOX.pending || {}).length && (window.liblandeOutbox ? window.liblandeOutbox() : []).every(x => x.soon && Date.now() - x.at < 60000);
+  NET.stuck = (window.liblandeStuck ? window.liblandeStuck().length : 0) + PDFUP.jobs.filter(j => j.stuck).length;
   try { NET.papers = ((await JOURNAL.run('readonly', st => st.getAllKeys())) || []).filter(k => !String(k).startsWith('open:')).length; } catch (err) { NET.papers = 0; }
   netRender();
 }
@@ -1649,7 +1712,7 @@ async function netBadge() {
 // Drive (an arrow; a tap saves them now), saving (it pulses), saved (a
 // tick, for a moment).
 function netRender() {
-  const off = isOffline(), n = NET.changes + NET.papers;
+  const off = isOffline(), n = NET.changes + NET.papers + (NET.pdfs || 0);
   document.querySelectorAll('[data-net]').forEach(b => {
     const viewer = b.id === 'vNetBadge', st = viewer && !$('#viewer').hidden ? NET.save : '';
     b.hidden = !gs || (!off && !n && !st && !NET.stuck);
@@ -1666,10 +1729,10 @@ const saveText = st => st === 'saving' ? 'Saving this paper\u2019s marks to ' + 
   : 'Not on ' + STORE_NAME() + ' yet. Tap to save now (\u2318S).';
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 function netText() {
-  const parts = [NET.changes && plural(NET.changes, 'change to your library', 'changes to your library'), NET.papers && 'marks on ' + plural(NET.papers, 'paper', 'papers')].filter(Boolean);
-  const waiting = parts.length ? parts.join(' and ') + (NET.changes + NET.papers === 1 && !NET.papers ? ' is' : ' are') + ' kept on this device' : '';
+  const parts = [NET.changes && plural(NET.changes, 'change to your library', 'changes to your library'), NET.pdfs && plural(NET.pdfs, 'PDF', 'PDFs'), NET.papers && 'marks on ' + plural(NET.papers, 'paper', 'papers')].filter(Boolean);
+  const waiting = parts.length ? parts.join(' and ') + (NET.changes + NET.papers + (NET.pdfs || 0) === 1 && !NET.papers ? ' is' : ' are') + ' kept on this device' : '';
   if (isOffline()) return 'You\u2019re offline. ' + (waiting ? waiting.charAt(0).toUpperCase() + waiting.slice(1) + ', and go to ' + STORE_NAME() + ' when you\u2019re back online.' : 'Changes are kept here until you\u2019re online.');
-  if (NET.soon && !NET.papers && !NET.stuck) return 'Saving ' + plural(NET.changes, 'change', 'changes') + ' to ' + STORE_NAME() + '\u2026';
+  if (NET.soon && !NET.papers && !NET.stuck) return 'Saving ' + [NET.changes && plural(NET.changes, 'change', 'changes'), NET.pdfs && plural(NET.pdfs, 'PDF', 'PDFs')].filter(Boolean).join(' and ') + ' to ' + STORE_NAME() + '\u2026';
   const stuck = NET.stuck ? ' ' + plural(NET.stuck, 'change', 'changes') + ' couldn\u2019t be made: tap the cloud to see.' : '';
   return (waiting ? waiting.charAt(0).toUpperCase() + waiting.slice(1) + ', waiting for ' + STORE_NAME() + '.' : NET.stuck ? 'Everything else is saved to ' + STORE_NAME() + '.' : 'Everything is saved to ' + STORE_NAME() + '.') + stuck;
 }
@@ -1780,7 +1843,10 @@ async function openWaiting() {
       (d.onlyMine ? '' : `<p class="wt-hint">${ICON.check}<span>What’s there now has all of yours, and more. Keeping it is probably right.</span></p>`) +
       `<div class="wt-acts"><button type="button" class="btn quiet" data-wc-copy>Copy yours</button><button type="button" class="btn" data-wc-mine>Use yours</button><button type="button" class="btn primary" data-wc-keep>Keep what’s there</button></div></li>`;
   };
-  const only = rows.length + others.length && !out.length && !papers.length && !inbox;
+  const pdfBad = PDFUP.jobs.filter(j => j.stuck), pdfOn = PDFUP.jobs.filter(j => !j.stuck);
+  const pdfRow = j => `<li class="wt-row"><div class="wt-t"><b>\u201c${esc(shortTitle(j.title))}\u201d</b><span>${esc(j.name)}</span>${j.stuck ? `<span class="wt-why">${esc(j.stuck)}</span>` : ''}</div>` +
+    (j.stuck ? `<div class="wt-acts"><button type="button" class="btn" data-wt-pdf="${esc(j.id)}">Try again</button><button type="button" class="btn quiet danger" data-wt-pdfdrop="${esc(j.id)}">Discard</button></div>` : '') + `</li>`;
+  const only = rows.length + others.length && !pdfBad.length && !pdfOn.length && !out.length && !papers.length && !inbox;
   const n = rows.length + others.length;
   let h = only ? `<h2>${plural(n, 'change', 'changes')} not saved</h2>` : `<h2>Waiting for ${STORE_NAME()}</h2><p class="sheet-note">${esc(netText())}</p>`;
   if ((out.length || papers.length || inbox) && !off) h += `<p class="wt-send"><button type="button" class="btn primary" data-wt-send>Send now</button></p>`;
@@ -1792,10 +1858,12 @@ async function openWaiting() {
   }
   if (others.length) h += `<h3 class="wt-h attn">Couldn’t be made (${others.length})</h3><ul class="wt-list">${others.map(x => row(x, true)).join('')}</ul>`;
   if (cleared) h += `<p class="wt-cleared">${cleared === 1 ? '1 other was' : cleared + ' others were'} already in the library, so ${cleared === 1 ? 'it was' : 'they were'} cleared.</p>`;
+  if (pdfBad.length) h += `<h3 class="wt-h attn">PDFs not saved (${pdfBad.length})</h3><ul class="wt-list">${pdfBad.map(pdfRow).join('')}</ul>`;
+  if (pdfOn.length) h += `<h3 class="wt-h">PDFs on their way (${pdfOn.length})</h3><ul class="wt-list">${pdfOn.map(pdfRow).join('')}</ul>`;
   if (out.length) h += `<h3 class="wt-h">Changes to your library (${out.length})</h3><ul class="wt-list">${out.map(x => row(x, false)).join('')}</ul>`;
   if (papers.length) h += `<h3 class="wt-h">Marks kept on this device (${papers.length})</h3><ul class="wt-list">${papers.map(t => `<li class="wt-row"><div class="wt-t"><b>${esc(t)}</b><span>highlights and notes</span></div></li>`).join('')}</ul>`;
   if (inbox) h += `<h3 class="wt-h">Your Inbox</h3><ul class="wt-list"><li class="wt-row"><div class="wt-t"><b>${plural(inbox, 'change', 'changes')}</b><span>works added or removed</span></div></li></ul>`;
-  if (!n && !out.length && !papers.length && !inbox) h += `<p class="wt-none">Nothing waiting: everything is on ${STORE_NAME()}.</p>`;
+  if (!n && !pdfBad.length && !pdfOn.length && !out.length && !papers.length && !inbox) h += `<p class="wt-none">Nothing waiting: everything is on ${STORE_NAME()}.</p>`;
   const top = was && $('#sheetBody') ? $('#sheetBody').scrollTop : 0;
   if (was) { sheetBodyHTML(h); $('#sheetCancel').hidden = true; $('#sheetBody').scrollTop = top; } else { showSheet(h, 'Done'); $('#sheetCancel').hidden = true; }
   sheet = { mode: 'waiting', rows, cleared };
@@ -1810,6 +1878,9 @@ $('#sheetBody').addEventListener('click', async ev => {
   const again = () => { netBadge(); if (sheet && sheet.mode === 'waiting') openWaiting(); };
   const li = ev.target.closest('[data-wc]'), g = li && sheet.rows[+li.dataset.wc];
   const send = ev.target.closest('[data-wt-send]');
+  const pa = ev.target.closest('[data-wt-pdf]'), pd = ev.target.closest('[data-wt-pdfdrop]');
+  if (pa) { pdfAgain(pa.dataset.wtPdf); return; }
+  if (pd) { const j = PDFUP.jobs.find(x => x.id === pd.dataset.wtPdfdrop); if (j) await pdfDrop(j); pdfShown(); return; }
   if (ev.target.closest('[data-wc-all]')) {
     let list = stuck();
     sheet.rows.forEach(x => { list = wtDropField(list, x.key, x.field); });
@@ -1865,12 +1936,12 @@ setInterval(() => { if (!document.hidden && gs) netBadge(); }, 20000);
 // Back online: what was kept on this device has gone to Drive (or couldn't).
 window.addEventListener('liblande-outbox', ev => {
   netBadge();
-  const d = ev.detail || {}, n = d.late == null ? d.saved || 0 : d.late, failed = d.failed || [];
+  const d = ev.detail || {}, n = d.late == null ? d.saved || 0 : d.late, failed = addedNot(d.failed || []);
   // (What each publication is now, for the next change to it.)
-  Object.keys(d.hashes || {}).forEach(k => { const e = BYKEY.get(k); if (e && !e.ib) e.h = d.hashes[k]; });
+  Object.keys(d.hashes || {}).forEach(k => { const e = BYKEY.get(k); if (e && !e.ib) { e.h = d.hashes[k]; delete e.offline; } });
   if (d.stamp) lastBibStamp = d.stamp;
   if (d.gh) DATA.gh = d.gh;
-  (d.done || []).forEach(id => { const i = WROTE.findIndex(w => w.id === id); if (i >= 0) WROTE.splice(i, 1); });
+  (d.done || []).forEach(id => { [WROTE, ADDED].forEach(list => { const i = list.findIndex(w => w.id === id); if (i >= 0) list.splice(i, 1); }); });
   if (failed.length) wroteNot(failed.flatMap(f => f.ids || []));
   let msg = n ? n + ' change' + (n === 1 ? '' : 's') + ' made offline ' + (n === 1 ? 'is' : 'are') + ' now saved to ' + STORE_NAME() + '.' : '';
   if (failed.length) {
@@ -2326,6 +2397,7 @@ async function renameCore(e, newKey) {
   {
     const res = await callServer('renameKey', { key: old, newKey, expectHash: e.h || null, backupName: fileTime() });
     e.k = newKey; e.h = res.hash;
+    pdfRekey(old, newKey);
     if (res.gh) DATA.gh = res.gh;
     (DATA.groups || []).forEach(g => { g.keys = g.keys.map(k => (k === old ? newKey : k)); });
     ENTRIES.forEach(x => ['crossref', 'related', 'versionof'].forEach(n => {

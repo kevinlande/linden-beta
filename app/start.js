@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.10';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.11';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -241,6 +241,34 @@ function driveFolderName() {
 }
 DRIVE_DIR.name = store.get('driveName', DRIVE_DIR.name);
 if (window.LIBLANDE_PAGES) setTimeout(driveFolderName, 8000);
+
+/* ------------------------------------------------------------ a small .bib */
+// Settings > Library: the .bib without the bookmarks a Mac app (BibDesk)
+// keeps with each link to a PDF (slimBib_ in Build.gs). DATA.bm: how much
+// they take up in it now.
+const smallMB = n => (n / 1e6).toFixed(1) + ' MB';
+const smallSays = on => 'Saves faster. Your .bib leaves out the bookmarks some Mac apps store with each PDF' + (DATA && DATA.bm > 100000 ? ' (' + smallMB(DATA.bm) + ' now)' : '') +
+  '; the links to your PDFs stay. ' + (on ? 'If such an app puts them back, Linden Beta takes them out at your next change.' : 'A copy is kept in Backups first.');
+$('#smallBox').addEventListener('change', async ev => {
+  const box = ev.target, on = box.checked;
+  box.disabled = true;
+  if (on) toast('Making your .bib smaller\u2026', 0, null, true);
+  try {
+    const r = await inTurn(() => callServer('setSmallBib', on, { backupName: fileTime() }));
+    if (status) status.smallBib = on;
+    if (r.stamp) lastBibStamp = r.stamp;
+    if (on) {
+      if (DATA) delete DATA.bm;
+      toast(r.now < r.was ? 'Your .bib is now ' + smallMB(r.now) + ' (it was ' + smallMB(r.was) + ')' : 'Your .bib is as small as it goes already', 6000);
+      if (r.now < r.was) rebuildNow();
+    } else toast('Bookmarks are left alone from now on', 3000);
+  } catch (err) {
+    box.checked = !on;
+    toast('Couldn\u2019t change it: ' + errText(err), 6000);
+  }
+  box.disabled = false;
+  $('#smallHint').textContent = smallSays(box.checked);
+});
 
 /* ------------------------------------------------------------ reading offline */
 // Settings > This device: how many papers sw.js keeps for reading offline
@@ -1007,7 +1035,7 @@ if (RELOADING) {
       await show(lib, false);
       cache.put(lib);
     }
-  })().then(seedReading).then(() => { setTimeout(uploadKept, 3000); fetchAheadSoon(20000); refreshSaved(); offerAddPapers(); zotAutoSoon(8000); }).catch(err => {
+  })().then(seedReading).then(() => { setTimeout(uploadKept, 3000); fetchAheadSoon(20000); refreshSaved(); offerAddPapers(); zotAutoSoon(8000); setTimeout(pdfGo, 2500); }).catch(err => {
     if (ENTRIES.length) toast('Couldn\u2019t check for updates: ' + errText(err), 5000);
     else showError(err);
   });
@@ -1449,6 +1477,9 @@ if (RELOADING) {
       citeLabels();
       $('#setup').querySelectorAll('[data-sync]').forEach(b => { b.checked = SYNC[b.dataset.sync] !== false; });
       $('#curBib').textContent = st.bibName || '';
+      $('#smallRow').hidden = !(st.smallBib || DATA.bm > 100000);
+      $('#smallBox').checked = !!st.smallBib;
+      $('#smallHint').textContent = smallSays(st.smallBib);
       $('#curPapers').textContent = st.papersName || '';
     }
     setupMsg(st && st.problem, 'error');
@@ -1531,12 +1562,13 @@ if (RELOADING) {
       if (V.dirty || V.bmDirty || V.saving || kept.length) {
         throw new Error('Marks on ' + (kept.length > 1 ? kept.length + ' papers' : 'a paper') + ' haven\u2019t reached ' + STORE_NAME() + ' yet. Open Linden Beta online and let them save, then sign out.');
       }
+      if (PDFUP.jobs.length) throw new Error('A PDF hasn\u2019t reached ' + STORE_NAME() + ' yet. Let it finish (or see to it in the list the cloud opens), then sign out.');
       setupMsg('Signing out\u2026', 'status');
       await callServer('signOut');
       try { Object.keys(localStorage).filter(k => k.indexOf('landelib.') === 0).forEach(k => localStorage.removeItem(k)); } catch (e) { /* private mode */ }
       await cache.clear();
       await Promise.all(['liblande-papers', 'liblande-libs-2'].map(n => caches.delete(n).catch(() => false)));
-      await Promise.all(['landelib', 'landelib-marks'].map(n => new Promise(done => {
+      await Promise.all(['landelib', 'landelib-marks', 'linden-pdfs'].map(n => new Promise(done => {
         try { const r = indexedDB.deleteDatabase(n); r.onsuccess = r.onerror = r.onblocked = () => done(); } catch (e) { done(); }
       })));
       location.reload();

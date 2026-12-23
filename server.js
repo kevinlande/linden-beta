@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.10';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-23.11';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -738,6 +738,7 @@
         error: null,
         reading: { items: r.items || [], done: r.done || [], seeded: !!r.seeded, syncedKeys: r.syncedKeys || null },
         direct: true,
+        smallBib: !!w.s.smallBib,
         prefs,
       };
       if (buildErr) { st.error = buildErr; buildErr = null; }
@@ -1053,7 +1054,18 @@
       if (req.uploadId) { const e = new Error('You\u2019re offline.'); e.offline = true; throw e; }
       return { queued: true, key: req.key, hash: null, file: null };
     }),
-    attachPdf: inOrder(req => edits.attachPdf(req)),
+    // (The publication it's for first, if that was only just added.)
+    attachPdf: inOrder(req => edits.attachPdf(req), true),
+    allSaved: () => allSaved(),
+    // The .bib kept small, without the bookmarks a Mac app adds to its
+    // links (slimBib_ in Build.gs), or not. On: made smaller now.
+    async setSmallBib(on, req) {
+      if (!on) { await builder.updateSettings(s => { delete s.smallBib; }); return { on: false }; }
+      await allSaved();
+      const res = await edits.slimBib(req || {});
+      await builder.updateSettings(s => { s.smallBib = true; });
+      return Object.assign({ on: true }, res);
+    },
     createGroup: later('createGroup', () => ({ queued: true })),
     readingOps: later('readingOps', req => ({ queued: true, reading: offlineLists.reading(req) })),
     renameKey: later('renameKey', req => ({ queued: true, hash: null, gh: null, reading: offlineLists.renameKey(req.key, String(req.newKey).trim()) })),
@@ -1225,6 +1237,8 @@
   // this page only: one opened again may show the library as it was.)
   const moved = new Map();
   let movedN = 0;
+  // (Publications this page added: what each was when it was made.)
+  const born = new Map();
   const became = (key, from, to) => { if (from && to && from !== to) moved.set(key + '\n' + from, { to, n: ++movedN }); };
   const forward = (key, h) => {
     for (let n = 0; h;) { const m = moved.get(key + '\n' + h); if (!m || m.n <= n) break; h = m.to; n = m.n; }
@@ -1272,7 +1286,11 @@
         const req = Object.assign({}, args[0]);
         delete req.soon;
         args = [req].concat(args.slice(1));
-        if (online() && !signInWanted() && req.where !== 'inbox' && req.expectHash) {
+        // (One to a publication just added has nothing to be checked
+        // against till that's made: see onto, below.)
+        if (name === 'saveEntry' && !req.expectHash && born.has(req.key)) req.expectHash = born.get(req.key);
+        const adding = freshOutbox().some(x => x.name === 'addToMain' && x.args[0].key === req.key);
+        if (online() && !signInWanted() && req.where !== 'inbox' && (name === 'addToMain' ? !req.uploadId : req.expectHash || adding)) {
           try { const id = keepForLater(name, args, true); sendSoon(); return { queued: true, soon: true, id }; } catch (e) { /* no room for it here: saved now, as below */ }
         }
       }
@@ -1430,7 +1448,7 @@
         try {
           const res = await edits[item.name](...item.args);
           offlineLists.update(res);
-          if (/^(saveEntry|addToMain)$/.test(item.name) && res && res.hash && req.where !== 'inbox') { became(req.key, req.expectHash, res.hash); hashes[req.key] = res.hash; }
+          if (/^(saveEntry|addToMain)$/.test(item.name) && res && res.hash && req.where !== 'inbox') { became(req.key, req.expectHash, res.hash); hashes[req.key] = res.hash; if (item.name === 'addToMain') born.set(req.key, res.hash); }
           if (res && res.stamp && req.where !== 'inbox') stamp = res.stamp;
           const now = res && (res.groupsHash || res.gh);
           if (now && (asked || /group/i.test(item.name))) { gh = gh ? Object.assign(gh, { to: now }) : { from: asked, to: now }; store.set('outboxGh', gh); became('', asked, now); groupsNow = now; }
