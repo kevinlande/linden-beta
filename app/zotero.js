@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-23.04';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -1718,12 +1718,50 @@ async function zotSend(entries, z, who, quiet) {
 // held: the .bib's stamp whose changes are waiting for Review (looked at
 // again only when the .bib changes, or after the page is opened again).
 // Both ways, Zotero is asked its version too, when Linden Beta opens or comes
-// back in front (at most every five minutes): looked: when it last was.
+// back in front, and as Zotero says so (zotListen): looked: when it last was.
 const ZOT_AUTO = { again: false, keyWarned: false, timer: 0, held: null, looked: 0 };
-const ZOT_LOOK = 60 * 1000, ZOT_EVERY = 5 * 60 * 1000;
+const ZOT_LOOK = 15 * 1000, ZOT_EVERY = 60 * 1000;
 function zotAutoSoon(ms) {
   clearTimeout(ZOT_AUTO.timer);
   ZOT_AUTO.timer = setTimeout(() => zotAuto(), ms == null ? 3000 : ms);
+}
+// Zotero's own live feed (its Streaming API): says at once when the library
+// has changed, by anyone, so an edit made there is found in a second or
+// two. Only while both ways is on; when it's not to be had, Zotero is asked
+// each minute instead (ZOT_EVERY). It's only told the key and listened to.
+const ZOT_FEED = { ws: null, key: '', live: false, bad: '', tries: 0, timer: 0 };
+function zotListen() {
+  const st = ZUI.st, key = st && st.connected && st.two && !st.was && st.thisLibrary !== false ? st.key : '';
+  const Socket = ZUI.fake ? ZUI.fake.Socket : window.WebSocket;
+  if (ZOT_FEED.ws && ZOT_FEED.key === key) return;
+  clearTimeout(ZOT_FEED.timer);
+  if (ZOT_FEED.ws) { const old = ZOT_FEED.ws; ZOT_FEED.ws = null; ZOT_FEED.live = false; try { old.close(); } catch (e) { /* closed */ } }
+  if (!key || key === ZOT_FEED.bad || !Socket || isOffline()) return;
+  let ws;
+  try { ws = new Socket('wss://stream.zotero.org'); } catch (e) { return; }
+  ZOT_FEED.ws = ws; ZOT_FEED.key = key;
+  ws.onmessage = ev => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (ws !== ZOT_FEED.ws || !m) return;
+    if (m.event === 'connected') ws.send(JSON.stringify({ action: 'createSubscriptions', subscriptions: [{ apiKey: key, topics: ['/users/' + (st.user && st.user.id)] }] }));
+    else if (m.event === 'subscriptionsCreated') {
+      if ((m.errors || []).length) { ZOT_FEED.bad = key; ws.close(); return; }
+      ZOT_FEED.live = true; ZOT_FEED.tries = 0;
+    } else if (m.event === 'topicUpdated') {
+      // (What Linden Beta sent itself comes back so too: its version is known.)
+      const rec = ZUI.st && ZUI.st.record;
+      if (rec && m.version && m.version <= rec.version) return;
+      ZOT_AUTO.looked = 0;
+      zotAutoSoon(1500);
+    }
+  };
+  ws.onclose = ev => {
+    if (ws !== ZOT_FEED.ws) return;
+    ZOT_FEED.ws = null; ZOT_FEED.live = false;
+    if (ev && ev.code === 4403) ZOT_FEED.bad = key;
+    ZOT_FEED.timer = setTimeout(zotListen, Math.min(300, 10 * 2 ** ZOT_FEED.tries++) * 1000);
+  };
 }
 // (Whether Zotero has changed since the last sync, or something found
 // then isn't known here, as after opening the page again.)
@@ -1732,6 +1770,7 @@ async function zotNewThere() {
   ZOT_AUTO.looked = Date.now();
   if (!ZUI.st || !ZUI.st.connected || !ZUI.st.two || !ZUI.st.record) ZUI.st = await zotCall('getZotero');
   const st = ZUI.st, rec = st.record;
+  zotListen();
   if (!st.connected || !st.two || !rec) return false;
   if (!rec.version || store.get('zotDecide', null) || (zotWaitN(st) && !ZUI.wait)) return true;
   const z = zotClient(st.key);
@@ -1794,6 +1833,7 @@ async function zotAuto(now) {
     } else console.warn('Zotero sync:', e);
   } finally {
     ZUI.busy = false;
+    zotListen();
     if (zotShown()) { zotRender(); if (ZUI.plan && $('#zotPlan').hidden) zotPlanShow(); }
     if (ZOT_AUTO.again) { ZOT_AUTO.again = false; zotAutoSoon(1000); }
   }
@@ -1804,12 +1844,13 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => { zotAutoSoon(5000); if (zotShown()) zotRender(); });
   window.addEventListener('offline', () => { if (zotShown()) zotRender(); });
   // (Back in front, perhaps from Zotero. On a Mac a window behind another
-  // isn't hidden, so its focus too, and every few minutes while it's shown.)
+  // isn't hidden, so its focus too, and while it's shown: each minute, or
+  // every ten with the live feed on, in case it missed something.)
   const look = ms => { if (!document.hidden && ENTRIES.length && Date.now() - ZOT_AUTO.looked > ms) zotAutoSoon(1500); };
-  const back = () => { zotSay(); look(ZOT_LOOK); };
+  const back = () => { zotSay(); if (ZUI.st) zotListen(); look(ZOT_LOOK); };
   document.addEventListener('visibilitychange', back);
   window.addEventListener('focus', back);
-  setInterval(() => { zotSay(); look(ZOT_EVERY); }, 30000);
+  setInterval(() => { zotSay(); look(ZOT_FEED.live ? 10 * ZOT_EVERY : ZOT_EVERY); }, 20000);
 }
 // Settings > Extensions > Zotero opened, with what's waiting (plan) or
 // the last sync's report shown.
@@ -1869,6 +1910,7 @@ function zotReportShow(open) {
 // ZUI.wait: { incoming, news, gone, raw: the .bib's entries by key }.
 const zotWaitN = st => { const l = (st.record && st.record.last) || {}; return (l.incoming || 0) + (l.news || 0) + (l.gone || 0); };
 function zotFound(st, r, entries, say) {
+  zotListen();
   if (!st.two) return;
   store.set('zotDecide', null);
   ZOT_AUTO.looked = Date.now();
@@ -1888,7 +1930,28 @@ function zotSay() {
   if (!u || document.hidden || sheet || !$('#setup').hidden) return;
   ZUI.unsaid = null;
   store.set('zotWaitSeen', u.seen);
-  toast(zotPlural(u.n, 'change', 'changes') + ' from Zotero', 30000, [{ label: 'Review', run: () => zotReview() }]);
+  zotTell(u.n);
+}
+const zotTell = n => toast(zotPlural(n, 'change', 'changes') + ' from Zotero', 30000, [{ label: 'Review', run: () => zotReview() }]);
+// Check for changes (the toolbar's, start.js), with both ways on: a sync
+// now. Null when it's off; else { n } how many changes wait (said each time
+// it's asked, seen before or not), { held } (its own message is up) or
+// { failed }.
+async function zotLook() {
+  if (!(window.LIBLANDE_PAGES || ZUI.fake) || isOffline()) return null;
+  try {
+    const chk = await zotCall('zoteroCheck');
+    if (!chk || !chk.connected || !chk.two || !chk.thisLibrary) return null;
+  } catch (e) { return { failed: true }; }
+  toast('Checking Zotero for changes\u2026', 0);
+  for (let i = 0; i < 150 && ZUI.busy; i++) await new Promise(r => setTimeout(r, 200));
+  if (ZUI.busy) return { failed: true };
+  const from = Date.now();
+  ZUI.hush = true;
+  try { await zotAuto(true); } finally { ZUI.hush = false; }
+  const st = ZUI.st, last = st && st.record && st.record.last;
+  if (ZUI.plan && ZUI.plan.report.held) return { held: true };
+  return last && Date.parse(last.when) >= from ? { n: zotWaitN(st) } : { failed: true };
 }
 // How many wait, kept on this device for the sidebar's From Zotero (in
 // Tools), which stays until they're reviewed.

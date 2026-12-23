@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.04';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -1035,7 +1035,16 @@ if (RELOADING) {
         if (st.building) {
           await waitForBuild(secs => toast('Rebuilding your library\u2026 (' + secs + ' s)', 0));
         }
-        return status.stamp !== loadedStamp ? update() : toast('Already up to date', 2200);
+        const newer = status.stamp !== loadedStamp;
+        if (newer) await update();
+        // (And Zotero, with both ways on.)
+        const z = await zotLook();
+        if (z && z.n) zotTell(z.n);
+        else if (z && z.failed) toast((newer ? 'Library updated' : 'Already up to date') + ', but Zotero couldn\u2019t be checked', 5000);
+        else if (z && z.held) return null;
+        else if (!newer) toast('Already up to date', 2200);
+        else if (z) toast('Library updated', 2200);
+        return null;
       })
       .catch(err => toast('Refresh failed: ' + errText(err), 5000))
       .finally(() => { btn.classList.remove('busy'); $('#pull').classList.remove('busy'); });
