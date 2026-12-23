@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.16';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.17';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2165,6 +2165,35 @@ function panelHome(inBar) {
   box.style.left = box.style.top = '';
   if (inBar) home.append(box); else home.insertBefore(box, $('#vpShow'));
 }
+// In the top row the toolbar stands as near the middle as leaves room at its
+// right for the widest of the tools' options: a place that goes by the row's
+// width alone, so it doesn't move as they come and go.
+const PAL_ROOM = { key: '', wide: 0, few: 0 };
+function palStart() {
+  const row = $('#vPalRow'), pal = $('#vPalette'), del = $('#vpDelete');
+  if (row.hidden || !row.clientWidth || pal.parentNode !== row) return 0;
+  const html = ['highlight', 'underline', 'pen', 'text', 'comment', 'eraser'].map(t => panelHTML(t, V.pencil || matchMedia('(any-pointer: coarse)').matches));
+  const btn = $('#vpGrip').parentNode.querySelector('[data-tool]').offsetWidth, key = btn + html.join('').replace(/ on"|aria-(?:pressed|checked)="\w+"|<span class="vpp-now.*?<\/span>/g, '');
+  if (key !== PAL_ROOM.key) {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0';
+    row.append(box);
+    // (The chosen colour's name at its widest, and in bold.)
+    const widest = few => {
+      box.className = 'vp-panel in-bar' + (few ? ' few' : '');
+      return 12 + Math.max(...html.map(h => { box.innerHTML = h; box.querySelectorAll('.vpp-now').forEach(n => { n.style.minWidth = '110px'; }); return box.offsetWidth; }));
+    };
+    Object.assign(PAL_ROOM, { key, wide: widest(false), few: widest(true) });
+    box.remove();
+  }
+  // (Delete comes and goes at its end: always room for it, so that doesn't
+  // move it either.)
+  const w = pal.offsetWidth - (del.hidden ? 0 : btn + 2), spare = row.clientWidth - w - btn - 18;
+  const left = spare - (spare >= PAL_ROOM.wide ? PAL_ROOM.wide : PAL_ROOM.few);
+  const x = Math.round(Math.max(0, Math.min((row.clientWidth - w) / 2 - 4, left)));
+  pal.style.marginLeft = x + 'px';
+  return x;
+}
 // (Along the top row, if it all fits there.)
 function panelFits() {
   const row = $('#vPalRow'), box = $('#vpPanel');
@@ -2173,7 +2202,7 @@ function panelFits() {
   box.hidden = false;
   renderPanel();
   // (Not by how far the row's drawn: the toolbar may be gliding into it.)
-  const fits = () => $('#vPalette').offsetWidth + box.offsetWidth + 16 <= row.clientWidth;
+  const start = palStart(), fits = () => start + $('#vPalette').offsetWidth + box.offsetWidth + 16 <= row.clientWidth;
   if (fits()) return true;
   box.classList.add('few');
   if (fits()) return true;
@@ -2189,10 +2218,7 @@ function openPanel(asked) {
   $('#vpStyle').setAttribute('aria-expanded', 'true');
   renderPanel();
 }
-function renderPanel() {
-  const t = V.tool, box = $('#vpPanel');
-  if (!hasOptions(t)) return;
-  const col = !panelInBar() && $('#vPalette').classList.contains('vertical');
+function panelHTML(t, pencil) {
   // (The highlighter's colours by their names: yours, or their own.)
   const sw = (list, cur) => { const hl = list === HL_COLORS; return `<div class="vpp-row${hl ? ' vpp-hl' : ''}">` + list.map(([n, c]) => `<button type="button" class="vp-sw${hl ? ' named' : ''}${c === cur ? ' on' : ''}" data-color="${c}" aria-pressed="${c === cur}" ${hl ? '' : `title="${esc(n)}" `}aria-label="${esc(hl ? hlLabel(n) : n)}" style="--sw:${c}">${hl ? `<span>${esc(hlShown(n))}</span>` : ''}</button>`).join('') +
     (hl ? `<span class="vpp-now" aria-hidden="true">${esc(hlShown((list.find(x => x[1] === cur) || [''])[0]))}</span>` : '') +
@@ -2206,7 +2232,7 @@ function renderPanel() {
   } else if (t === 'pen') {
     h += sw(PEN_COLORS, MARK.penColor) + sizes(PEN_SIZES, MARK.penSize, ['Fine', 'Medium', 'Thick'], '', (z, i, n) => `data-size="${z}" title="${n}" aria-label="${n}"><i style="--d:${3 + z * 2}px"></i>`);
     // (The Pencil's pressure: only where it's used.)
-    if (V.pencil) h += `<div class="vpp-row"><button type="button" class="vp-press" role="switch" aria-checked="${PRESS.on}" data-press><span>Pressure</span><span class="vp-tg" aria-hidden="true"></span></button></div>`;
+    if (pencil) h += `<div class="vpp-row"><button type="button" class="vp-press" role="switch" aria-checked="${PRESS.on}" data-press><span>Pressure</span><span class="vp-tg" aria-hidden="true"></span></button></div>`;
   } else if (t === 'text') {
     h += sw(PEN_COLORS, MARK.textColor) + sizes(TEXT_SIZES, MARK.textSize, ['Small', 'Medium', 'Large'], ' vp-tsize', (z, i, n) => `data-tsize="${z}" title="${n} text" aria-label="${n} text" style="font-size:${10 + i * 4}px">A`);
   } else if (t === 'comment') {
@@ -2216,9 +2242,15 @@ function renderPanel() {
       `<button type="button" class="vp-mode${MARK.eraserMode === 'whole' ? ' on' : ''}" data-ermode="whole" title="Remove whole marks" aria-label="Remove whole marks"><svg class="i" viewBox="0 0 24 24"><path d="M4 16c3-6 5-6 7-2s4 4 9-4" stroke-dasharray="2 3"/></svg></button></div>` +
       sizes(ERASER_SIZES, MARK.eraserSize, ['Small', 'Medium', 'Large'], '', (r, i, n) => `data-ersize="${r}" title="${n} eraser" aria-label="${n} eraser"><i class="ring" style="--d:${6 + i * 5}px"></i>`);
   }
+  return h;
+}
+function renderPanel() {
+  const box = $('#vpPanel');
+  if (!hasOptions(V.tool)) return;
+  const col = !panelInBar() && $('#vPalette').classList.contains('vertical');
   box.classList.toggle('col', col);
   box.classList.remove('few');
-  box.innerHTML = h;
+  box.innerHTML = panelHTML(V.tool, V.pencil);
   // (No room for every colour's name in a row, as on a phone: the chosen
   // one's alone.)
   if (!col && !panelInBar()) { const A = pageArea(); if (box.offsetWidth > A.W - A.L - A.R - 16) box.classList.add('few'); }
@@ -2479,6 +2511,8 @@ function placePalette() {
   else if (!top && pal.parentNode !== body) body.insertBefore(pal, $('#vpStyleGrp'));
   pal.classList.toggle('vertical', side);
   pal.classList.toggle('in-bar', top);
+  pal.style.marginLeft = '';
+  if (top) palStart();
   show.classList.toggle('at-top', top);
   show.classList.toggle('placed', side);
   pal.dataset.dock = show.dataset.dock = dock;
@@ -2636,7 +2670,7 @@ function dockNear(x, y, was) {
         row.style.height = row.hidden ? '' : row.offsetHeight + 'px';
         box.classList.remove('in-bar', 'placed', 'at-top');
         box.classList.add('dragging');
-        box.style.maxHeight = '';
+        box.style.maxHeight = box.style.marginLeft = '';
       }
       last = e;
       if (!frame) frame = requestAnimationFrame(follow);

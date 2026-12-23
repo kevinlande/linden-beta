@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-23.16';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-23.17';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -210,7 +210,8 @@ function rvBar() {
   const seen = store.get('rvSeen', []);
   if (seen.includes(x.id)) return;
   store.set('rvSeen', seen.concat(x.id).slice(-300));
-  setTimeout(() => { if (V.entry && V.entry.review && V.entry.review.id === x.id) rvShowSide('report'); }, 0);
+  // (There as the draft opened, not opened by you: Escape is the paper's.)
+  setTimeout(() => { if (V.entry && V.entry.review && V.entry.review.id === x.id) { rvShowSide('report'); SIDE.at = 0; } }, 0);
   if (!store.get('rvApartSaid', false)) {
     store.set('rvApartSaid', true);
     toast('Drafts you review stay out of your library: their notes and report are kept in Reviews.', 6000);
@@ -1806,7 +1807,7 @@ async function rvFromDrive() {
 // folder meanwhile.
 // Add: a sheet with the draft's details, its PDF chosen (or dropped on it,
 // or on the list), or none yet. Added, its PDF goes to its kind's folder.
-const RVA = { after: null, file: null, wrap: null, auto: '' };
+const RVA = { after: null, file: null, wrap: null, auto: '', abs: '', pdf: null };
 function rvAddFile(file) {
   if (file && !/\.pdf$/i.test(file.name || '') && file.type !== 'application/pdf') { toast('Only PDFs can be added as drafts.', 4000); return; }
   if (RVA.wrap && RVA.wrap.isConnected) { rvAddSetFile(file); return; }
@@ -1839,7 +1840,8 @@ function rvAddSheet(file, after, edit, focus) {
     '<div class="rv-add-row rv-add-j"><span>Manuscript</span><span class="rv-pair"><input name="ms" placeholder="Number" aria-label="Manuscript number" autocomplete="off"><label for="rvAddRound">Round</label><input id="rvAddRound" class="rv-round" name="round" inputmode="numeric" aria-label="Round"></span></div>' +
     '<label class="rv-add-row"><span>Due</span><input type="date" name="due"></label>' +
     (edit ? '<label class="rv-add-row rv-add-j"><span class="rv-add-dl">Decision</span><select name="decision"></select></label>' : '') +
-    '<label class="rv-add-row rv-add-abs"><span>Abstract</span><textarea name="abstract" rows="4" placeholder="Optional"></textarea></label>' +
+    '<div class="rv-add-row rv-add-abs"><span><label for="rvAddAbs">Abstract</label></span><div><textarea name="abstract" id="rvAddAbs" rows="4" placeholder="Optional"></textarea>' +
+      '<div class="rv-abs-get"><button type="button" class="btn" data-rva-abs>Get it from the PDF</button><span class="abs-src" role="status"></span></div></div></div>' +
     // (Not a <label>: a click on it would press the first chip's x.)
     '<div class="rv-add-row"><span>Groups</span>' + groupEditor('id="rvAddGroups"', 'id="rvAddGroup"') + '</div>' +
     (after ? '<p class="rv-add-line">Joined to \u201c' + esc(after.title || 'Untitled draft') + '\u201d as ' + word + ' ' + esc(next) + '. Its notes and report start empty; ' + word + ' ' + esc(rvStepNo(after)) + '\u2019s stay with it.</p>' : '') +
@@ -1848,7 +1850,8 @@ function rvAddSheet(file, after, edit, focus) {
   RVA.wrap = wrap;
   RVA.after = after ? after.id : null;
   RVA.file = null;
-  RVA.auto = '';
+  RVA.auto = RVA.abs = '';
+  RVA.pdf = edit && rvEntry(edit).files ? rvEntry(edit).files[0] : null;
   const form = wrap.querySelector('form');
   const kindNow = () => {
     const k = form.kind.value, j = rvJournal(k);
@@ -1874,6 +1877,8 @@ function rvAddSheet(file, after, edit, focus) {
     form.round.value = next;
   }
   if (!edit) rvAddSetFile(file);
+  rvAbsLine();
+  form.abstract.addEventListener('input', () => rvAbsLine());
   grpWire(form.querySelector('#rvAddGroups'), rvGroups().filter(g => in0.includes(g.id)).map(g => g.name), () => rvGroups().map(g => g.name));
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -1908,6 +1913,7 @@ function rvAddSheet(file, after, edit, focus) {
     if (ev.target.closest('[data-rva-x]')) { rvAddClose(); return; }
     if (ev.target.closest('[data-rva-pick]')) { RVA.attach = null; $('#rvFile').click(); }
     if (ev.target.closest('[data-rva-drive]')) rvFromDrive();
+    if (ev.target.closest('[data-rva-abs]')) rvAbsGet();
   });
   wrap.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); rvAddClose(); } });
   // (A PDF dropped anywhere while Add is open is its PDF. Edit takes none.)
@@ -1936,16 +1942,46 @@ function rvAddSetFile(file) {
     ? ICON.doc + '<span class="rv-add-fn">' + esc(file.name || 'Draft.pdf') + '</span><button type="button" class="btn quiet" data-rva-pick>Change\u2026</button>'
     : '<button type="button" class="btn" data-rva-pick>' + ICON.doc + '<span>Choose a PDF\u2026</span></button>' + (gs && driveHere() ? '<button type="button" class="btn" data-rva-drive>' + ICON.drive + '<span>From Google Drive\u2026</span></button>' : '') + '<span class="rv-add-or">or drop one here; or add it without one</span>';
   if (!file) return;
+  // (The abstract got from another PDF goes with it, unless it's been changed.)
+  RVA.pdf = file;
+  if (RVA.abs && form.abstract.value === RVA.abs) form.abstract.value = '';
+  RVA.abs = '';
+  rvAbsLine();
   if (!RVA.after && (!form.title.value.trim() || form.title.value === RVA.auto)) form.title.value = RVA.auto = rvTitleOf(file.name);
   loadPdfLib().then(P => file.arrayBuffer().then(b => P.PDFDocument.load(b, { ignoreEncryption: true, updateMetadata: false }))).then(doc => {
     const t = String(doc.getTitle() || '').trim();
-    if (t && t.length > 3 && RVA.file === file && form.title.value === RVA.auto) form.title.value = RVA.auto = t;
+    if (t && t.length > 3 && !/^(?:untitled\b|microsoft word\b|document\d*$)/i.test(t) && RVA.file === file && form.title.value === RVA.auto) form.title.value = RVA.auto = t;
   }).catch(() => {});
+}
+// Its abstract, got from its PDF: offered while there's a PDF and none is
+// written. Only ever read here: a draft is never looked for online.
+function rvAbsLine(say) {
+  const line = RVA.wrap && RVA.wrap.querySelector('.rv-abs-get');
+  if (!line) return;
+  const b = line.querySelector('button');
+  b.hidden = !RVA.pdf || !!RVA.wrap.querySelector('form').abstract.value.trim();
+  line.querySelector('span').textContent = say || '';
+}
+async function rvAbsGet() {
+  const wrap = RVA.wrap, pdf = RVA.pdf, box = wrap && wrap.querySelector('form').abstract, b = wrap && wrap.querySelector('[data-rva-abs]');
+  if (!pdf || b.disabled) return;
+  b.disabled = true;
+  rvAbsLine('Reading the PDF\u2026');
+  const r = await absFromPdfs([pdf]);
+  b.disabled = false;
+  if (RVA.wrap !== wrap || RVA.pdf !== pdf) return;
+  // (Typed in meanwhile: left as it is.)
+  if (box.value.trim()) { rvAbsLine(); return; }
+  if (!r.text) { rvAbsLine(r.scan ? 'The PDF is a scan, with no text to read.' : r.err ? 'The PDF couldn\u2019t be read just now.' : 'None found in the PDF.'); return; }
+  const on = document.activeElement === b;
+  box.value = RVA.abs = r.text;
+  rvAbsLine('From the PDF' + (r.page ? ', page ' + r.page : '') + ': check it before you ' + (RVA.file ? 'add' : 'save') + '.');
+  if (on || document.activeElement === document.body) box.focus({ preventScroll: true });
 }
 function rvAddClose() {
   if (RVA.wrap) RVA.wrap.remove();
   RVA.wrap = null;
-  RVA.file = null;
+  RVA.file = RVA.pdf = null;
   RVA.after = null;
 }
 // (after: the line's latest, for New round: the new one joined after it.)
