@@ -2759,8 +2759,14 @@ a.ms-ib { text-decoration: none; }
 .vp-panel.col .vpp-row { flex-direction: column; }
 .vp-panel.col .vpp-hl { align-items: stretch; }
 .vp-panel.col .vpp-row + .vpp-row { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 4px; }
-/* (In the top bar, along the toolbar's row.) */
-.vp-panel.in-bar { position: static; z-index: auto; flex: none; padding: 0 0 0 6px; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* (In the top bar, along the toolbar's row: part of it, in the Glass look
+   too, whose floating panels have an edge and a shadow; and smaller.) */
+.v-palrow > .vp-panel.vp-panel.in-bar { position: static; z-index: auto; flex: none; padding: 0 0 0 6px; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (pointer: fine) {
+  .vp-panel.in-bar button { height: 28px; border-radius: 8px; }
+  .vp-panel.in-bar .vp-sw:not(.named) { width: 28px; }
+  .vp-panel.in-bar .vp-sw::after { width: 16px; height: 16px; }
+}
 /* The highlighter's colours, by name; the chosen one's alone where they
    don't all fit (.few). */
 .vpp-now { display: none; padding: 0 4px; font: 600 13px var(--ui); white-space: nowrap; }
