@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/ownstyle.js'] = '2026-12-23.20';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/ownstyle.js'] = '2026-12-24.01';
 /* ---- a style, as chips */
 // A style is { name, base, t: { cite, article, book... }, and the rest of
 // it, for every type (OWN_REST) }. A chip is { f, form, b, a, st, w }: the
