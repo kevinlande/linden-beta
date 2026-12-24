@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.18';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.19';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2070,9 +2070,6 @@ function toolColor() {
   const t = V.tool;
   return t === 'pen' ? MARK.penColor : t === 'underline' || t === 'strike' ? MARK.lineColor : t === 'text' ? MARK.textColor : MARK.hlColor;
 }
-// The other kind of the highlighter (text or freehand) or the underline
-// tool (underline or strike-through), switched to by holding its button.
-const altKindOf = btn => (btn === 'markup' ? (MARK.markKind === 'free' ? 'highlight' : 'free') : MARK.lineKind === 'strike' ? 'underline' : 'strike');
 const kindName = k => KINDS.find(([x]) => x === k)[1];
 function setKind(kind) {
   if (kind === 'underline' || kind === 'strike') { MARK.lineKind = kind; store.set('lineKind', kind); setTool(kind); }
@@ -2116,37 +2113,38 @@ function toolInks() {
   });
 }
 function paletteOptions() {
-  const t = toolSeen(), b = $('#vpStyle');
   // Each button shows its kind (its icon, a dot for the less usual one, and
-  // its name), and says how to have the other.
+  // its name); and says what holding it has.
   [['#vpMarkup', 'markup', MARK.markKind, 'free', 'H'], ['#vpLines', 'lines', MARK.lineKind, 'strike', 'U']].forEach(([sel, btn, kind, odd, key]) => {
     const b = $(sel);
     b.innerHTML = KIND_ICONS[kind] || KIND_ICONS[btn === 'markup' ? 'highlight' : 'underline'];
     b.classList.toggle('odd-kind', kind === odd);
-    b.title = kindName(kind) + ' (' + key + '). Hold for ' + kindName(altKindOf(btn)).toLowerCase() + '.';
-    b.setAttribute('aria-label', kindName(kind) + '; hold for ' + kindName(altKindOf(btn)).toLowerCase());
+    b.dataset.name = kindName(kind);
+    b.dataset.tip = kindName(kind) + ' (' + key + ')';
   });
   toolInks();
-  if (hasOptions(t)) {
-    const i = b.querySelector('i');
-    i.className = t === 'eraser' ? 'ring' : t === 'text' ? 'aa' : 'dot';
-    i.style.setProperty('--sw', toolColor());
-    i.style.setProperty('--d', t === 'eraser' ? (6 + ERASER_SIZES.indexOf(MARK.eraserSize) * 5) + 'px' : '14px');
-    i.textContent = t === 'text' ? 'A' : '';
-  }
+  $('#vPalette').querySelectorAll('[data-tool]').forEach(b => {
+    const k = b.dataset.tool, has = hasOptions(k);
+    b.classList.toggle('has-alt', has);
+    if (!has) return;
+    const more = { markup: 'colours and freehand', lines: 'colours and strikethrough', comment: 'colours', eraser: 'sizes' }[k] || 'colours and sizes';
+    b.dataset.tip = b.dataset.tip || b.title;
+    b.dataset.name = b.dataset.name || b.getAttribute('aria-label');
+    b.title = b.dataset.tip.replace(/\.$/, '') + '. Hold for ' + more + '.';
+    b.setAttribute('aria-label', b.dataset.name + '; hold, or Down Arrow, for ' + more);
+    b.setAttribute('aria-haspopup', 'true');
+  });
   optionsShow();
 }
-// A tool's colours and sizes (#vpPanel) open beside it as it's picked up,
-// and go once a colour's chosen or the page is pressed; then a small button
-// beside the tool, showing its colour, has them again (#vpStyle). With the
-// toolbar in the top bar they stay, along the same row, if there's room.
+// Pressing a tool picks it up, ready, in the colour it last had (along the
+// foot of its button), and pressing it again puts it down. Holding it (or a
+// right-click, or Down Arrow) picks it up with its colours, sizes and kinds
+// (#vpPanel) open beside it. In the top bar they lie along the same row
+// while it's on, if there's room.
 const panelInBar = () => $('#vpPanel').classList.contains('in-bar');
 const panelOpen = () => !$('#vpPanel').hidden && !panelInBar();
-// Opened by you (its button), not by itself as the tool was picked up: then
-// Escape shuts it first; if not, Escape puts the tool down, and it with it.
-const panelAsked = () => panelOpen() && $('#vpPanel').dataset.asked === '1';
 function optionsShow() {
-  const box = $('#vpPanel'), chip = $('#vpStyleGrp'), pal = $('#vPalette');
+  const box = $('#vpPanel'), pal = $('#vPalette');
   const has = hasOptions(toolSeen()) && !pal.hidden && !pal.classList.contains('leaving');
   if (!has) { panelHome(false); box.hidden = true; }
   else if (paletteDock() === 'top' && panelFits()) box.hidden = false;
@@ -2154,9 +2152,9 @@ function optionsShow() {
     if (panelInBar()) { panelHome(false); box.hidden = true; }
     if (!box.hidden) renderPanel();
   }
-  chip.hidden = !has || !box.hidden;
-  $('#vpStyle').setAttribute('aria-expanded', String(!box.hidden));
-  if (!chip.hidden) placeBeside(chip);
+  pal.querySelectorAll('[data-tool]').forEach(b => {
+    if (has && !panelInBar() && b.getAttribute('aria-pressed') === 'true') b.setAttribute('aria-expanded', String(!box.hidden)); else b.removeAttribute('aria-expanded');
+  });
 }
 function panelHome(inBar) {
   const box = $('#vpPanel'), home = inBar ? $('#vPalRow') : $('.v-body');
@@ -2210,13 +2208,10 @@ function panelFits() {
   box.hidden = true;
   return false;
 }
-function openPanel(asked) {
+function openPanel() {
   if (!hasOptions(V.tool) || $('#vPalette').hidden || panelInBar()) return;
   $('#vpPanel').hidden = false;
-  $('#vpPanel').dataset.asked = asked ? '1' : '';
-  $('#vpStyleGrp').hidden = true;
-  $('#vpStyle').setAttribute('aria-expanded', 'true');
-  renderPanel();
+  optionsShow();
 }
 function panelHTML(t, pencil) {
   // (The highlighter's colours by their names: yours, or their own.)
@@ -2226,8 +2221,8 @@ function panelHTML(t, pencil) {
   const sizes = (list, now, name, cls, inner) => `<div class="vpp-row">` + list.map((z, i) => { const n = name[i]; return `<button type="button" class="vp-size${cls}${z === now ? ' on' : ''}" ${inner(z, i, n)}</button>`; }).join('') + `</div>`;
   let h = '';
   if (MARKUP_TOOLS.has(t)) {
-    // (The highlighter's other kind: hold its button.)
-    if (LINE_TOOLS.has(t)) h += `<div class="vpp-row vpp-pair" role="group" aria-label="Kind of line">` + ['underline', 'strike'].map(k => `<button type="button" data-kind="${k}" aria-pressed="${t === k}" title="${kindName(k)}" aria-label="${kindName(k)}">${KIND_ICONS[k]}</button>`).join('') + `</div>`;
+    const pair = (label, kinds, now, words) => `<div class="vpp-row vpp-pair${words ? ' worded' : ''}" role="group" aria-label="${label}">` + kinds.map((k, i) => `<button type="button" data-kind="${k}" aria-pressed="${now === k}" title="${kindName(k)}" aria-label="${kindName(k)}">${KIND_ICONS[k]}${words ? `<span>${words[i]}</span>` : ''}</button>`).join('') + `</div>`;
+    h += LINE_TOOLS.has(t) ? pair('Kind of line', ['underline', 'strike'], t) : pair('Kind of highlighter', ['highlight', 'free'], MARK.markKind === 'free' ? 'free' : 'highlight', ['Text', 'Freehand']);
     h += t === 'highlight' ? sw(HL_COLORS, MARK.hlColor) : sw(PEN_COLORS, MARK.lineColor);
   } else if (t === 'pen') {
     h += sw(PEN_COLORS, MARK.penColor) + sizes(PEN_SIZES, MARK.penSize, ['Fine', 'Medium', 'Thick'], '', (z, i, n) => `data-size="${z}" title="${n}" aria-label="${n}"><i style="--d:${3 + z * 2}px"></i>`);
@@ -2286,22 +2281,22 @@ function placePanel() {
 function hidePanel() {
   const box = $('#vpPanel');
   if (!box || (panelInBar() && hasOptions(V.tool))) return;
+  // (The focus, in it: back on its tool.)
+  const at = box.contains(document.activeElement) && $('#vPalette [data-tool][aria-pressed="true"]');
   box.hidden = true;
+  if (at) at.focus({ preventScroll: true });
   optionsShow();
 }
-// Hold the highlighter or the underline button (or right-click it) for its
-// other kind, picked up at once; a tap still picks it up or puts it down.
-// Undo, held (or right-clicked), is Redo.
+// Hold a tool (or right-click it, or press Down Arrow on it) for its colours,
+// sizes and kinds; a tap picks it up or puts it down. Undo, held, is Redo.
 (() => {
   let hold = null, swapped = 0;
-  const swap = btn => {
-    if (V.tool === 'pen') endStrokes();
-    const kind = altKindOf(btn);
-    setKind(kind);
-    paletteOptions();
-    applyMarkParams();
-    saveToolPrefs();
-    toast(kindName(kind), 1400);
+  const options = (b, keys) => {
+    if (!hasOptions(b.dataset.tool) || $('#vPalette').hidden) return;
+    if (!toolOn(b.dataset.tool, V.tool)) setTool(b.dataset.tool);
+    openPanel();
+    const c = keys && ($('#vpPanel .on') || $('#vpPanel button'));
+    if (c) c.focus({ preventScroll: true });
   };
   const redo = () => {
     if (!V.bus || !V.canRedo) { toast('Nothing to redo.', 1800); return; }
@@ -2319,8 +2314,13 @@ function hidePanel() {
     window.addEventListener('click', stop, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', stop, true), 600);
   };
-  [['#vpMarkup', () => swap('markup')], ['#vpLines', () => swap('lines')], ['#vpUndo', redo]].forEach(([sel, act]) => {
-    const b = $(sel);
+  const tools = [...$('#vPalette').querySelectorAll('[data-tool]')].filter(b => hasOptions(b.dataset.tool));
+  tools.forEach(b => b.addEventListener('keydown', ev => {
+    if (ev.key !== 'ArrowDown' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    ev.preventDefault(); ev.stopPropagation();
+    options(b, true);
+  }));
+  tools.map(b => [b, () => options(b)]).concat([[$('#vpUndo'), redo]]).forEach(([b, act]) => {
     b.addEventListener('pointerdown', ev => {
       if (ev.button > 0) return;
       clearTimeout(hold && hold.t);
@@ -2333,15 +2333,8 @@ function hidePanel() {
     b.addEventListener('selectstart', ev => ev.preventDefault());
   });
 })();
-$('#vpStyle').addEventListener('click', ev => {
-  if (!$('#vpPanel').hidden) { hidePanel(); return; }
-  openPanel(true);
-  // (From the keyboard, on to its colours: the button has gone.)
-  const on = $('#vpPanel .on') || $('#vpPanel button');
-  if (on && !ev.detail) on.focus({ preventScroll: true });
-});
 document.addEventListener('pointerdown', ev => {
-  if (!panelOpen() || ev.target.closest('#vpPanel, #vpStyle')) return;
+  if (!panelOpen() || ev.target.closest('#vpPanel')) return;
   hidePanel();
 }, true);
 $('#vpPanel').addEventListener('click', ev => {
@@ -2360,7 +2353,7 @@ $('#vpPanel').addEventListener('click', ev => {
     if (V.ui) V.ui.unselectAll();
   }
   const kd = ev.target.closest('[data-kind]');
-  if (kd) { if (kd.dataset.kind !== t) { setKind(kd.dataset.kind); openPanel(); } }
+  if (kd) { if (kd.getAttribute('aria-pressed') !== 'true') { setKind(kd.dataset.kind); openPanel(); } }
   const c = ev.target.closest('[data-color]');
   if (c) {
     const v = c.dataset.color;
@@ -2384,7 +2377,6 @@ $('#vpPanel').addEventListener('click', ev => {
   // pen's and the text box's stays, for their size.)
   if (c && (MARKUP_TOOLS.has(t) || t === 'comment')) {
     hidePanel();
-    if (!ev.detail && !panelInBar()) $('#vpStyle').focus();
   }
   paletteOptions();
   applyMarkParams();
@@ -2508,7 +2500,7 @@ function placePalette() {
   const dock = paletteDock(), side = dock === 'left' || dock === 'right', top = dock === 'top';
   row.hidden = !top || pal.hidden || pal.classList.contains('leaving');
   if (top && pal.parentNode !== row) row.prepend(pal);
-  else if (!top && pal.parentNode !== body) body.insertBefore(pal, $('#vpStyleGrp'));
+  else if (!top && pal.parentNode !== body) body.insertBefore(pal, $('#vpPanel').parentNode === body ? $('#vpPanel') : $('#vpShow'));
   pal.classList.toggle('vertical', side);
   pal.classList.toggle('in-bar', top);
   pal.style.marginLeft = '';
@@ -2548,7 +2540,6 @@ $('#vPalette').addEventListener('click', ev => {
   if (t) {
     const on = toolOn(t.dataset.tool, V.tool);
     setTool(on ? 'read' : t.dataset.tool);
-    if (!on) openPanel();
     return;
   }
   const act = ev.target.closest('#vpUndo, #vpDelete');
@@ -2665,7 +2656,7 @@ function dockNear(x, y, was) {
       if (!DRAG.on) {
         if (Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return;
         DRAG.on = true;
-        $('#vpPanel').hidden = $('#vpStyleGrp').hidden = true;
+        $('#vpPanel').hidden = true;
         // (The row keeps its height, empty, till it's let go.)
         row.style.height = row.hidden ? '' : row.offsetHeight + 'px';
         box.classList.remove('in-bar', 'placed', 'at-top');
@@ -8590,7 +8581,7 @@ function showPagePill(n, total) {
   pill.classList.add('show');
   const r = pill.getBoundingClientRect();
   let bottom = null;
-  [$('#vPalette'), $('#vpShow'), $('#vpStyleGrp'), $('#vpPanel'), $('#vBack')].forEach(o => {
+  [$('#vPalette'), $('#vpShow'), $('#vpPanel'), $('#vBack')].forEach(o => {
     if (o.hidden) return;
     const q = o.getBoundingClientRect();
     if (q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top) {

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.18';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-23.19';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -666,13 +666,13 @@ document.addEventListener('keydown', ev => {
     if (mine) { ev.preventDefault(); runPdfKey(mine.id); return; }
     if (typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     // Escape with the search showing: it's put away, before anything else.
-    if (ev.key === 'Escape' && searchShowing() && !V.selected && $('#vComment').hidden && !panelAsked()) { ev.preventDefault(); closePaperSearch(); return; }
+    if (ev.key === 'Escape' && searchShowing() && !V.selected && $('#vComment').hidden && !panelOpen()) { ev.preventDefault(); closePaperSearch(); return; }
     // Escape: a tool that's on is put down (back to reading); with none on,
     // the paper is closed. (A selected mark, or an open panel, goes first.)
-    if (ev.key === 'Escape' && !V.selected && $('#vComment').hidden && !panelAsked()) {
+    if (ev.key === 'Escape' && !V.selected && $('#vComment').hidden && !panelOpen()) {
       if (V.tool !== 'read') { ev.preventDefault(); setTool('read'); } else if (panelBack()) ev.preventDefault(); else closeReader();
     }
-    else if (ev.key === 'Escape' && panelAsked()) hidePanel();
+    else if (ev.key === 'Escape' && panelOpen()) hidePanel();
     else if ((ev.key === '+' || ev.key === '=') && V.doc) zoomStep(true);
     else if (ev.key === '-' && V.doc) zoomStep(false);
     return;

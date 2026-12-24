@@ -1839,7 +1839,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-top { position: absolute; z-index: 8; top: 0; left: 0; right: 0; transition: transform .3s cubic-bezier(.2, .8, .2, 1); will-change: transform; }
 .viewer.bars-hidden .v-top, .viewer.kb-tight .v-top { transform: translateY(-100%); }
 .viewer.kb-tight :is(.v-side, .v-fside) { top: 0; }
-.viewer.kb-tight :is(.v-palette, .vp-show, .vp-stylegrp) { opacity: 0; pointer-events: none; }
+.viewer.kb-tight :is(.v-palette, .vp-show) { opacity: 0; pointer-events: none; }
 .viewer.kb-lift .v-scroll .pdfViewer { padding-top: 8px; }
 .viewer.kb-tight .rn-foot { display: none; }
 .viewer.kb-tight .rn-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -1871,7 +1871,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-title-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
 /* The start page, with no paper open: three lists of papers to open,
    the reader's tools put away meanwhile. */
-.viewer.start .v-tools, .viewer.start .v-palrow, .viewer.start .vp-stylegrp, .viewer.start #vPalette, .viewer.start .v-scroll, .viewer.start .v-rail, .viewer.start .v-pagepill, .viewer.start .v-side, .viewer.start .v-fside { display: none !important; }
+.viewer.start .v-tools, .viewer.start .v-palrow, .viewer.start #vPalette, .viewer.start .v-scroll, .viewer.start .v-rail, .viewer.start .v-pagepill, .viewer.start .v-side, .viewer.start .v-fside { display: none !important; }
 /* (The sidebar button left in its place, grayed out: no paper to show
    pages of, but nothing moves from library to reader.) */
 .viewer.start #vSideBtn { opacity: .35; pointer-events: none; }
@@ -2662,7 +2662,7 @@ a.ms-ib { text-decoration: none; }
   padding: 4px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
 /* (Nothing in the toolbar is text to select: a long press, holding a
    tool for its other kind, made the iPad start selecting there.) */
-.v-palette, .v-palette *, .vp-show, .vp-stylegrp, .vp-panel, .vp-panel * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.v-palette, .v-palette *, .vp-show, .vp-panel, .vp-panel * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* (It rises with the panel below the page.) */
 .v-palette, .vp-show { transition: opacity .26s ease, scale .34s var(--glide), translate .34s var(--glide), bottom .22s cubic-bezier(.2, .8, .2, 1); }
 .viewer.fside-open .vp-show:not(.placed) { right: calc(var(--fside-w, 300px) + 34px); }
@@ -2739,16 +2739,9 @@ a.ms-ib { text-decoration: none; }
    and move it, or resize it, as the Pencil rubs it out); the eraser finds
    them by where they are. */
 .viewer[data-markup="eraser"] .annotationEditorLayer > [id], .viewer[data-markup="eraser"] .annotationEditorLayer > [id] * { pointer-events: none !important; }
-/* A tool's colours and sizes, beside it (#vpPanel); and, once they've gone,
-   the button that has them again, showing the colour (#vpStyle). */
-.vp-stylegrp { position: absolute; z-index: 5; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.vp-style { width: 36px; height: 36px; border: 0; border-radius: 50%; padding: 0; background: none; color: var(--text); display: grid; place-items: center; }
-@media (hover: hover) { .vp-style:hover { background: var(--side-hover); } }
-.vp-style i.dot { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
-.vp-style i.ring { width: var(--d); height: var(--d); border-radius: 50%; border: 1.6px solid currentColor; }
-.vp-style i.aa { font: 700 16px/1 var(--serif); font-style: normal; color: var(--sw); }
+/* A tool's colours and sizes, beside it (#vpPanel). */
 .vp-sw::after { content: ''; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
-:root[data-theme="dark"] :is(.vp-sw, .vp-style i.dot)::after, :root[data-theme="dark"] .vp-style i.dot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+:root[data-theme="dark"] .vp-sw::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
 .vp-sw.on:not(.named)::after, .few .vp-sw.on::after { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 .vp-size i { width: var(--d); height: var(--d); border-radius: 50%; background: currentColor; }
 .vp-size i.ring { background: none; border: 1.6px solid currentColor; }
@@ -2784,6 +2777,15 @@ a.ms-ib { text-decoration: none; }
 /* Underline or strike through: a switch of two. */
 .vpp-pair > button { color: var(--muted); }
 .vp-panel .vpp-pair > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+/* The highlighter's kinds have their names where there's room: in a column,
+   and on a phone, where they're a row of their own over the colours. */
+.vpp-pair.worded span { display: none; }
+.vp-panel.col .worded { align-items: stretch; }
+.vp-panel.col .worded > button, .vp-panel.few:not(.in-bar) .worded > button { width: auto; display: flex; align-items: center; gap: 7px; padding: 0 9px 0 7px; font: 13px var(--ui); }
+.vp-panel.col .worded span, .vp-panel.few:not(.in-bar) .worded span { display: inline; }
+.vp-panel.few:not(.in-bar, .col):has(.worded) { flex-direction: column; align-items: stretch; }
+.vp-panel.few:not(.in-bar, .col) .worded > button { flex: 1; justify-content: center; }
+.vp-panel.few:not(.in-bar, .col) .worded + .vpp-row { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 4px; }
 /* (The Pencil's pressure: a switch.) */
 .vp-panel button.vp-press { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: auto; padding: 0 6px; font: 600 12px var(--ui); }
 .vp-panel.col button.vp-press { flex-direction: column; justify-content: center; height: auto; padding: 6px 4px; }
@@ -3145,7 +3147,7 @@ a.ms-ib { text-decoration: none; }
   .pick-bar .btn, .pick-bar .pb, .rl-list-bar .btn { min-height: 44px; }
   .seg button, .nv-seg button { min-height: 40px; }
   /* (The reader: the markup toolbar and its panel, the top bar, menus.) */
-  .vp-panel button, .vp-style { width: 44px; height: 44px; }
+  .vp-panel button { width: 44px; height: 44px; }
   .v-bar .btn { min-height: 36px; height: 36px; }
   /* (The switch as tall as the group tabs beside it, the same in the
      library as in the reader, its halves filling it: it doesn't jump going
