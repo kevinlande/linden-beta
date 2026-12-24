@@ -2667,6 +2667,10 @@ a.ms-ib { text-decoration: none; }
 .v-palette, .vp-show { transition: opacity .26s ease, scale .34s var(--glide), translate .34s var(--glide), bottom .22s cubic-bezier(.2, .8, .2, 1); }
 .viewer.fside-open .vp-show:not(.placed) { right: calc(var(--fside-w, 300px) + 34px); }
 .vp-show.placed { bottom: auto; right: auto; }
+/* (Where placePalette hasn't placed it: still at its edge, never lost in the
+   corner under the bars.) */
+.vp-show.placed[data-dock="left"] { left: 8px; top: 50%; }
+.vp-show.placed[data-dock="right"] { left: calc(100% - 82px); top: 50%; }
 .v-palette.vertical { flex-direction: column; bottom: auto; overflow-y: auto; scrollbar-width: none; }
 .v-palette.vertical > * { flex-shrink: 0; }
 /* A row of the top bar. */

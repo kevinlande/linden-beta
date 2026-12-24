@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.19';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-23.20';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2437,9 +2437,10 @@ function fadeShown(el, show) {
 function showPalette() {
   const open = store.get('paletteOpen', true), pill = $('#vpShow');
   fadeShown($('#vPalette'), gs && open);
-  // (Tucked away: the small button comes once the toolbar is on its way.)
+  // (Tucked away: the small button comes once the toolbar is on its way;
+  // given its place then, as it has no size to place it by while hidden.)
   clearTimeout(pill.waitTimer);
-  if (gs && !open && pill.hidden && !$('#vPalette').hidden) pill.waitTimer = setTimeout(() => fadeShown(pill, store.get('paletteOpen', true) === false), 300);
+  if (gs && !open && pill.hidden && !$('#vPalette').hidden) pill.waitTimer = setTimeout(() => { fadeShown(pill, store.get('paletteOpen', true) === false); placePalette(); }, 300);
   else fadeShown(pill, gs && !open);
   placePalette();
   paletteState();
