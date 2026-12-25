@@ -59,7 +59,7 @@
     async putIn(store, k, v) { try { const db = await this.open(); db.transaction(store, 'readwrite').objectStore(store).put(v, k); } catch (e) { /* kept in memory only */ } },
     async get() { try { const db = await this.open(); return await new Promise(ok => { const q = db.transaction('lib').objectStore('lib').get('current'); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); } catch (e) { return null; } },
     async put(v) { try { const db = await this.open(); db.transaction('lib', 'readwrite').objectStore('lib').put(v, 'current'); } catch (e) { /* kept in memory only */ } },
-    async clear() { try { const db = await this.open(); db.transaction('lib', 'readwrite').objectStore('lib').delete('current'); } catch (e) { /* none */ } },
+    async clear() { try { const db = await this.open(); const t = db.transaction(['lib', 'marks'], 'readwrite'); t.objectStore('lib').clear(); t.objectStore('marks').clear(); } catch (e) { /* none */ } },
   };
 
   /* ---- signing in (Google's own sign-in, from the panel) */
@@ -2499,7 +2499,7 @@
       if (dbx.access) { try { await fetch(DBX_API + 'auth/token/revoke', { method: 'POST', headers: { Authorization: 'Bearer ' + dbx.access } }); } catch (e) { /* gone anyway */ } }
       ['access', 'exp', 'refresh', 'root'].forEach(k => { dbx[k] = null; store.set('dbx.' + k, null); });
       provider = null; store.set('provider', null);
-      token = null; store.set('token', null); store.set('email', null); store.set('libStamp', null);
+      token = null; store.set('token', null); store.set('email', null); store.set('libStamp', null); store.set('added', null);
       // (Whoever signs in next chooses full or limited access again.)
       access = null; store.set('access', null);
       await idb.clear();
