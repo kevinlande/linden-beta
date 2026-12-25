@@ -629,7 +629,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .set-links { display: grid; gap: 8px; }
 .set-links[hidden] { display: none; }
 /* The first setup: start from a .bib, from Zotero, or from nothing. */
-.seg.setup-ways { margin: 14px 0 2px; }
+.seg.setup-ways { margin: 14px 0 2px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .seg.setup-ways button { padding: 8px 6px; font-size: 13.5px; }
 /* Limited access: Google's picker, in three steps, in place of links. */
 .set-picks { display: grid; gap: 8px; margin-top: 12px; }
@@ -655,7 +655,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 @media (hover: hover) { .set-act:not([aria-expanded="true"]):hover { background: var(--side-hover); } }
 .set-act[aria-expanded="true"] { background: var(--accent-soft); }
 .set-addlib { display: grid; gap: 8px; padding-top: 4px; }
-.set-addlib .seg.setup-ways { margin: 4px 0 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.set-addlib .seg.setup-ways { margin: 4px 0 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .set-lib.cur { cursor: default; }
 @media (hover: hover) { .set-lib.cur:hover { border-color: var(--line); } }
 .set-lib.cur .i { color: var(--accent); }
@@ -3618,6 +3618,42 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .zot-m { font-size: 12.5px; color: var(--muted); }
 .zot-works .linkish { justify-self: start; }
 @media (pointer: coarse) { .zot-works .linkish, .zot-go .linkish { min-height: 44px; } #zotLast .linkish { min-height: 44px; display: inline-flex; align-items: center; } }
+/* PDFs matched to references (_test/mock-pdf-match.html): each with its
+   first page and what it might be. */
+.pm { min-width: 0; padding: 10px 0 12px; }
+.pm-reading { padding: 28px 0 40px; }
+.pm-reading .hint { margin-top: 10px; font-variant-numeric: tabular-nums; }
+.seg.pm-tabs { width: max-content; max-width: 100%; grid-template-columns: repeat(3, auto); }
+.seg.pm-tabs button { padding: 4px 12px; white-space: nowrap; }
+.pm-n { font-size: 11px; }
+.pm-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.pm-page { align-self: start; width: 92px; min-height: 119px; max-height: 140px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; overflow: hidden; cursor: zoom-in; }
+.pm-page img { display: block; width: 100%; }
+.pm-file { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.pm-title { margin: 1px 0 6px; font: 15px/1.35 var(--serif); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.pm-why { font-size: 12.5px; color: var(--accent); }
+.pm-cand { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin-top: 6px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.pm-cand > span:first-child { flex: 1; min-width: 0; }
+.pm-cand b { display: block; font-weight: 600; }
+.pm-cand small, .pm-line small { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.pm-use { font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+@media (hover: hover) { .pm-cand:hover { background: var(--side-hover); } }
+.pm-acts { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.pm-acts .linkish { font-size: 12.5px; }
+.setup-card input.pm-find { width: 100%; margin-top: 8px; }
+.pm-line { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.pm-line > span { flex: 1; min-width: 0; }
+.pm-line b { display: block; font-weight: 600; }
+.pm-line em { font-style: normal; font-size: 12px; color: var(--accent); white-space: nowrap; }
+.setup-card .pm-none { padding: 32px 0; text-align: center; }
+.pm-more { margin: 12px auto 0; }
+.pm > .hint { margin-top: 12px; }
+.pm-tabs + .pm-line { margin-top: 8px; }
+.pm-left { margin: 10px 0 14px; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
+.pm-left li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.set-newlib .set-pick .linkish { flex: none; font-size: 13.5px; }
+@media (pointer: coarse) { .pm-acts .linkish, .pm-line .linkish, .set-newlib .set-pick .linkish { min-height: 44px; } }
+@media (max-width: 699px) { .pm-row { grid-template-columns: 56px minmax(0, 1fr); gap: 10px; } .pm-page { width: 56px; min-height: 73px; } .seg.setup-ways button { font-size: 12.5px; } }
 /* Zotero's changes, to review (_test/mock-zotero-twoway.html): each field's
    two values side by side, the chosen one green; on a phone one under the
    other, each named. */

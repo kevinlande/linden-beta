@@ -1,8 +1,8 @@
 ﻿// Linden Beta: where the library's files are (Google Drive): every request the app makes for one, and the addresses its copies are kept under on this device.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/files.js'] = '2026-12-24.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/files.js'] = '2026-12-25.01';
 /* ---- the files, in Google Drive */
 // Everything the app itself asks of the storage the PDFs are in, here in
 // one place (docs/storage-plan.md, stage 1), so that another storage

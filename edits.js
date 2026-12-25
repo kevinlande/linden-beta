@@ -19,7 +19,7 @@
  */
 (function (root) {
   'use strict';
-  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-24.01';
+  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-25.01';
   const READING_FILE = 'reading-list.json',
     INBOX_FOLDER = 'Inbox', INBOX_FILE = 'LibLande inbox.bib', BACKUP_FOLDER = 'Backups';
   const READING_GROUP = '★ Reading List';
@@ -429,6 +429,8 @@
           key: e[1], paths: f.file ? fileFieldPaths_(f.file) : [],
           fields: { author: f.author || '', editor: f.editor || '', title: f.title || '', year },
           added: !!f['date-added'], modified: !!f['date-modified'],
+          // (As they read, to match PDFs to.)
+          type: String(e[0] || '').toLowerCase(), title: clean_(latexToUnicode_(f.title || '')), who: parseNames_(f.author || f.editor || '').map(n => n[0]), year, doi: f.doi || '', venue: clean_(latexToUnicode_(f.journal || f.booktitle || '')),
         });
       });
       return { entries };
@@ -1220,9 +1222,14 @@
     // it fails partway.
     // req: {name, bibText, files: [{path (from the .bib's folder), file}],
     // now (BibDesk's time), onProgress(done, total)}.
+    // Or, with PDFs matched to its references (app/pdfmatch.js): links,
+    // [{key, file, name}], what goes with what, in place of its own links;
+    // and adds, [{type, key, fields}], works to put in with them.
+    F.importPlan = text => run('importPlan', text);
     F.importLibrary = async req => {
-      const text = String(req.bibText || '').replace(/^\uFEFF/, '');
+      let text = String(req.bibText || '').replace(/^\uFEFF/, '');
       if (!/@\w+\s*\{/.test(text)) throw new Error('That .bib has no publications in it.');
+      for (const a of req.adds || []) text = (await run('addToMain', text, a.type, a.key, texSafe(Object.assign({}, a.fields)), [])).text;
       const plan = await run('importPlan', text);
       const norm = p => String(p || '').replace(/\\/g, '/').replace(/^(\.\/)+/, '').normalize('NFC');
       const byPath = new Map(), byName = new Map();
@@ -1236,7 +1243,10 @@
       const local = p => byPath.get(norm(p)) || byName.get(norm(p).split('/').pop()) || null;
       const jobs = [];
       let missing = 0;
-      plan.entries.forEach(e => e.paths.forEach((p, i) => {
+      if (req.links) {
+        const byKey = new Map(plan.entries.map(e => [e.key, e]));
+        req.links.forEach((l, i) => { const e = byKey.get(l.key); if (e) jobs.push({ e, i, x: { path: l.name, file: l.file } }); });
+      } else plan.entries.forEach(e => e.paths.forEach((p, i) => {
         if (/\.html?$/i.test(p)) return;
         const x = local(p);
         if (x) jobs.push({ e, i, x }); else missing++;

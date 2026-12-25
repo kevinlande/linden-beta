@@ -1,8 +1,8 @@
 ﻿// Linden Beta: messages, navigation, and starting up.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-24.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-25.01';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -1291,6 +1291,7 @@ if (RELOADING) {
     $('#linkFields').hidden = $('#setupGo').hidden = way !== 'bib';
     $('#newLibRow').hidden = way !== 'new';
     $('#zotRow').hidden = way !== 'zotero';
+    $('#matchRow').hidden = way !== 'match';
     setupMsg('', 'status');
     const first = { bib: '#bibLink', new: '#newLibName' }[way];
     if (first && !$(first).closest('[hidden]')) $(first).focus();
@@ -1398,6 +1399,52 @@ if (RELOADING) {
     });
   };
   $('#zotGo').addEventListener('click', zotImport);
+  // From another app: a .bib, and PDFs it doesn't link (pdfmatch.js).
+  function matchShow() {
+    const got = (el, t) => { el.textContent = t; el.classList.toggle('ok', !!t); };
+    got($('#matchBibGot'), PM.bib ? PM.bib.name + ': ' + pmN(PM.bib.entries.length, 'reference') : '');
+    got($('#matchPdfGot'), PM.pdfs.length ? pmN(PM.pdfs.length, 'PDF') : '');
+    $('#matchSome').hidden = PM.pdfs.length > 0;
+    $('#matchNameRow').hidden = !(PM.bib && PM.pdfs.length);
+    $('#matchGo').textContent = PM.st ? 'Check the matches' : 'Match PDFs';
+    if (!$('#matchName').value && PM.bib) $('#matchName').value = PM.bib.name.replace(/\.bib$/i, '').trim();
+  }
+  const matchTake = async (list, what) => {
+    const all = Array.from(list || []);
+    if (!all.length) return;
+    setupMsg('', 'error');
+    try {
+      if (what === 'bib') await pmTakeBib(all[0]);
+      else {
+        pmTakePdfs(all);
+        if (!PM.pdfs.length) { setupMsg('There are no PDFs there.', 'error'); return; }
+        // (A .bib in the same folder: taken too, if it's the only one.)
+        const bibs = all.filter(f => /\.bib$/i.test(f.name));
+        if (!PM.bib && bibs.length === 1) await pmTakeBib(bibs[0]);
+      }
+    } catch (err) { setupMsg(errText(err), 'error'); }
+    finally { matchShow(); }
+  };
+  [['#matchBib', '#matchBibIn', 'bib'], ['#matchDir', '#matchDirIn', 'pdfs'], ['#matchSome', '#matchSomeIn', 'pdfs']].forEach(([b, inp, what]) => {
+    $(b).addEventListener('click', () => $(inp).click());
+    $(inp).addEventListener('change', ev => { matchTake(ev.target.files, what).finally(() => { ev.target.value = ''; }); });
+  });
+  const matchGo = () => {
+    if (!PM.bib || !PM.pdfs.length) return;
+    if (!$('#matchName').value.trim()) { setupMsg('Give the library a name.', 'error'); $('#matchName').focus(); return; }
+    setupMsg('', 'error');
+    pmStart();
+  };
+  $('#matchGo').addEventListener('click', matchGo);
+  $('#matchName').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); matchGo(); } });
+  pmBack = () => { matchShow(); $('#matchRow').scrollIntoView({ block: 'center' }); };
+  pmImport = (req, made) => {
+    const name = $('#matchName').value.trim();
+    PRESSED.el = $('#matchGo'); PRESSED.at = Date.now();
+    Object.assign(req, { name, parent: NEWLIB.parent, now: bibdeskTime(),
+      onProgress: (d, t) => { if (t) setupMsg('Copying PDFs into your ' + STORE_NAME() + ': ' + d.toLocaleString() + ' of ' + t.toLocaleString() + '.', 'status'); } });
+    otherLibrary('importLibrary', [req], 'Making \u201c' + name + '\u201d in ' + whereText() + '.', false, undefined, () => { $('#matchRow').hidden = true; $('#matchName').value = ''; made(); return ''; });
+  };
   $('#zotName').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); zotImport(); } });
   // Setup (first time): the links and Build my library. Settings (once set
   // up): changes take effect only on Save; Cancel (or Esc) leaves things as
@@ -1423,13 +1470,13 @@ if (RELOADING) {
     $('#setupWays').querySelector('[data-way="new"]').hidden = configured;
     if (configured) {
       $('#libsHere').append($('#setLibs'));
-      $('#addLibRow').append($('#setupWays'), $('#linkFields'), $('#zotRow'));
+      $('#addLibRow').append($('#setupWays'), $('#linkFields'), $('#zotRow'), $('#matchRow'));
       libForm(null);
     } else {
       $('#setupIntro').after($('#setupWays'));
       $('#setupEdit').after($('#linkFields'));
       $('#linkFields').after($('#setLibs'));
-      $('#setLibs').append($('#zotRow'));
+      $('#setLibs').append($('#zotRow'), $('#matchRow'));
       $('#addLibRow').hidden = true;
       setWay('bib');
     }
@@ -1438,6 +1485,7 @@ if (RELOADING) {
     renderLibOthers(st || {});
     resetPicks();
     zotReset();
+    matchShow();
     // (On Pages: this device's access to Drive, and Google's picker in
     // place of links. In Settings, limited can be made full; the other
     // way is chosen at a first sign-in.)
@@ -1616,11 +1664,11 @@ if (RELOADING) {
     const first = !$('#setup').hidden && !$('#setup').classList.contains('head-mode');
     // (The button pressed shows it's at work: the one just pressed, or the
     // one beside the box Return was pressed in. Not from the sidebar.)
-    const typedIn = document.activeElement && { newLibName: '#newLibGo', zotName: '#zotGo' }[document.activeElement.id];
+    const typedIn = document.activeElement && { newLibName: '#newLibGo', zotName: '#zotGo', matchName: '#matchGo' }[document.activeElement.id];
     const go = quiet ? null : (PRESSED.el && Date.now() - PRESSED.at < 2000 && PRESSED.el.isConnected ? PRESSED.el : typedIn ? $(typedIn) : null);
     if (go) go.classList.add('busy');
     const say = (m, kind) => (quiet ? (m ? toast(m, kind === 'error' ? 7000 : 0) : null) : setupMsg(m, kind));
-    const btns = ['#setSave', '#setClose', '#setupGo', '#newLibGo', '#zotGo', '#zotPick', '#zotBibPick'].map(s => $(s)).concat([...$('#libOthers').querySelectorAll('button'), ...$('#setupWays').querySelectorAll('button')]);
+    const btns = ['#setSave', '#setClose', '#setupGo', '#newLibGo', '#zotGo', '#zotPick', '#zotBibPick', '#matchGo', '#matchBib', '#matchDir', '#matchSome'].map(s => $(s)).concat([...$('#libOthers').querySelectorAll('button'), ...$('#setupWays').querySelectorAll('button')]);
     btns.forEach(b => { if (b) b.disabled = true; });
     const msg = what + (call === 'createLibrary' ? '' : ' Linden Beta builds it, which can take a minute or two for a large library.');
     say(msg, 'status');
