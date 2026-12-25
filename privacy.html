@@ -23,7 +23,7 @@ footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line);
 <body>
 <main>
 <h1>Linden Beta Privacy Policy</h1>
-<p class="meta">Last updated: December 15, 2026</p>
+<p class="meta">Last updated: December 25, 2026</p>
 
 <p>Linden Beta is a reference manager and PDF reader for a BibTeX library kept in Google Drive or Dropbox. It is made by Kevin Lande, as a personal project, and anyone may use it, free, with their own Google or Dropbox account. This policy explains what Linden Beta does with your information when you sign in with Google or Dropbox.</p>
 
@@ -33,13 +33,14 @@ footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line);
   <li><strong>Limited access</strong> (see, edit, create and delete only the specific Google Drive files you use with Linden Beta): Linden Beta can reach only the files and folders you choose for it in Google's own file picker (your .bib, your papers folder and its folders, and your PDFs) and the files it makes itself. The rest of your Google Drive stays out of its reach.</li>
   <li><strong>Full access</strong> (see, edit, create and delete all of your Google Drive files): You choose your .bib and papers folder, and Linden Beta finds the PDFs in them itself. Linden Beta still opens only your library's files and its own; Google shows a warning that Linden Beta hasn't been verified.</li>
 </ul>
+<p>With either one, Linden Beta also reads your Google account's name and email address from Google Drive. It keeps them in your browser, to show which account you're signed in with, to sign you in again, and to put your name on comments you make on a student's or colleague's draft. They aren't sent to anyone else.</p>
 <p>You can switch from limited to full access later in Settings &#8250; Library. Linden Beta in Word signs in with the same choice, or with Dropbox, as described below.</p>
 
 <h2 id="dropbox">If your library is in Dropbox</h2>
 <p>When you sign in with Dropbox, Linden Beta asks for access to your Dropbox's files (Dropbox gives an app either all of your Dropbox or only a folder of its own, and Linden Beta needs to use your library where it already is). It asks for these permissions:</p>
 <ul>
   <li><b>View and edit your files and folders, and their information</b> (files.metadata.read and write, files.content.read and write): to read your .bib and the PDFs it links to, to save your marks and library changes, to keep backup copies, and to make the folder Linden Beta keeps its own files in.</li>
-  <li><b>View basic information about your Dropbox account</b> (account_info.read): to show which account you're signed in with, in Settings, and to find a team's shared folders.</li>
+  <li><b>View basic information about your Dropbox account</b> (account_info.read): to show which account you're signed in with, in Settings, to put your name on comments you make on a student's or colleague's draft, and to find a team's shared folders.</li>
 </ul>
 <p>Linden Beta in Word asks for the same, signing in through a window of Dropbox's own. Linden Beta uses them only as described below: it opens your library's folder, the PDFs your .bib links to, and its own folder, and nothing else in your Dropbox. It doesn't use your email address or account ID to keep any record of you.</p>
 
@@ -50,33 +51,48 @@ footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line);
   <li><strong>Display and run third-party web content in prompts and sidebars</strong>: to show Linden Beta's panel, which is loaded from Linden Beta's own site, beside the document.</li>
   <li><strong>See, edit, create and delete only the specific Google Drive files you use with this app</strong>: to read your Linden Beta library and its PDFs, to add a publication to your .bib file when you ask, and to make a plain copy of the document when you ask (the first time, you choose the document in Google's file picker).</li>
 </ul>
-<p>It uses them only for what you do in it, in the same way as described below; it has no server of its own, and sends nothing about your documents anywhere but Google.</p>
+<p>It uses them only for what you do in it, in the same way as described below; it has no server of its own, and your document isn't sent to anyone but Google, with one exception, so that it can find works to cite. When you press Search online, the words you selected or typed are looked up in Crossref, OpenAlex and Open Library; selecting or typing them alone sends nothing. The DOIs of works you cite are also checked with Crossref for retractions. Linden Beta in Word does the same.</p>
 
 <h2>How it uses it</h2>
 <ul>
   <li>Linden Beta works only on your own files, and only to do what you ask of it: show your library, open and annotate papers, and save your changes back to your Google Drive or Dropbox.</li>
   <li>Your library, papers, notes and settings stay in your own Google Drive or Dropbox, and in your browser's storage on your own devices (for example, so Linden Beta can open offline). Linden Beta has no server or database of its own.</li>
-  <li>Some features look things up in public scholarly services, listed below. Only what the lookup needs is sent: never your files, notes or highlights.</li>
+  <li>Some features look things up in public scholarly services, listed below. Only the words or identifiers the lookup needs are sent, as described there, never whole files or notes, and never your name or email address.</li>
   <li>Linden Beta does not collect analytics, does not track you, and shows no advertising.</li>
 </ul>
 
 <h2>Services Linden Beta looks things up in</h2>
+<p>What's sent is usually a publication's details, or what you type in a search. It can also be words from what you're reading or writing: a reference or citation you select or have checked; a few words you select in your notes and ask to have found; or, with the reader's Related list open, up to five key words from a passage you select or a highlight you click. Checks for new papers, if you use them, run about once a day while Linden Beta is open.</p>
 <ul>
-  <li><b>Crossref</b> (crossref.org) and <b>DataCite</b> (datacite.org): a DOI, or a title and author, to fill in a publication's details, to check for newer versions of forthcoming papers, and (only the DOIs) to check your library for retractions and corrections.</li>
-  <li><b>OpenAlex</b> (openalex.org): a DOI, title or author, to find publications to add, suggest keywords, find free copies of papers (from OpenAlex's open-access data, which includes Unpaywall's), fetch abstracts, and find new papers by authors, in journals, or citing works you choose.</li>
+  <li><b>Crossref</b> (crossref.org) and <b>DataCite</b> (datacite.org): a DOI, or the words of a search or reference, to fill in a publication's details, to check for newer versions of forthcoming papers, and (only the DOIs) to check your library for retractions and corrections.</li>
+  <li><b>OpenAlex</b> (openalex.org): a DOI, title or author, or the words of a search or passage, to find publications to add, suggest keywords, find free copies of papers (from OpenAlex's open-access data, which includes Unpaywall's), fetch abstracts, and find new papers by authors, in journals, or citing works you choose.</li>
   <li><b>Semantic Scholar</b> (semanticscholar.org): a paper's identifier, to recommend related new papers and fetch abstracts.</li>
-  <li><b>Open Library</b> (openlibrary.org): an ISBN, or a title and author, for a book's details and cover.</li>
+  <li><b>Open Library</b> (openlibrary.org): an ISBN, a title and author, or the words of a search, for a book's details and cover.</li>
   <li><b>Citation styles</b>: a style's name, to download it from the Citation Style Language repository on GitHub and the list of styles from zotero.org.</li>
+  <li><b>Zotero</b> (zotero.org), only if you connect it in Settings: your publications' details and keywords, and, if you turn that on, links to their PDFs (never the PDFs themselves, your notes or your highlights), to keep your own Zotero library matching this one. The Zotero key you make for this is kept in Linden Beta's settings file in your own Drive or Dropbox.</li>
   <li><b>Your library's proxy</b>, if you set one up: Find PDF opens an article's address through it, as your library's own site does.</li>
 </ul>
+<p>Linden Beta's pages are served by GitHub Pages, and the Word and Google Docs versions also load Microsoft's and Google's own scripts. Like any website's host, these services, and those above, can see the internet address a request comes from.</p>
 <p>Copy for AI only copies text for you to paste; Linden Beta sends nothing to an AI service. Reading a scan's text (OCR) happens on your device. Linden Beta in Word runs inside Microsoft Word, which loads it; its citations are kept in your Word document.</p>
 
+<h2 id="security">How your information is protected</h2>
+<p>Security procedures are in place to protect the confidentiality of your information, including your Google user data:</p>
+<ul>
+  <li><b>Encrypted on the way.</b> Everything Linden Beta sends or receives, including to and from Google Drive and Dropbox, goes over an encrypted connection (HTTPS).</li>
+  <li><b>Encrypted where it's kept.</b> Your library, papers and notes are stored in your own Google Drive or Dropbox, which encrypt stored files and are protected by your account's own sign-in, including 2-step verification if you use it.</li>
+  <li><b>No copy with us.</b> Linden Beta runs in your browser and talks to Google or Dropbox directly. Your files, their contents and your sign-in never pass through or rest on a server of Linden Beta's, and its developer can't see them.</li>
+  <li><b>Sign-in handled by Google or Dropbox.</b> You sign in on their own pages, so Linden Beta never sees your password. What it gets is an access token, kept in your browser's storage for Linden Beta's site. Google's stops working after about an hour; Dropbox's lasts until you sign out. Signing out of Linden Beta cancels either.</li>
+  <li><b>As little access as you choose.</b> With limited access, Google itself keeps Linden Beta from any file you haven't chosen for it or it didn't make.</li>
+  <li><b>On your devices.</b> What Linden Beta keeps in the browser, such as papers for reading offline, can't be read by other websites, and is protected by your device's own lock and encryption. On a computer others use, sign out when you finish: that removes it, apart from the app itself and any change that couldn't be saved.</li>
+  <li><b>Backups.</b> Before it changes your library's file, Linden Beta keeps backup copies in your own Drive or Dropbox, so a mistake can be undone.</li>
+</ul>
+
 <h2>Sharing</h2>
-<p>Linden Beta does not sell, share or transfer your information to anyone. Your Google or Dropbox sign-in token is kept only in your own browser, and is used only to reach Google's or Dropbox's services on your behalf.</p>
+<p>Linden Beta does not sell your information, and does not share or transfer it to anyone, apart from what's sent to the services above for the features described there. Your Google or Dropbox sign-in token is kept only in your own browser, and is used only to reach Google's or Dropbox's services on your behalf.</p>
 <p>Linden Beta's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
 
 <h2>Keeping and deleting your information</h2>
-<p>Everything Linden Beta keeps is in your Google Drive or Dropbox (in your library's folder and a folder named "Linden", or the LibLande folder for a library made before November 2026) and in your browser's storage. You can delete those at any time; Sign out, in Linden Beta's Settings &#8250; Library, removes what it keeps in the browser on that device. You can withdraw Linden Beta's access to your Google account at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>, and to your Dropbox at <a href="https://www.dropbox.com/account/connected_apps">dropbox.com/account/connected_apps</a>; signing out of Linden Beta also gives its Dropbox sign-in back.</p>
+<p>Everything Linden Beta keeps is in your Google Drive or Dropbox (in your library's folder and a folder named "Linden", or the LibLande folder for a library made before November 2026) and in your browser's storage. You can delete those at any time; Sign out, in Linden Beta's Settings &#8250; Library, removes what it keeps in the browser on that device, as described above. You can withdraw Linden Beta's access to your Google account at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>, and to your Dropbox at <a href="https://www.dropbox.com/account/connected_apps">dropbox.com/account/connected_apps</a>; signing out of Linden Beta also gives its Dropbox sign-in back.</p>
 
 <h2>Changes</h2>
 <p>If this policy changes, the new version will be posted on this page with a new date.</p>
