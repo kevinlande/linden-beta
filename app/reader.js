@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-26.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-26.03';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -703,7 +703,7 @@ function ensureViewer(lib, VL) {
   };
   bus.on('annotationeditorstateschanged', onEditingStates);
   bus.on('editingstateschanged', onEditingStates);
-  bus.on('annotationeditormodechanged', () => { applyMarkParams(); refreshAllPins(); });
+  bus.on('annotationeditormodechanged', () => { applyMarkParams(); refreshAllPins(); modeSettle(); });
   // (No more pages drawn ahead than PDF.js's own next one: drawing more
   // ahead slowed Safari to seconds a page after each jump, as to a find
   // result, against a tenth of a second without. The blurry copies cover
@@ -2026,6 +2026,29 @@ function setTool(tool) {
       V.viewer.annotationEditorMode = { mode };
     }
   } catch (err) { /* not ready yet; the mode is set again on the next tap */ }
+  modeSettle();
+}
+// PDF.js takes a moment to turn a tool on or off (longer on an iPad), and
+// takes no notice of a change made meanwhile: a tool put down quickly left
+// it still in that tool's mode, a finger's drag drawing; one picked up
+// again quickly could be on here and off there. So once changes settle,
+// the two are made to agree. (Not while a mark borrows the highlighter,
+// nor a tool on that a save has put by for a moment.)
+let MODE_T = 0;
+function modeSettle(n = 0) {
+  clearTimeout(MODE_T);
+  MODE_T = setTimeout(() => {
+    if (!V.viewer || !V.doc || !V.ui || !V.ui.getMode) return;
+    const T = V.lib.AnnotationEditorType, tool = V.tool, at = V.viewer.annotationEditorMode;
+    const want = tool === 'highlight' ? T.HIGHLIGHT : tool === 'text' ? T.FREETEXT : tool === 'read' ? T.NONE : T.INK;
+    if (at === T.DISABLE || (at === want && V.ui.getMode() === want)) return;
+    try {
+      if (V.borrowed || V.saving) { /* looked at again */ }
+      else if (at === want) V.ui.updateMode(want, null, true).catch(() => {});
+      else if (tool === 'read' || n) V.viewer.annotationEditorMode = { mode: want };
+    } catch (err) { /* not ready: looked at again */ }
+    if (n < 12) modeSettle(n + 1);
+  }, n ? 300 : 90);
 }
 // Cursors: crosshairs with a dot in the ink (or highlight) colour, and the
 // ordinary text cursor over text in highlighter mode.
@@ -2144,13 +2167,16 @@ function paletteOptions() {
 const panelInBar = () => $('#vpPanel').classList.contains('in-bar');
 const panelOpen = () => !$('#vpPanel').hidden && !panelInBar();
 function optionsShow() {
-  const box = $('#vpPanel'), pal = $('#vPalette');
+  // (Open beside the toolbar: it stays so where the top bar has no room,
+  // though trying them there puts it away.)
+  const box = $('#vpPanel'), pal = $('#vPalette'), open = panelOpen();
   const has = hasOptions(toolSeen()) && !pal.hidden && !pal.classList.contains('leaving');
   if (!has) { panelHome(false); box.hidden = true; }
   else if (paletteDock() === 'top' && panelFits()) box.hidden = false;
   else {
-    if (panelInBar()) { panelHome(false); box.hidden = true; }
-    if (!box.hidden) renderPanel();
+    if (panelInBar()) panelHome(false);
+    box.hidden = !open;
+    if (open) renderPanel();
   }
   pal.querySelectorAll('[data-tool]').forEach(b => {
     if (has && !panelInBar() && b.getAttribute('aria-pressed') === 'true') b.setAttribute('aria-expanded', String(!box.hidden)); else b.removeAttribute('aria-expanded');
@@ -2163,35 +2189,20 @@ function panelHome(inBar) {
   box.style.left = box.style.top = '';
   if (inBar) home.append(box); else home.insertBefore(box, $('#vpShow'));
 }
-// In the top row the toolbar stands as near the middle as leaves room at its
-// right for the widest of the tools' options: a place that goes by the row's
-// width alone, so it doesn't move as they come and go.
-const PAL_ROOM = { key: '', wide: 0, few: 0 };
+// In the top row the toolbar stands in the middle, whichever tool's on. The
+// tools' options lie along the row at its right where there's room, and
+// otherwise open below it when a tool's held.
 function palStart() {
   const row = $('#vPalRow'), pal = $('#vPalette'), del = $('#vpDelete');
   if (row.hidden || !row.clientWidth || pal.parentNode !== row) return 0;
-  const html = ['highlight', 'underline', 'pen', 'text', 'comment', 'eraser'].map(t => panelHTML(t, V.pencil || matchMedia('(any-pointer: coarse)').matches));
-  const btn = $('#vpGrip').parentNode.querySelector('[data-tool]').offsetWidth, key = btn + html.join('').replace(/ on"|aria-(?:pressed|checked)="\w+"|<span class="vpp-now.*?<\/span>/g, '');
-  if (key !== PAL_ROOM.key) {
-    const box = document.createElement('div');
-    box.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0';
-    row.append(box);
-    // (The chosen colour's name at its widest, and in bold.)
-    const widest = few => {
-      box.className = 'vp-panel in-bar' + (few ? ' few' : '');
-      return 12 + Math.max(...html.map(h => { box.innerHTML = h; box.querySelectorAll('.vpp-now').forEach(n => { n.style.minWidth = '110px'; }); return box.offsetWidth; }));
-    };
-    Object.assign(PAL_ROOM, { key, wide: widest(false), few: widest(true) });
-    box.remove();
-  }
-  // (Delete comes and goes at its end: always room for it, so that doesn't
-  // move it either.)
-  const w = pal.offsetWidth - (del.hidden ? 0 : btn + 2), spare = row.clientWidth - w - btn - 18;
-  const left = spare - (spare >= PAL_ROOM.wide ? PAL_ROOM.wide : PAL_ROOM.few);
-  const x = Math.round(Math.max(0, Math.min((row.clientWidth - w) / 2 - 4, left)));
+  // (Delete comes and goes at its end, and doesn't move it.)
+  const w = pal.offsetWidth - (del.hidden ? 0 : del.offsetWidth + 2);
+  const x = Math.round(Math.max(0, Math.min((row.clientWidth - w) / 2 - 4, row.clientWidth - pal.offsetWidth - 12)));
   pal.style.marginLeft = x + 'px';
   return x;
 }
+// (Its buttons can take their size a moment after it's put there.)
+new ResizeObserver(() => { if (paletteDock() === 'top') palStart(); }).observe($('#vPalette'));
 // (Along the top row, if it all fits there.)
 function panelFits() {
   const row = $('#vPalRow'), box = $('#vpPanel');
@@ -2311,8 +2322,10 @@ function hidePanel() {
   };
   const stopClick = () => {
     const stop = e => { e.stopPropagation(); e.preventDefault(); };
+    // (However long it's held: until just after it's let go.)
+    const off = () => setTimeout(() => window.removeEventListener('click', stop, true), 600);
     window.addEventListener('click', stop, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener('click', stop, true), 600);
+    ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, off, { capture: true, once: true }));
   };
   const tools = [...$('#vPalette').querySelectorAll('[data-tool]')].filter(b => hasOptions(b.dataset.tool));
   tools.forEach(b => b.addEventListener('keydown', ev => {
@@ -3589,6 +3602,9 @@ const pencilRecent = () => Date.now() - store.get('pencilAt', Date.now()) < 3 * 
     savePalettePlace();
   };
   sc.addEventListener('pointermove', ev => { if (ev.pointerType === 'pen' && ev.buttons) pencilOn(ev); }, { capture: true, passive: true });
+  // (Anywhere in the reader: a tool picked up with it is the Pencil's, and
+  // fingers scroll from then on.)
+  $('#viewer').addEventListener('pointerdown', ev => { if (ev.pointerType === 'pen') pencilOn(); }, { capture: true, passive: true });
   sc.addEventListener('pointerdown', ev => {
     if (ev.pointerType === 'pen') pencilOn(ev);
     else if (ev.pointerType === 'touch' && V.pencil && V.tool !== 'read') ev.stopPropagation();
@@ -4992,7 +5008,9 @@ $('#vScroll').addEventListener('pointerdown', ev => {
 }, true);
 $('#vScroll').addEventListener('pointerdown', ev => {
   if (!V.viewer || !V.lib) return;
-  if (V.viewer.annotationEditorMode !== V.lib.AnnotationEditorType.HIGHLIGHT) return;
+  // (PDF.js's own drawing layer can still be a moment behind its viewer.)
+  const H = V.lib.AnnotationEditorType.HIGHLIGHT;
+  if (V.viewer.annotationEditorMode !== H && !(V.ui && V.ui.getMode && V.ui.getMode() === H)) return;
   const free = V.tool === 'highlight' && MARK.hlMode === 'free' && !(ev.pointerType === 'touch' && V.pencil);
   if (free) return;
   const t = ev.target;
@@ -6453,6 +6471,7 @@ function markRangeOn(range, colour) {
   const box = range.getClientRects()[0] || range.getBoundingClientRect();
   return new Promise(res => {
     const run = () => {
+      V.borrowed = false;
       try {
         if (colour) V.bus.dispatch('switchannotationeditorparams', { source: null, type: V.lib.AnnotationEditorParamsType.HIGHLIGHT_COLOR, value: colour });
         const sel = getSelection();
@@ -6482,7 +6501,9 @@ function markRangeOn(range, colour) {
     };
     if (V.viewer.annotationEditorMode !== T.HIGHLIGHT) {
       V.bus.on('annotationeditormodechanged', () => setTimeout(run, 0), { once: true });
-      try { V.viewer.annotationEditorMode = { mode: T.HIGHLIGHT }; } catch (err) { res(null); }
+      // (Reading, its highlighter borrowed for this one mark.)
+      V.borrowed = true;
+      try { V.viewer.annotationEditorMode = { mode: T.HIGHLIGHT }; } catch (err) { V.borrowed = false; res(null); }
     } else run();
   });
 }

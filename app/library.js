@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-26.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-26.03';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1021,9 +1021,17 @@ function pdfStore(mode, fn) {
 const pdfPending = k => PDFUP.jobs.find(j => j.key === k && !j.stuck) || PDFUP.jobs.find(j => j.key === k) || null;
 // (In memory, not its bytes: those are read when they're wanted.)
 const pdfNote = async j => { if (!j.file) await pdfStore('readwrite', st => { const q = st.get(j.id); q.onsuccess = () => { if (q.result) st.put(Object.assign({}, j, { bytes: q.result.bytes })); }; return q; }).catch(() => {}); };
+// (The details drawn again, but not under a menu open in them, or a
+// field being written in: once that's done with.)
+let DETAIL_SOON = 0;
+function detailSoon() {
+  clearTimeout(DETAIL_SOON);
+  if (detailEl.querySelector('details.menu[open], .editing, textarea:focus, input:focus')) { DETAIL_SOON = setTimeout(detailSoon, 600); return; }
+  if (!sheet || sheet.mode !== 'edit') renderDetail();
+}
 function pdfShown() {
   netBadge();
-  if (!sheet || sheet.mode !== 'edit') renderDetail();
+  detailSoon();
   if (sheet && sheet.mode === 'waiting') openWaiting();
 }
 async function pdfSend(e, file, opts) {
