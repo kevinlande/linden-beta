@@ -1515,6 +1515,23 @@ button.fileicon { border: 0; background: none; cursor: pointer; }
 .d-chapters .ch-t { font: 15px/1.3 var(--serif); color: var(--accent); }
 .d-chapters .ch-a { font-size: 12.5px; color: var(--muted); }
 .d-chapters .ch-pp { flex: none; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ch-link.ch-file { display: inline-flex; align-items: center; gap: 5px; align-self: center; border-color: transparent; background: none; padding: 3px 7px; }
+.ch-file .i { width: 15px; height: 15px; }
+.d-chapters li.drop-on { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 8px; background: var(--accent-soft); }
+/* A PDF attached to a book: what it is (the book, a chapter, a new one). */
+.wh-file { overflow-wrap: anywhere; }
+.wh { border: 0; margin: 12px 0 0; padding: 0; min-width: 0; }
+.wh-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.wh legend { padding: 0 0 6px; font-weight: 600; font-size: 13.5px; }
+#sheetBody .wh-row { margin: 0; font-weight: 400; color: var(--text); display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 12px; border-top: 1px solid var(--line); cursor: pointer; }
+#sheetBody .wh-row:first-child { border-top: 0; }
+#sheetBody .wh-row:has(input:checked) { background: var(--accent-soft); }
+.wh-row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.wh-main { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
+.wh-main small { display: block; color: var(--muted); font-size: 12.5px; }
+.wh-t { font-family: var(--serif); font-size: 15px; }
+.wh-row .ch-pp, .wh-has { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wh-tag { flex: none; font-size: 12px; font-weight: 600; color: var(--accent); }
 .ch-not { margin-top: 10px; }
 .ch-loose { margin-top: 10px; }
 .ch-loose h4 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px; font: 600 11px var(--ui); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }

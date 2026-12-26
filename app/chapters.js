@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-26.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-26.05';
 /* ------------------------------------------------------------ link chapters */
 // A chapter is linked to its book by its crossref field (see findChapters).
 // Chapters added before that are linked here, after you've looked:
@@ -711,6 +711,113 @@ $('#detail').addEventListener('click', ev => {
   CHS.list = CHS.list.length ? CHS.list : [c];
   chPick(c, null);
 });
+
+/* ------------------------------------------------------------ a chapter's PDF, from its book */
+// A PDF attached to a book (or dropped on it) may be one chapter's: with
+// chapters of it in the library, what it is is asked: the book, a chapter
+// here (the one its file's name has the title of, ticked), or a new one
+// (Add chapter opens, with the PDF in it). A book with none here takes it
+// straight away, and "It's a chapter..." in the message asks.
+const chHere = book => (CHAPTERS.get(book.k) || []).concat(chLoose(book));
+const chFileName = file => String((file && file.name) || '').replace(/\.pdf$/i, '').replace(/_/g, ' ');
+// Which of these its name has the title of (all of it, or before its
+// colon): the longest, or null.
+function chNamed(file, list, titleOf) {
+  const name = ' ' + lcNorm(chFileName(file)) + ' ';
+  let best = null, n = 0;
+  list.forEach(c => [lcNorm(titleOf(c)), lcMain(titleOf(c))].forEach(t => {
+    if (t.length > n && (t.includes(' ') || t.length > 7) && name.includes(' ' + t + ' ')) { best = c; n = t.length; }
+  }));
+  return best;
+}
+function chAskWhich(book, file, always) {
+  if (!isBook(book)) return false;
+  const chs = chHere(book);
+  if (!chs.length && !always) return false;
+  const named = chNamed(file, chs, c => c.f.title), whole = !named && !always && chNamed(file, [book], b => b.f.title);
+  const on = named ? named.k : whole ? '' : null;
+  const tag = t => `<span class="wh-tag">${t}</span>`;
+  const row = (v, attr, main, sub, end) => `<label class="wh-row"><input type="radio" name="attachTo" value="${esc(v)}" ${attr}><span class="wh-main">${main}${sub ? `<small>${sub}</small>` : ''}</span>${end || ''}</label>`;
+  sheet = { mode: 'attachto', entry: book, file };
+  showSheet(sheetHead('Attach a PDF', 'Attach') + `<p class="sheet-note wh-file">${esc(file.name)}</p><fieldset class="wh"><legend>What is it?</legend><div class="wh-list">` +
+    row('', 'data-wh="book"' + (on === '' ? ' checked' : ''), 'The whole book', esc(book.f.title || book.k), whole ? tag('Matches its name') : '') +
+    chs.map(c => row(c.k, 'data-wh="ch"' + (on === c.k ? ' checked' : ''), `<span class="wh-t">${esc(c.f.title || c.k)}</span>`, esc(c.authorsShort || ''),
+      (named === c ? tag('Matches its name') : c.files && c.files.length ? '<span class="wh-has">Has a PDF</span>' : '') +
+      (c.f.pages ? `<span class="ch-pp">${esc(c.f.pages.replace(/-+/g, '\u2013'))}</span>` : ''))).join('') +
+    row('', 'data-wh="new"' + (on === null ? ' checked' : ''), 'A new chapter\u2026', 'Add chapter opens, with this PDF in it', on === null && chs.length ? tag('No title matches') : '') + '</div></fieldset>', 'Attach');
+  $('#sheet').classList.add('head-mode', 'compact', 'pop');
+  chWhichLabel();
+  return true;
+}
+const chWhich = () => $('#sheetBody [name="attachTo"]:checked');
+// (Next, where there's more to say: a new chapter's details, or whether to
+// replace the PDF it has.)
+function chWhichLabel() {
+  const r = chWhich(), w = r && r.dataset.wh, e = w === 'book' ? sheet.entry : w === 'ch' ? BYKEY.get(r.value) : null;
+  const s = w === 'new' || (e && e.files && e.files.length) ? 'Next' : 'Attach';
+  [$('#sheetSave'), $('#sheetBody .sheet-go')].forEach(b => { if (b) b.textContent = s; });
+}
+$('#sheetBody').addEventListener('change', ev => { if (sheet && sheet.mode === 'attachto' && ev.target.name === 'attachTo') chWhichLabel(); });
+function chAttachTo() {
+  const { entry, file } = sheet, r = chWhich();
+  if (!r) return;
+  const book = BYKEY.get(entry.k) || entry, w = r.dataset.wh, c = w === 'ch' ? BYKEY.get(r.value) : null;
+  closeSheet();
+  if (w === 'new') { openAddChapter(book, file); return; }
+  if (w === 'ch' && !c) { toast('That chapter isn\u2019t in your library now.', 4000); return; }
+  attachFile(c || book, file, true);
+}
+// It's a chapter..., in the message: taken back from the book, if it isn't
+// sent yet, and asked.
+async function chInstead(book, file, j) {
+  if (!PDFUP.jobs.includes(j) || !pdfHeld(j)) { toast('It\u2019s already on its way to the book. Attach it to the chapter from there.', 5000); return; }
+  await pdfDrop(j);
+  pdfShown();
+  chAskWhich(BYKEY.get(book.k) || book, file, true);
+}
+// In Add chapter, its PDF chosen: the title (and authors, pages, DOI) from
+// its DOI, if that's a chapter of this book, or the book's chapter its
+// file's name has; or else the title its name seems to be. Only what's
+// empty is filled in, and never the book's details.
+async function chPdfGiven(file) {
+  const s = sheet, book = BYKEY.get(s.chapterOf);
+  if ($('#chPdf')) $('#chPdf').hidden = true;
+  const here = () => sheet === s && s.pdf === file;
+  const box = n => $('#sheetBody [data-field="' + n + '"]');
+  let guess = '';
+  const put = (n, v) => { const el = box(n); if (el && v && (!el.value.trim() || (n === 'title' && el.value === guess))) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+  if (!book) return;
+  const name = chTitleGuess(file, book);
+  if (name && !box('title').value.trim()) { put('title', name); guess = name; }
+  const list = (await (s.chFound || Promise.resolve()).catch(() => {}), CHS.list);
+  if (!here()) return;
+  const c = chNamed(file, list.filter(x => !x.have), x => x.title);
+  if (c && (!box('title').value.trim() || box('title').value === guess)) { chPick(c, null); return; }
+  let id = null;
+  try { id = isOffline() ? null : await idFromPdf(file); } catch (err) { id = null; }
+  if (!here() || !id || !id.doi) return;
+  let r = null;
+  try { r = await callServer('lookupDoi', id.doi); } catch (err) { return; }
+  if (!here() || !r || !r.fields || !/^(incollection|inbook)$/.test(r.type) || lcMain(r.fields.booktitle) !== lcMain(book.f.title)) return;
+  // (The authors: the book's own, filled in for a book by one author, give way.)
+  const au = box('author');
+  if (au && r.fields.author && au.value === rawOf(book, 'author')) au.value = '';
+  ['title', 'author', 'pages', 'doi'].forEach(n => put(n, r.fields[n]));
+  sheetMsg('Filled in from the PDF\u2019s DOI.');
+}
+// A title from a file's name: "Putnam 1975 - Minds and Machines.pdf". ''
+// if what's left isn't words, or is the book's.
+function chTitleGuess(file, book) {
+  const names = parseNamesLite(String(rawOf(book, 'author') || rawOf(book, 'editor') || '')).map(([l]) => lcNorm(l));
+  // (A few words before a year are who it's by.)
+  const by = /^\D{2,40}?[\s(,.-]+(?:1[5-9]|20)\d\d[a-z]?[\s),.-]+(.*[a-z]{3,}.*)$/i.exec(chFileName(file));
+  let t = (by ? by[1] : chFileName(file)).replace(/\(?\b(1[5-9]|20)\d\d[a-z]?\b\)?/g, ' ').replace(/\s+/g, ' ');
+  const trim = v => v.replace(/^[\s\-\u2013\u2014,.:;]+|[\s\-\u2013\u2014,.:;]+$/g, '');
+  t = trim(t);
+  for (const n of names) if (n && lcNorm(t).startsWith(n + ' ')) t = trim(t.split(/\s+/).slice(n.split(' ').length).join(' '));
+  if (!/[a-z]{3,}.*\s.*[a-z]{3,}/i.test(t) || /\d{4,}/.test(t) || lcNorm(t).includes(lcMain(book.f.title))) return '';
+  return t[0].toUpperCase() + t.slice(1);
+}
 
 /* ------------------------------------------------------------ not linked yet */
 // In a book's details: chapters in the library that name it (the same book

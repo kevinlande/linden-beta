@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-26.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-26.05';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -1463,7 +1463,7 @@ function reopenAdd(snap, why) {
 $('#sheetForm').addEventListener('submit', ev => {
   ev.preventDefault();
   if (!sheet || $('#sheetSave').disabled) return;
-  if (sheet.mode === 'pages') spGo('print'); else if (sheet.mode === 'ownstyle') ownSave(); else if (sheet.mode === 'edit') saveEdit(); else if (sheet.mode === 'forth') saveForth(); else if (sheet.mode === 'join') saveJoin(); else if (sheet.mode === 'grplink') saveGroupLink(); else if (sheet.mode === 'export') runExport(); else if (sheet.mode === 'export-save') saveExport(); else if (sheet.mode === 'help' || sheet.mode === 'msreport' || sheet.mode === 'newpapers' || sheet.mode === 'qr' || sheet.mode === 'waiting') closeSheet(); else if (sheet.mode === 'npfollow') saveFollow(); else if (sheet.mode === 'mscheck') runMsCheck(); else if (sheet.mode === 'msfix') runMsFix(); else if (sheet.mode === 'smart') saveSmart(); else if (sheet.mode === 'zotrev') zotApply(); else if (sheet.mode === 'pdfmatch') pmCreate(); else if (sheet.mode === 'pdfleft') closeSheet(); else if (sheet.mode === 'bulk') saveBulk(); else if (sheet.mode === 'kwtidy') saveKwTidy(); else if (sheet.mode === 'linkch') saveLinkChapters(); else if (sheet.mode === 'trash' || sheet.mode === 'trashdel' || sheet.mode === 'trashkey') trSheetSave(); else if (sheet.mode === 'attach') { const a = sheet, mode = ($('#sheetBody').querySelector('[name=attachMode]:checked') || {}).value; closeSheet(); runAttach(a.entry, a.file, mode === 'replace'); } else saveAdd();
+  if (sheet.mode === 'pages') spGo('print'); else if (sheet.mode === 'ownstyle') ownSave(); else if (sheet.mode === 'edit') saveEdit(); else if (sheet.mode === 'forth') saveForth(); else if (sheet.mode === 'join') saveJoin(); else if (sheet.mode === 'grplink') saveGroupLink(); else if (sheet.mode === 'export') runExport(); else if (sheet.mode === 'export-save') saveExport(); else if (sheet.mode === 'help' || sheet.mode === 'msreport' || sheet.mode === 'newpapers' || sheet.mode === 'qr' || sheet.mode === 'waiting') closeSheet(); else if (sheet.mode === 'npfollow') saveFollow(); else if (sheet.mode === 'mscheck') runMsCheck(); else if (sheet.mode === 'msfix') runMsFix(); else if (sheet.mode === 'smart') saveSmart(); else if (sheet.mode === 'zotrev') zotApply(); else if (sheet.mode === 'pdfmatch') pmCreate(); else if (sheet.mode === 'pdfleft') closeSheet(); else if (sheet.mode === 'bulk') saveBulk(); else if (sheet.mode === 'kwtidy') saveKwTidy(); else if (sheet.mode === 'linkch') saveLinkChapters(); else if (sheet.mode === 'trash' || sheet.mode === 'trashdel' || sheet.mode === 'trashkey') trSheetSave(); else if (sheet.mode === 'attachto') chAttachTo(); else if (sheet.mode === 'attach') { const a = sheet, mode = ($('#sheetBody').querySelector('[name=attachMode]:checked') || {}).value; closeSheet(); runAttach(a.entry, a.file, mode === 'replace'); } else saveAdd();
 });
 $('#sheetCancel').addEventListener('click', closeSheet);
 $('#sheetBody').addEventListener('click', ev => { const x = ev.target.closest('[data-sheet-cancel]'); if (x && !x.disabled) closeSheet(); });
@@ -2436,7 +2436,7 @@ async function renameCore(e, newKey) {
 // its author), publisher, place, year, ISBN and series filled in, and the
 // link to the book (crossref) made when it's added. You give the title,
 // authors and pages.
-function openAddChapter(book) {
+function openAddChapter(book, pdf) {
   openAdd();
   sheet.chapterOf = book.k;
   $('#sheetBody .sheet-head h2').textContent = 'Add a chapter';
@@ -2449,7 +2449,8 @@ function openAddChapter(book) {
   // (Its pages from the book's PDF, if it has one; and its chapters not
   // yet in the library, suggested: see chapters.js.)
   if (readablePdfs(book).length) chPdfSetup(book);
-  chSuggest(book);
+  const found = chSuggest(book);
+  if (pdf) { sheet.chFound = found; setAddPdf(pdf); }
   const t = $('#sheetBody [data-field="title"]');
   if (t && !coarseMQ.matches) t.focus();
 }
@@ -2463,8 +2464,19 @@ function chaptersHTML(e) {
   const list = CHAPTERS.get(e.k) || [], add = gs && !e.ib && isBook(e), loose = add ? chLoose(e) : [];
   if (!list.length && !add) return '';
   const btn = add ? `<button type="button" class="ch-add" data-add-chapter title="Add a chapter of this book, with the book\u2019s details filled in">${ICON.addChapter}<span>Add chapter</span></button>` : '';
-  const row = (c, link) => `<li><button type="button" data-version="${esc(c.k)}"><span class="ch-t">${esc(c.f.title || c.k)}</span>${c.authorsShort ? `<span class="ch-a">${esc(c.authorsShort)}</span>` : ''}</button>` +
+  // (Its PDF: read, on its way, or one to attach; one dropped on the row is
+  // the chapter's.)
+  const pdf = (c, link) => {
+    if (!gs || c.ib) return '';
+    const i = (c.files || []).findIndex(f => f.id), on = pdfPending(c.k), name = esc(c.f.title || c.k);
+    if (i >= 0) return `<button type="button" class="ch-link ch-file" data-read-key="${esc(c.k)}" data-read="${i}" title="Read ${name}">${ICON.read}<span>Read</span></button>`;
+    if (on) return `<button type="button" class="ch-link ch-file" data-pdf-coming title="${on.stuck ? esc(on.stuck) : 'Its PDF is uploading'}">${on.stuck ? 'Not saved' : 'Uploading\u2026'}</button>`;
+    if (c.files && c.files.length) return '';
+    return `<button type="button" class="ch-link ch-file" data-ch-attach="${esc(c.k)}" title="Attach a PDF to ${name} (or drop one here)" aria-label="Attach a PDF to ${name}">${ICON.clip}${link ? '' : '<span>Attach</span>'}</button>`;
+  };
+  const row = (c, link) => `<li data-ch-row="${esc(c.k)}"><button type="button" data-version="${esc(c.k)}"><span class="ch-t">${esc(c.f.title || c.k)}</span>${c.authorsShort ? `<span class="ch-a">${esc(c.authorsShort)}</span>` : ''}</button>` +
     (c.f.pages ? `<span class="ch-pp">pp. ${esc(c.f.pages.replace(/-+/g, '\u2013'))}</span>` : '') +
+    pdf(c, link) +
     (link ? `<button type="button" class="ch-link" data-ch-link="${esc(c.k)}" title="Link it to this book">Link</button>` : '') + `</li>`;
   const looseHTML = loose.length ? `<div class="ch-loose"><h4><span>Not linked yet \u00b7 ${loose.length}</span>${loose.length > 1 ? `<button type="button" class="ch-link" data-ch-link-all>Link all</button>` : ''}</h4><ul>${loose.map(c => row(c, true)).join('')}</ul></div>` : '';
   if (!list.length) return `<section class="d-sec d-chapters"><h3><span>Chapters</span>${btn}</h3>${looseHTML}</section>`;

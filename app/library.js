@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-26.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-26.05';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -976,10 +976,13 @@ function papersPrefix() {
   return best;
 }
 
-function attachFile(e, file) {
+// (Asked of a book, what the PDF is: see chAskWhich in chapters.js.
+// `sure` once that's answered.)
+function attachFile(e, file, sure) {
   if (!gs || !e) return;
   if (!isPdf(file)) { toast('Only PDFs can be attached, and \u201c' + (file && file.name) + '\u201d isn\u2019t one.', 4000); return; }
   if (e.ib) { toast('This publication is in your Inbox. Move it into your library first.', 5000); return; }
+  if (!sure && chAskWhich(e, file)) return;
   if (e.files && e.files.length) {
     sheet = { mode: 'attach', entry: e, file };
     showSheet(`<h2>Attach a PDF</h2><p class="sheet-note">\u201c${esc(e.f.title || e.k)}\u201d already has ` +
@@ -993,8 +996,13 @@ function attachFile(e, file) {
 
 function runAttach(e, file, replace) {
   const old = replace && e.files && e.files[0];
-  pdfSend(e, file, { replace: !!replace, replaceId: (old && old.id) || null, oldName: old ? old.n : '' });
-  toast('Its PDF is uploading. You can carry on.', 2600);
+  // (To a book with none of its chapters here, a few seconds are left to
+  // say it's a chapter's instead.)
+  const maybe = isBook(e) && !old && !chHere(e).length;
+  pdfSend(e, file, { replace: !!replace, replaceId: (old && old.id) || null, oldName: old ? old.n : '', held: maybe ? Date.now() + 9000 : 0 });
+  const j = PDFUP.jobs[PDFUP.jobs.length - 1];
+  toast((e.k === state.selKey ? 'Its PDF' : 'The PDF for \u201c' + shortTitle(e.f.title || e.k) + '\u201d') + ' is uploading. You can carry on.', maybe ? 8000 : 2600,
+    maybe ? { label: 'It\u2019s a chapter\u2026', run: () => chInstead(e, file, j) } : null);
 }
 /* ---- PDFs on their way */
 // A PDF attached, or added with a publication, goes in the background:
@@ -1068,6 +1076,8 @@ async function pdfRead() {
     pdfNote(j);
   });
 }
+// (Not sent yet: it may be a chapter's, see runAttach.)
+const pdfHeld = j => !!j.held && j.held > Date.now();
 function pdfGo() {
   clearTimeout(PDFUP.timer); PDFUP.timer = 0;
   if (PDFUP.busy || !gs || !ENTRIES.length) return;
@@ -1075,10 +1085,12 @@ function pdfGo() {
   (async () => {
     await pdfRead();
     pdfShown();
-    for (let j; (j = PDFUP.jobs.find(x => !x.stuck));) if (!(await pdfOne(j))) break;
+    for (let j; (j = PDFUP.jobs.find(x => !x.stuck && !pdfHeld(x)));) if (!(await pdfOne(j))) break;
   })().catch(err => console.warn('PDFs:', err)).then(() => {
     PDFUP.busy = false;
-    if (PDFUP.jobs.some(j => !j.stuck)) {
+    const go = PDFUP.jobs.filter(j => !j.stuck);
+    if (go.length && go.every(pdfHeld)) PDFUP.timer = setTimeout(pdfGo, Math.max(50, Math.min(...go.map(j => j.held)) - Date.now() + 50));
+    else if (go.length) {
       PDFUP.wait = Math.min(PDFUP.wait ? PDFUP.wait * 2 : 8000, 5 * 60000);
       PDFUP.timer = setTimeout(pdfGo, PDFUP.wait);
     }
@@ -1153,11 +1165,15 @@ async function pdfAgain(id) {
 // (Its publication's new cite key.)
 function pdfRekey(from, to) { PDFUP.jobs.filter(j => j.key === from).forEach(j => { j.key = to; pdfNote(j); }); }
 
+// (A chapter's own Attach, in its book's details: that chapter, not the book.)
+let ATTACH_TO = null;
 $('#attachInput').addEventListener('change', ev => {
-  const file = ev.target.files[0], e = state.selKey && BYKEY.get(state.selKey);
+  const k = ATTACH_TO || state.selKey, file = ev.target.files[0], e = k && BYKEY.get(k);
+  ATTACH_TO = null;
   ev.target.value = '';
   if (file && e) attachFile(e, file);
 });
+$('#attachInput').addEventListener('cancel', () => { ATTACH_TO = null; });
 
 // Drag and drop: a PDF dropped on a row or on the publication's page is
 // attached to it; one dropped elsewhere on the list starts a new
@@ -1171,6 +1187,9 @@ function dropTarget(ev) {
   if (!$('#setup').hidden) return null;
   const r = t.closest('#rows [data-i]');
   if (r && state.view[+r.dataset.i]) return { kind: 'entry', el: r, e: state.view[+r.dataset.i] };
+  // (A chapter's row in its book's details: the chapter.)
+  const ch = t.closest('#detail [data-ch-row]'), che = ch && BYKEY.get(ch.dataset.chRow);
+  if (che) return { kind: 'chapter', el: ch, e: che };
   if (t.closest('#detail') && !state.picking && state.selKey && (BYKEY.get(state.selKey) || ibByKey(state.selKey))) {
     return { kind: 'entry', el: detailEl, e: BYKEY.get(state.selKey) || ibByKey(state.selKey) };
   }
@@ -1214,6 +1233,7 @@ document.addEventListener('drop', ev => {
   if (files.length > 1) toast('Using ' + file.name + ' (drop one PDF at a time).', 3000);
   if (t.kind === 'form') { setAddPdf(file); return; }
   if (t.kind === 'new') { openAdd(file, addToInboxHere()); return; }
+  if (t.kind === 'chapter') { attachFile(t.e, file); return; }
   if (state.selKey !== t.e.k) { state.selKey = t.e.k; paint(); renderDetail(); }
   // (One in the Inbox: its PDF, kept there.)
   if (t.e.inbox) { ibAttach(t.e.inbox, file); return; }
@@ -1229,6 +1249,7 @@ function clearAddPdf() {
   const note = $('#addPdfName');
   note.hidden = true;
   note.textContent = '';
+  if ($('#chPdf')) $('#chPdf').hidden = false;
   if (/DOI or ISBN in the PDF/.test($('#sheetStatus').textContent)) sheetMsg('');
   ibAddPdfNote();
 }
@@ -1243,6 +1264,8 @@ async function setAddPdf(file) {
   const note = $('#addPdfName');
   note.hidden = false;
   note.innerHTML = '<span>PDF: ' + esc(file.name) + '</span><button type="button" class="add-pdf-x" data-add-pdf-x title="Don\u2019t add this PDF" aria-label="Don\u2019t add this PDF">' + ICON.x + '</button>';
+  // (A chapter's: the book's details stay.)
+  if (sheet.chapterOf) { chPdfGiven(file); return; }
   if ($('#doiLookup').value.trim()) return;
   sheetMsg('Looking for a DOI or ISBN in the PDF\u2026');
   let id = null;
@@ -3867,7 +3890,9 @@ detailEl.addEventListener('click', ev => {
     return;
   }
   if (ev.target.closest('[data-pdf-coming]')) { openWaiting(); return; }
-  if (e && ev.target.closest('[data-attach]')) { $('#attachInput').click(); return; }
+  if (e && ev.target.closest('[data-attach]')) { ATTACH_TO = null; $('#attachInput').click(); return; }
+  const ca = ev.target.closest('[data-ch-attach]');
+  if (gs && ca) { ATTACH_TO = ca.dataset.chAttach; $('#attachInput').click(); return; }
   const fp = ev.target.closest('[data-find-pdf]');
   if (e && fp) { const d = fp.closest('details'); if (d) d.open = false; findPdf(e, fp.dataset.findPdf); return; }
   const rl = ev.target.closest('[data-rl]');
