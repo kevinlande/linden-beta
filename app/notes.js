@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.06';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -1239,7 +1239,8 @@ async function inkPicture(doc, n, rect, pad = 12) {
 // any quotation), as a passage is.
 function rnAddFigure(md, at) {
   if (!V.entry || !gs || !notesEntry()) return;
-  if (handheld() && !rnShown()) {
+  // (A draft's report open: at your notes' end, the report left open.)
+  if ((handheld() || rpShown()) && !rnShown()) {
     const k = V.entry.k;
     NOTES.saving.then(() => {
       const was = notesOf(BYKEY.get(k) || rvByKey(k)).trim();

@@ -2141,6 +2141,9 @@ body.is-offline .fileicon:not(.saved), body.is-offline .pdf:not(.saved) { opacit
    picture) have the spot behind them turned back. */
 .viewer.dark-pages #vPages .canvasWrapper > canvas, .viewer.dark-pages #vPeekPages .canvasWrapper > canvas { filter: invert(1) hue-rotate(180deg); }
 .viewer.dark-pages #vPages .canvasWrapper > svg.highlight { --blend-mode: difference; }
+/* Drawings and text not yet in the picture: turned as it is, so black ink is
+   white on the dark page, now as after saving. */
+.viewer.dark-pages #vPages .canvasWrapper > svg.draw, .viewer.dark-pages #vPages .freeTextEditor > .internal { filter: invert(1) hue-rotate(180deg); }
 /* A page's highlights as one layer (hlGroup): normal among themselves, the
    newest on top; the layer multiplied onto the page (on dark pages, the
    difference, as each was). */
@@ -2763,6 +2766,7 @@ a.ms-ib { text-decoration: none; }
 .v-palette .vp-well.on { width: var(--vp); opacity: 1; visibility: inherit; transition: width .24s var(--glide), height .24s var(--glide), opacity .18s; }
 .v-palette.vertical .vp-well { width: var(--vp); height: 0; margin: -2px 0 0; border-radius: 0 0 9px 9px; }
 .v-palette.vertical .vp-well.on { height: var(--vp); }
+.v-palette .vp-well.on.gone { visibility: hidden; opacity: 0; }
 .v-palette [data-tool].welled { border-radius: 9px 0 0 9px; }
 .v-palette.vertical [data-tool].welled { border-radius: 9px 9px 0 0; }
 .vp-well i { flex: none; width: calc(var(--vi) + 2px); height: calc(var(--vi) + 2px); border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent), 0 0 0 2px var(--accent-soft), 0 0 0 3.5px var(--accent); }
@@ -2881,7 +2885,20 @@ a.ms-ib { text-decoration: none; }
 .annotationEditorLayer > .inkEditor:not(.ll-boxed), .annotationEditorLayer > .inkEditor:not(.ll-boxed):hover { border-color: transparent !important; outline: none !important; }
 .annotationEditorLayer > .inkEditor.selectedEditor:not(.ll-boxed)::before { display: none !important; }
 .annotationEditorLayer > .inkEditor:not(.ll-boxed) .resizers { display: none !important; }
+/* A drawing that's been turned: its box turned with it (inkFrameShow), in
+   place of PDF.js's, which is always upright. */
+.annotationEditorLayer > .inkEditor.ll-turned, .annotationEditorLayer > .inkEditor.ll-turned:hover { border-color: transparent !important; outline: none !important; }
+.annotationEditorLayer > .inkEditor.ll-turned::before { display: none !important; }
+.annotationEditorLayer > .inkEditor.ll-turned .resizers { display: none !important; }
+.ll-obox { display: none; position: absolute; box-sizing: border-box; border: calc(1.5px * var(--grow, 1)) solid #0060df; outline: 1px solid #f0f0f4; }
+.annotationEditorLayer > .inkEditor.ll-boxed.ll-turned.selectedEditor > .ll-obox { display: block; }
+.ll-oh { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box; border: 1px solid #f0f0f4; border-radius: 2px; background: #0060df; touch-action: none; scale: var(--grow, 1); }
+.ll-oh::before { content: ""; position: absolute; inset: -14px; }
+.ll-sizing > .ll-turn { visibility: hidden; }
+.annotationEditorLayer:has(> .ll-boxed.selectedEditor ~ .ll-boxed.selectedEditor) .ll-oh { display: none; }
 .canvasWrapper svg.draw.ll-glow { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 90%, transparent)) drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 60%, transparent)); }
+.viewer.dark-pages #vPages .canvasWrapper > svg.draw.ll-glow { filter: invert(1) hue-rotate(180deg) drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 90%, transparent)) drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 60%, transparent)); }
+.viewer.bar-away .annotationEditorLayer .editToolbar { display: none !important; }
 /* The knob to turn it by, above the box on a short stalk (inkTurnKnob). */
 .ll-turn { display: none; }
 .annotationEditorLayer > .inkEditor.ll-boxed.selectedEditor > .ll-turn { display: grid; place-items: center; position: absolute; z-index: 3; left: 50%; top: -40px; width: 26px; height: 26px; margin-left: -13px; padding: 0; border: 1.5px solid var(--accent); border-radius: 50%; background: var(--panel); color: var(--accent); cursor: grab; touch-action: none; box-shadow: var(--shadow); }

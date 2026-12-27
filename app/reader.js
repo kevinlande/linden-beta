@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.06';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -98,6 +98,8 @@ addStreamIteration();
 //   after it's made, which takes the keyboard from it, and Safari doesn't
 //   give it back without a tap. Moved once it's written, instead
 //   (__llWriting).
+// - A drawing deleted and brought back by Undo was no longer told of zooming,
+//   and its line kept its old width on screen: told again, and set right.
 // Loaded as it is if a later PDF.js doesn't have that code, or the copy
 // can't be made.
 window.__llAnySignal = list => {
@@ -131,6 +133,7 @@ window.addEventListener('pointerdown', ev => { POINTERS_DOWN.set(ev.pointerId, D
 window.__llOthersDown = id => { const now = Date.now(); for (const [p, t] of POINTERS_DOWN) if (p !== id && now - t < 60000) return true; return false; };
 function pdfJsFix(src) {
   let out = pdfSignalFix(src).replace(/(moveEditorInDOM\((\w+)\)\{if\(!\2\.isAttachedToDOM)\)return;/, '$1||globalThis.__llWriting&&globalThis.__llWriting($2))return;');
+  out = out.replace(/(rebuild\(\)\{if\(this\.parent\)\{super\.rebuild\(\);if\(null!==this\.div\)\{this\.#[\w$]+\(\);this\.#[\w$]+\(this\._drawOutlines\.box\);)/, '$1this._uiManager.addShouldRescale(this);this.onScaleChanging();');
   out = out.replace(/if\((\w+)\.#(\w+)\.isCancellable\(\)\)\{\1\.#\2\./g, 'if($1.#$2?.isCancellable()){$1.#$2.');
   out = out.replace(/(window\.addEventListener\("pointer(?:up|cancel)",(\w+)=>\{CurrentPointers\.isSamePointerIdOrRemove\(\2\.pointerId\)&&this\._endDraw(?:ingSession\(\)|\(\2\))\},\{signal:\w+)\}/g, '$1,capture:!0}');
   out = out.replace(/(pointerdown\((\w+)\)\{this\.#\w+\.getMode\(\)===\w+\.HIGHLIGHT&&this\.enableTextSelection\(\);)if\(this\.#(\w+)\)\{this\.#\3=!1;return\}/,
@@ -186,6 +189,10 @@ async function importPdfJs() {
 }
 async function startPdfJs() {
   const lib = await importPdfJs();
+  // (Undo and Redo, by the button or the keys: the colours on a picked mark's
+  // toolbar show the one it has now.)
+  const UM = lib.AnnotationEditorUIManager && lib.AnnotationEditorUIManager.prototype;
+  if (UM) ['undo', 'redo'].forEach(k => { const was = UM[k]; if (was) UM[k] = function (...a) { const r = was.apply(this, a); setTimeout(barColours, 0); return r; }; });
   // A worker from another site isn't allowed, so start it from a copy.
   const r = await fetch(PDFJS + 'pdf.worker.min.mjs');
   if (!r.ok) throw new Error('worker ' + r.status);
@@ -1009,8 +1016,8 @@ async function openReader(entry, file, pos) {
     const before = V.doc !== doc ? V.doc : null;
     V.doc = doc;
     prsHook(doc);
-    PRESS.file = null;
-    prsRead(data).then(map => { if (map.size && V.doc === doc) { PRESS.file = { doc, map }; PRESS.any = true; prsSoon(); } }).catch(err => console.warn(err));
+    PRESS.file = null; TURN.file = null;
+    prsRead(data).then(map => { if (map.turn.size && V.doc === doc) { TURN.file = { doc, map: map.turn }; TURN.any = true; } if (map.size && V.doc === doc) { PRESS.file = { doc, map }; PRESS.any = true; prsSoon(); } }).catch(err => console.warn(err));
     // (Which file it is: V.file can change before V.doc does.)
     V.docOf = file.id;
     // (PDF.js 6 counts the PDF's own marks as changes when it puts them on
@@ -1989,6 +1996,8 @@ $('#vScroll').addEventListener('pointerdown', ev => {
   if (!ed.isSelected) V.ui.setSelected(ed);
   V.ui.setUpDragSession();
   let x = ev.clientX, y = ev.clientY;
+  // (Where the caret is, being written in.)
+  const sel = getSelection(), caret = sel.rangeCount && div.contains(sel.anchorNode) ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
   try { g.setPointerCapture(ev.pointerId); } catch (err) { /* fine without */ }
   div.classList.add('ll-moving');
   const move = e => {
@@ -2007,7 +2016,10 @@ $('#vScroll').addEventListener('pointerdown', ev => {
     if (V.ui.endDragSession()) markDrawing();
     // (Being written in: the caret back in it.)
     const box = div.querySelector('[contenteditable="true"]');
-    if (box) box.focus({ preventScroll: true });
+    if (box) {
+      box.focus({ preventScroll: true });
+      if (caret && box.contains(caret[0]) && box.contains(caret[2])) { try { getSelection().setBaseAndExtent(...caret); } catch (err) { /* its text changed */ } }
+    }
   };
   g.addEventListener('pointermove', move);
   g.addEventListener('pointerup', end);
@@ -2212,14 +2224,24 @@ function makeWells() {
 let OPENING = false;
 function wellsShow(has) {
   const pal = $('#vPalette');
-  if (OPENING || (panelOpen() && PANEL_BY && !PANEL_BY.classList.contains('vp-well'))) return;
+  if (OPENING || (panelOpen() && PANEL_BY && !PANEL_BY.classList.contains('vp-well'))) {
+    // (But the last tool's, held straight from it, isn't seen: its room is
+    // kept until then.)
+    pal.querySelectorAll('.vp-well.on').forEach(w => {
+      const gone = w.previousElementSibling.getAttribute('aria-pressed') !== 'true';
+      w.classList.toggle('gone', gone); w.previousElementSibling.classList.toggle('welled', !gone);
+    });
+    return;
+  }
   let moved = false;
   pal.querySelectorAll('.vp-well').forEach(w => {
     const b = w.previousElementSibling, on = has && b.getAttribute('aria-pressed') === 'true';
-    if (on !== w.classList.contains('on')) { moved = true; w.classList.toggle('on', on); b.classList.toggle('welled', on); }
+    w.classList.remove('gone');
+    b.classList.toggle('welled', on);
+    if (on !== w.classList.contains('on')) { moved = true; w.classList.toggle('on', on); }
     if (on) w.setAttribute('aria-expanded', String(panelOpen())); else w.removeAttribute('aria-expanded');
   });
-  if (moved && !DRAG.on) palSpot();
+  if (moved && !DRAG.on) { palSpot(); backSoon(); }
 }
 // The toolbar's place goes by its size without that button, so the tools
 // before it stay where they are; moved over only if it wouldn't fit.
@@ -2686,6 +2708,7 @@ function placePalette() {
     if (side) el.style.top = Math.round(p.top) + 'px';
   });
   optionsShow();
+  backSoon();
 }
 // Moved to an edge: it glides there from where it was.
 function dockTo(d, from) {
@@ -3130,13 +3153,13 @@ function prsSweep() {
 // the page's units), to find it in the saved PDF by.
 function prsSaved() {
   const out = [];
-  if (!V.ui || !V.doc || !PRESS.any) return out;
+  if (!V.ui || !V.doc || !(PRESS.any || TURN.any)) return out;
   for (let i = 0; i < V.doc.numPages; i++) {
     for (const ed of V.ui.getEditors(i)) {
-      if (!isInk(ed) || !ed._llP) continue;
+      if (!isInk(ed) || !(ed._llP || ed._llTurn != null)) continue;
       let d = null;
       try { d = ed.serialize(true); } catch (err) { d = null; }
-      if (d && d.paths && d.paths.points) out.push({ page: i, lists: Array.from(d.paths.points, l => Array.from(l)), profs: ed._llP, th: d.thickness || 1 });
+      if (d && d.paths && d.paths.points) out.push({ page: i, lists: Array.from(d.paths.points, l => Array.from(l)), profs: ed._llP, turn: ed._llTurn, th: d.thickness || 1 });
     }
   }
   return out;
@@ -3167,7 +3190,9 @@ async function prsBake(bytes) {
       if (!w) continue;
       w.used = true;
       const bs = d.lookupMaybe(N('BS'), PDFDict), bw = bs && bs.lookupMaybe(N('W'), PDFNumber);
-      prsWrite(ctx, N, d, lists, w.profs, nums(d.lookupMaybe(N('C'), PDFArray)), bw ? bw.asNumber() : w.th, nums(d.lookupMaybe(N('Rect'), PDFArray)));
+      // (How far it's been turned: /LLT, for its box.)
+      if (w.turn) d.set(N('LLT'), ctx.obj(Math.round(w.turn * 100) / 100)); else if (w.turn != null) d.delete(N('LLT'));
+      if (w.profs) prsWrite(ctx, N, d, lists, w.profs, nums(d.lookupMaybe(N('C'), PDFArray)), bw ? bw.asNumber() : w.th, nums(d.lookupMaybe(N('Rect'), PDFArray)));
       n++;
     }
   });
@@ -3199,7 +3224,8 @@ function prsWrite(ctx, N, d, lists, profs, color, th, rect0) {
 // Opening: the pressures kept with a PDF's drawings, by mark.
 async function prsRead(bytes) {
   const map = new Map();
-  if (!bytes || !bytesHave(bytes, '/LLP', /^\/LLP\s*\[/, 8)) return map;
+  map.turn = new Map();
+  if (!bytes || !(bytesHave(bytes, '/LLP', /^\/LLP\s*\[/, 8) || bytesHave(bytes, '/LLT', /^\/LLT\s*-?[\d.]/, 8))) return map;
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFNumber, PDFRef } = await loadPdfLib();
   let pdf;
   try { pdf = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: false }); } catch (err) { return map; }
@@ -3209,10 +3235,13 @@ async function prsRead(bytes) {
     if (!annots) continue;
     for (let i = 0; i < annots.size(); i++) {
       const ref = annots.get(i), d = ref instanceof PDFRef ? ctx.lookup(ref) : null;
-      const p = d instanceof PDFDict && d.lookupMaybe(N('LLP'), PDFArray);
+      if (!(d instanceof PDFDict)) continue;
+      const id = ref.objectNumber + 'R' + (ref.generationNumber ? ref.generationNumber : ''), t = ctx.lookup(d.get(N('LLT')));
+      if (t instanceof PDFNumber && isFinite(t.asNumber())) map.turn.set(id, t.asNumber());
+      const p = d.lookupMaybe(N('LLP'), PDFArray);
       if (!p) continue;
       const profs = p.asArray().map(l => { const a = ctx.lookup(l); const v = a instanceof PDFArray ? a.asArray().map(x => { const y = ctx.lookup(x); return y instanceof PDFNumber ? y.asNumber() : NaN; }) : []; return v.length > 1 && v.every(isFinite) ? v : null; });
-      if (profs.some(Boolean)) map.set(ref.objectNumber + 'R' + (ref.generationNumber ? ref.generationNumber : ''), profs);
+      if (profs.some(Boolean)) map.set(id, profs);
     }
   }
   return map;
@@ -5135,7 +5164,7 @@ $('#vRegionMarks').addEventListener('click', () => {
   V.ui.unselectAll();
   hits.forEach((ed, i) => { if (i === 0) V.ui.setSelected(ed); else if (!isPicked(ed)) V.ui.toggleSelected(ed); });
   // (Drawings picked up together show their boxes.)
-  hits.forEach(ed => { if (isInk(ed)) ed.div.classList.add('ll-boxed'); });
+  hits.forEach(ed => { if (isInk(ed)) { ed.div.classList.add('ll-boxed'); inkFrameShow(ed.div); } });
 });
 document.addEventListener('pointerdown', ev => {
   if ($('#vRegion').hidden || ev.target.closest('#vRegion')) return;
@@ -5387,6 +5416,13 @@ function colourList(tb) {
     markDrawing();
   });
 }
+// The colour ringed on it, looked at again.
+function barColours() {
+  document.querySelectorAll('#vPages .selectedEditor > .editToolbar').forEach(tb => {
+    const g = tb.querySelector('.ll-sws');
+    if (g) { g.remove(); colourList(tb); }
+  });
+}
 function iconEditToolbar(root) {
   root.querySelectorAll('.editToolbar').forEach(colourList);
   if (root.matches && root.matches('.editToolbar')) colourList(root);
@@ -5466,7 +5502,78 @@ function inkMoveButton(tb, div) {
 // quarter and eighth turns as it passes them. Seen turning by CSS; let go,
 // the drawing is made again from its points, turned about its middle
 // (moved if it would leave the page), as one step for Undo.
-const TURN = { busy: false };
+// Its box, handles and knob stay turned with it (its own axes, not the
+// page's), here and in the saved PDF: PDF.js's box is always upright, so a
+// turned one has a box of ours over it (.ll-obox).
+const TURN = { busy: false, any: false, file: null };
+const deg180 = d => { const n = ((d % 360) + 540) % 360 - 180; return Math.abs(n) < 0.05 ? 0 : n; };
+function turnOf(ed) {
+  if (ed._llTurn == null && ed.annotationElementId && TURN.file && TURN.file.doc === V.doc) ed._llTurn = TURN.file.map.get(ed.annotationElementId);
+  return ed._llTurn || 0;
+}
+// A drawing's box along its own axes, in the page's units: its middle, half
+// its width and height (its line's thickness with them).
+function inkFrame(ed) {
+  const data = ed.serialize(true), p = data && data.paths;
+  if (!p || !p.points || !p.points.length) return null;
+  const a = turnOf(ed) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const at = (x, y) => { const u = x * c - y * s, v = x * s + y * c; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); };
+  Array.from(p.points).forEach(l => { for (let i = 0; i + 1 < l.length; i += 2) at(l[i], l[i + 1]); });
+  // (Its curves can go a little past its points.)
+  Array.from(p.lines || []).forEach(l => {
+    for (let i = 6; i + 5 < l.length; i += 6) {
+      const q = Array.from(l.slice(i - 2, i + 6));
+      if (!q.every(isFinite)) continue;
+      for (const t of [0.25, 0.5, 0.75]) { const k = 1 - t, A = k * k * k, B = 3 * k * k * t, C = 3 * k * t * t, D = t * t * t; at(A * q[0] + B * q[2] + C * q[4] + D * q[6], A * q[1] + B * q[3] + C * q[5] + D * q[7]); }
+    }
+  });
+  if (!isFinite(x0)) return null;
+  const u = (x0 + x1) / 2, v = (y0 + y1) / 2, m = (data.thickness || 1) / 2;
+  return { x: u * c + v * s, y: -u * s + v * c, w: (x1 - x0) / 2 + m, h: (y1 - y0) / 2 + m };
+}
+const OBOX_H = [[-1, -1, 'nwse'], [1, -1, 'nesw'], [1, 1, 'nwse'], [-1, 1, 'nesw']];
+// The box shown, if it's turned: placed within PDF.js's, by its sizes, so it
+// moves and zooms with it. (The layer they're in is turned as the pages
+// are, so within it the page is always upright.)
+function inkFrameShow(div) {
+  const ed = V.ui && V.ui.getEditor(div.id), th = ed ? turnOf(ed) : 0;
+  let o = div.querySelector(':scope > .ll-obox');
+  div.classList.toggle('ll-turned', !!th);
+  const pv = ed && V.viewer.getPageView(ed.pageIndex), view = pv && pv.pdfPage && pv.pdfPage.view, layer = div.parentElement;
+  const f = view && layer && layer.offsetWidth && th ? inkFrame(ed) : null;
+  if (!f) { if (o) o.remove(); div.llFrame = null; div.classList.remove('ll-turned'); return null; }
+  if (!o) {
+    o = document.createElement('div');
+    o.className = 'll-obox';
+    OBOX_H.forEach(([hx, hy, cur]) => { const h = document.createElement('span'); h.className = 'll-oh'; h.style.left = (hx + 1) * 50 + '%'; h.style.top = (hy + 1) * 50 + '%'; h.style.cursor = cur + '-resize'; h.llAt = [hx, hy]; o.append(h); });
+    div.append(o);
+  }
+  const k = layer.offsetWidth / (view[2] - view[0]), W = div.clientWidth, H = div.clientHeight;
+  // (One made while its page was turned has a quarter turn of its own, about
+  // its corner: rho.)
+  const lx = (f.x - view[0]) * k, ly = (view[3] - f.y) * k, rho = +div.dataset.editorRotation || 0, a = -rho * Math.PI / 180, vx = lx - div.offsetLeft, vy = ly - div.offsetTop;
+  const cx = vx * Math.cos(a) - vy * Math.sin(a) - div.clientLeft, cy = vx * Math.sin(a) + vy * Math.cos(a) - div.clientTop, w = f.w * k, h = f.h * k;
+  Object.assign(o.style, { left: (cx - w) / W * 100 + '%', top: (cy - h) / H * 100 + '%', width: 2 * w / W * 100 + '%', height: 2 * h / H * 100 + '%', rotate: th - rho + 'deg' });
+  div.llFrame = { f, th, rho, cx, cy, w, h, W, H, k, lx, ly, lw: layer.offsetWidth, lh: layer.offsetHeight };
+  return div.llFrame;
+}
+// A place in the drawing's box, as shares of its width and height, for it
+// and for its line's own picture, which is laid out as the page is seen.
+function inkOrigins(ed, u, v) {
+  const r = ((V.viewer.getPageView(ed.pageIndex).viewport.rotation + (+ed.div.dataset.editorRotation || 0)) % 360 + 360) % 360;
+  const p = (x, y) => x * 100 + '% ' + y * 100 + '%';
+  // (Third: how far to move the drawing back, as its quarter turn, if it has
+  // one, goes about this place too, not its corner.)
+  const a = (+ed.div.dataset.editorRotation || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), x = u * ed.div.offsetWidth, y = v * ed.div.offsetHeight;
+  return [p(u, v), r === 90 ? p(1 - v, u) : r === 180 ? p(1 - u, 1 - v) : r === 270 ? p(v, 1 - u) : p(u, v), a ? x * c - y * s - x + 'px ' + (x * s + y * c - y) + 'px' : ''];
+}
+// How far a drawing's box, handles and knob reach on screen, up and down.
+function boxReach(div) {
+  const r = div.getBoundingClientRect(), seen = [...div.querySelectorAll(':scope > .ll-obox, :scope > .ll-turn')].map(x => x.getBoundingClientRect()).filter(q => q.width);
+  const own = seen.length > 1 || div.classList.contains('ll-turned');
+  return own ? [Math.min(r.top, ...seen.map(q => q.top)), Math.max(r.bottom, ...seen.map(q => q.bottom))] : [r.top - 40, r.bottom];
+}
 function inkTurnKnob(div) {
   let k = div.querySelector(':scope > .ll-turn');
   if (!k) {
@@ -5479,6 +5586,23 @@ function inkTurnKnob(div) {
     div.append(k);
     inkTurnBy(k, div);
   }
+  const F = inkFrameShow(div);
+  Object.assign(k.style, { left: '', top: '', margin: '', rotate: '', transform: '' });
+  k.querySelector('.ll-turn-deg').style.rotate = '';
+  k.classList.remove('right', 'left');
+  if (F) {
+    // (On its own top side, wherever that points; on another if that's off
+    // the page.)
+    const place = q => {
+      const a = (F.th + q) * Math.PI / 180, i = a - F.rho * Math.PI / 180, e = q % 180 ? F.w : F.h;
+      return { q, x: F.cx + Math.sin(i) * e, y: F.cy - Math.cos(i) * e, kx: F.lx + Math.sin(a) * (e + 40), ky: F.ly - Math.cos(a) * (e + 40) };
+    };
+    const all = [0, 90, 270, 180].map(place), s = all.find(z => z.kx > 4 && z.kx < F.lw - 4 && z.ky > 4 && z.ky < F.lh - 4) || all[0];
+    Object.assign(k.style, { left: s.x / F.W * 100 + '%', top: s.y / F.H * 100 + '%', margin: '-13px 0 0 -13px', rotate: F.th - F.rho + s.q + 'deg', transform: 'translateY(-27px)' });
+    k.llSide = s.q;
+    return;
+  }
+  k.llSide = 0;
   const pg = div.closest('.page'), r = div.getBoundingClientRect(), p = pg && pg.getBoundingClientRect(), high = !!p && r.top - p.top < 46;
   k.classList.toggle('right', high && p.right - r.right >= 46);
   k.classList.toggle('left', high && p.right - r.right < 46);
@@ -5488,18 +5612,24 @@ function inkTurnKnob(div) {
 $('#vScroll').addEventListener('pointerdown', ev => {
   const k = ev.target.closest && ev.target.closest('.ll-turn');
   if (k && k.llDown) k.llDown(ev);
+  const h = ev.target.closest && ev.target.closest('.ll-oh');
+  if (h) inkSizeDown(h, ev);
 }, true);
 // (About its middle: PDF.js has them turn about their corners.)
-const inkSpin = (el, d) => { el.style.transformOrigin = d ? '50% 50%' : ''; el.style.rotate = d ? d + 'deg' : ''; };
+const inkSpin = (el, d, o, back) => { el.style.transformOrigin = d ? o || '50% 50%' : ''; el.style.rotate = d ? d + 'deg' : ''; el.style.translate = d && back || ''; };
 function inkTurnBy(k, div) {
   let at = null, deg = 0, keys = 0;
   const svg = () => { const pg = div.closest('.page'); return pg && drawnSvg(pg, div.getBoundingClientRect()); };
   let art = null;
+  // (From how it was drawn, however often it's turned.)
+  const was = () => { const ed = V.ui && V.ui.getEditor(div.id); return ed ? turnOf(ed) : 0; };
   const show = d => {
     deg = d;
-    [div, art].forEach(x => { if (x) inkSpin(x, d); });
-    const n = Math.round(((d % 360) + 540) % 360 - 180);
-    k.querySelector('span').textContent = n + '\u00b0';
+    const ed = V.ui && V.ui.getEditor(div.id), F = div.llFrame, o = ed ? inkOrigins(ed, F ? F.cx / F.W : 0.5, F ? F.cy / F.H : 0.5) : [];
+    [div, art].forEach((x, i) => { if (x) inkSpin(x, d, o[i], i ? '' : o[2]); });
+    const n = Math.round(deg180(was() + d)), lab = k.querySelector('.ll-turn-deg');
+    lab.textContent = n + '\u00b0';
+    lab.style.rotate = -(was() + (k.llSide || 0) + d + (ed ? V.viewer.getPageView(ed.pageIndex).viewport.rotation + (F ? 0 : +div.dataset.editorRotation || 0) : 0)) + 'deg';
   };
   const done = async () => {
     const d = deg;
@@ -5518,7 +5648,7 @@ function inkTurnBy(k, div) {
     // (Its toolbar, once turned: below its box, not where the knob was.)
     TAP.t = 0;
     if (!art) art = svg();
-    const r = div.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const r = (div.llFrame ? div.querySelector(':scope > .ll-obox') : div).getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     at = { id: ev.pointerId, cx, cy, a: Math.atan2(ev.clientY - cy, ev.clientX - cx), from: deg };
     try { k.setPointerCapture(ev.pointerId); } catch (err) { /* fine without */ }
     k.classList.add('on');
@@ -5529,7 +5659,8 @@ function inkTurnBy(k, div) {
     ev.stopPropagation(); ev.preventDefault();
     let d = at.from + (Math.atan2(ev.clientY - at.cy, ev.clientX - at.cx) - at.a) * 180 / Math.PI;
     d = ((d % 360) + 540) % 360 - 180;
-    const near = Math.round(d / 45) * 45;
+    // (The eighths of its own turning, not of this one.)
+    const w = was(), near = Math.round((w + d) / 45) * 45 - w;
     show(Math.abs(d - near) < 4 ? near : Math.round(d * 2) / 2);
   });
   const up = ev => {
@@ -5554,9 +5685,61 @@ function inkTurnBy(k, div) {
     keys = setTimeout(() => { keys = 0; done(); }, 600);
   });
 }
-// The drawing turned d degrees clockwise as seen: made again, and the old
-// one put away.
+// A turned drawing's size: a corner of its box dragged, the one across from
+// it staying put, its shape kept (as PDF.js's corners do). Seen by CSS until
+// it's let go, then made again.
+function inkSizeDown(h, ev) {
+  ev.stopPropagation(); ev.preventDefault();
+  const div = h.closest('.annotationEditorLayer > [id]'), ed = div && V.ui && V.ui.getEditor(div.id), F = div && div.llFrame;
+  if (!ed || !F || ev.button > 0 || TURN.busy) return;
+  const mid = x => { const r = x.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const [hx, hy] = h.llAt, far = [...div.querySelectorAll('.ll-oh')].find(x => x.llAt[0] === -hx && x.llAt[1] === -hy);
+  const A = mid(far), P = mid(h), v = [P[0] - A[0], P[1] - A[1]], len = v[0] * v[0] + v[1] * v[1] || 1, dx = P[0] - ev.clientX, dy = P[1] - ev.clientY;
+  const pg = div.closest('.page'), art = drawnSvg(pg, div.getBoundingClientRect());
+  // The corner that stays: in its box (shares of it), and on the page.
+  const ax = -hx * F.w, ay = -hy * F.h, by0 = g => { const a = g * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [ax * c - ay * s, ax * s + ay * c]; };
+  const [qx, qy] = by0(F.th), [ix, iy] = by0(F.th - F.rho), o = inkOrigins(ed, (F.cx + ix) / F.W, (F.cy + iy) / F.H), pdf = [F.f.x + qx / F.k, F.f.y - qy / F.k];
+  // (No smaller than can be held; no bigger than the page.)
+  const r = div.getBoundingClientRect(), p = pg.getBoundingClientRect(), lo = Math.min(1, 14 / Math.max(1, 2 * Math.max(F.w, F.h))), hi = Math.max(1, Math.min(p.width / r.width, p.height / r.height));
+  let k = 1;
+  const see = () => [div, art].forEach((x, i) => { if (x) { x.style.transformOrigin = k === 1 ? '' : o[i]; x.style.scale = k === 1 ? '' : k; if (!i) x.style.translate = k === 1 ? '' : o[2]; } });
+  try { h.setPointerCapture(ev.pointerId); } catch (err) { /* fine without */ }
+  div.classList.add('ll-sizing');
+  const move = e => {
+    if (e.pointerId !== ev.pointerId) return;
+    e.stopPropagation(); e.preventDefault();
+    k = Math.max(lo, Math.min(hi, ((e.clientX + dx - A[0]) * v[0] + (e.clientY + dy - A[1]) * v[1]) / len));
+    div.style.setProperty('--grow', 1 / k);
+    see();
+  };
+  const end = async e => {
+    if (e.pointerId !== ev.pointerId) return;
+    e.stopPropagation();
+    ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => h.removeEventListener(n, i ? end : move));
+    const by = e.type === 'pointercancel' ? 1 : k;
+    const back = () => { k = 1; see(); div.classList.remove('ll-sizing'); div.style.removeProperty('--grow'); };
+    TAP.t = 0;
+    if (Math.abs(by - 1) > 0.005) await inkMake(div, (x, y) => [pdf[0] + (x - pdf[0]) * by, pdf[1] + (y - pdf[1]) * by], turnOf(ed), back);
+    if (div.classList.contains('ll-sizing')) back();
+  };
+  h.addEventListener('pointermove', move);
+  h.addEventListener('pointerup', end);
+  h.addEventListener('pointercancel', end);
+}
+// The drawing turned d degrees clockwise as seen, about the middle of its
+// box.
 async function inkTurn(div, d) {
+  const ed = V.ui && V.ui.getEditor(div.id), f = isInk(ed) ? inkFrame(ed) : null;
+  if (!f) return null;
+  // (Clockwise on the screen is clockwise on the paper, whichever way up
+  // the page is; the PDF's y goes up, so the angle's sign turns over.)
+  const a = -d * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return inkMake(div, (x, y) => [f.x + (x - f.x) * c - (y - f.y) * s, f.y + (x - f.x) * s + (y - f.y) * c], deg180(turnOf(ed) + d), art => { inkSpin(div, 0); if (art) inkSpin(art, 0); });
+}
+// A drawing made again with its points moved (each by put), turned th in
+// all, and the old one put away: one step for Undo. (plain: takes off how it
+// was shown meanwhile, as it's kept for Undo.)
+async function inkMake(div, put, th0, plain) {
   const ed = V.ui && V.ui.getEditor(div.id);
   if (!isInk(ed) || !ed.parent || TURN.busy) return null;
   TURN.busy = true;
@@ -5568,11 +5751,8 @@ async function inkTurn(div, d) {
       ls.forEach(l => { for (let i = 0; i + 1 < l.length; i += 2) { x0 = Math.min(x0, l[i]); x1 = Math.max(x1, l[i]); y0 = Math.min(y0, l[i + 1]); y1 = Math.max(y1, l[i + 1]); } });
       return [x0, y0, x1, y1];
     };
-    const lists = Array.from(data.paths.points, l => Array.from(l)), b = box(lists);
-    // (Clockwise on the screen is clockwise on the paper, whichever way up
-    // the page is; the PDF's y goes up, so the angle's sign turns over.)
-    const a = -d * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
-    const to = lists.map(l => { const o = []; for (let i = 0; i + 1 < l.length; i += 2) { const x = l[i] - mx, y = l[i + 1] - my; o.push(mx + x * c - y * s, my + x * s + y * c); } return o; });
+    const lists = Array.from(data.paths.points, l => Array.from(l));
+    const to = lists.map(l => { const o = []; for (let i = 0; i + 1 < l.length; i += 2) o.push(...put(l[i], l[i + 1])); return o; });
     const th = data.thickness || 1, m = th / 2;
     let q = box(to);
     const pv = V.viewer.getPageView(ed.pageIndex), page = pv && pv.pdfPage && pv.pdfPage.view;
@@ -5589,11 +5769,13 @@ async function inkTurn(div, d) {
     if (!made || ed.deleted || !ed.div || !ed.div.isConnected) return null;
     if (ed._llP) made._llP = ed._llP.slice();
     if (ed._llShape) made._llShape = true;
+    if (ed._llTurn == null) ed._llTurn = turnOf(ed);
+    made._llTurn = th0;
+    TURN.any = true;
     const note = commentText(ed);
     // (Its line put straight again too, for Undo: it's kept.)
-    inkSpin(div, 0);
     const art = drawnSvg(div.closest('.page'), div.getBoundingClientRect());
-    if (art) inkSpin(art, 0);
+    plain(art);
     showBar(null);
     ed.remove();
     putMark(layer, made);
@@ -5618,9 +5800,12 @@ function inkNoteButton(tb, div) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'll-mq ll-mq-note has-icon';
-  b.title = toNotesWord() + ', as a picture with its page';
+  // (Your notes only, a draft's too, never its report: a picture wouldn't
+  // last in a report copied as text.)
+  const word = rpShown() ? 'To my notes' : 'Add to notes';
+  b.title = word + ', as a picture with its page';
   b.setAttribute('aria-label', b.title);
-  b.innerHTML = NOTE_SVG + '<span>' + toNotesWord() + '</span>';
+  b.innerHTML = NOTE_SVG + '<span>' + word + '</span>';
   row.insertBefore(b, at && at.parentElement === row ? at : null);
   b.addEventListener('click', ev => { ev.stopPropagation(); inkToNotes(div.id); });
 }
@@ -5735,6 +5920,7 @@ function toolbarAtTap() {
   const r = div.getBoundingClientRect();
   if (TAP.x < r.left - 30 || TAP.x > r.right + 30 || TAP.y < r.top - 30 || TAP.y > r.bottom + 30) return;
   tb.dataset.tap = String(TAP.t);
+  if (barUnder(tb, div)) return;
   // Centred on the tap, a little below it (in the mark's own units, since
   // it moves and zooms with the mark); then, once it has its size, kept on
   // screen (fitMarkBar).
@@ -5746,6 +5932,53 @@ function toolbarAtTap() {
   tb.llTap = { x: TAP.x, y: TAP.y, nx: 0 };
   requestAnimationFrame(() => fitMarkBar(tb));
 }
+// A drawing's, or a text box's: under the whole of it, clear of its handles
+// (above it if there's no room), not over its lower part; unless it's so
+// tall that's far from the tap. With its box and handles, always.
+function barUnder(tb, div) {
+  const boxed = div.classList.contains('ll-boxed'), r = div.getBoundingClientRect();
+  if (!boxed && !(div.matches('.inkEditor, .freeTextEditor') && r.bottom - TAP.y < 140)) return false;
+  const k = r.width / (div.offsetWidth || r.width) || 1, x = Date.now() - TAP.t > 2500 ? r.left + r.width / 2 : Math.max(r.left, Math.min(TAP.x, r.right)), gap = boxed ? 16 : 10;
+  tb.style.insetInlineEnd = 'auto';
+  tb.style.translate = '-50% 0';
+  tb.style.left = (x - r.left) / k + 'px';
+  tb.style.top = (Math.max(r.bottom + gap, boxed ? boxReach(div)[1] + 8 : 0) - r.top) / k + 'px';
+  tb.llTap = { x, y: null, nx: 0, under: gap };
+  requestAnimationFrame(() => fitMarkBar(tb));
+  return true;
+}
+// While a picked mark is dragged or sized, its toolbar's away (at the page's
+// edge it pushed the page over), and then placed by where it was let go.
+(() => {
+  let d = null;
+  window.addEventListener('pointerdown', ev => {
+    d = null;
+    const div = ev.target.closest && ev.target.closest('#vPages .annotationEditorLayer > .selectedEditor');
+    if (!div || ev.target.closest('.editToolbar, .ll-turn, [contenteditable="true"]')) return;
+    d = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, on: false };
+  }, true);
+  window.addEventListener('pointermove', ev => {
+    if (!d || ev.pointerId !== d.id || d.on || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 6) return;
+    d.on = true;
+    $('#viewer').classList.add('bar-away');
+  }, true);
+  const up = ev => {
+    if (!d || ev.pointerId !== d.id) return;
+    const was = d;
+    d = null;
+    if (!was.on) return;
+    // (Once PDF.js has put the mark down where it goes.)
+    setTimeout(() => {
+      $('#viewer').classList.remove('bar-away');
+      const div = document.querySelector('#vPages .annotationEditorLayer > .selectedEditor'), r = div && div.getBoundingClientRect();
+      if (!r) return;
+      Object.assign(TAP, { x: Math.max(r.left, Math.min(ev.clientX, r.right)), y: Math.max(r.top, Math.min(ev.clientY, r.bottom)), t: Date.now() });
+      toolbarAtTap();
+    }, 0);
+  };
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+})();
 // A mark's toolbar kept within the window, whenever it shows: PDF.js makes
 // it (on the press, say) while it's still hidden, with no size to measure,
 // and it shows a moment later. Moved sideways by its translate, so it works
@@ -5773,9 +6006,17 @@ function fitMarkBar(tb) {
     at.nx += dx / k;
     tb.style.translate = 'calc(' + (at.x != null ? '-50%' : '0px') + ' + ' + at.nx + 'px) 0';
   }
-  if (at.y == null) return;
+  if (at.y == null && !at.under) return;
   const peek = $('#vPeek'), pr = peek && !peek.hidden ? peek.getBoundingClientRect() : null;
   const floor = Math.min(window.innerHeight, pr && pr.height ? pr.top : Infinity) - 8;
+  if (at.under) {
+    // (Above it, clear of the knob that turns it; or, no room there either,
+    // as low as it can be.)
+    const roof = $('#viewer').classList.contains('bars-hidden') ? 8 : topH() + 8, boxed = at.under > 10, reach = boxed ? boxReach(div) : [r.top, r.bottom];
+    const up = reach[0] - 10 - b.height, low = Math.max(r.bottom + at.under, boxed ? reach[1] + 8 : 0);
+    if (low + b.height > floor) tb.style.top = ((up >= roof ? up : floor - b.height) - r.top) / k + 'px';
+    return;
+  }
   if (b.bottom > floor && at.y - 16 - b.height > 8) tb.style.top = (at.y - 16 - b.height - r.top) / k + 'px';
 }
 const TB_SIZE = new ResizeObserver(list => {
@@ -6897,7 +7138,12 @@ function showBar(ed, boxed) {
   ed.div.classList.add('bar-on');
   paletteState();
   if (!isInk(ed)) return;
-  if (boxed) { ed.div.classList.add('ll-boxed'); inkTurnKnob(ed.div); return; }
+  if (boxed) {
+    ed.div.classList.add('ll-boxed'); inkTurnKnob(ed.div);
+    const tb = ed.div.querySelector(':scope > .editToolbar');
+    if (tb) barUnder(tb, ed.div);
+    return;
+  }
   const page = ed.div.closest('.page'), v = page && drawnSvg(page, ed.div.getBoundingClientRect());
   if (v) v.classList.add('ll-glow');
   INK_BAR.div = ed.div; INK_BAR.t = Date.now();
@@ -7265,6 +7511,7 @@ const ERASER_SIZES = [6, 12, 24];
       pageIndex: data.pageIndex, rect: [x0 - m, y0 - m, x1 + m, y1 + m], rotation: data.rotation,
     });
     if (piece && ed._llP) piece._llP = prsCut(lists, ed._llP, left);
+    if (piece && turnOf(ed)) piece._llTurn = turnOf(ed);
     if (piece) bringIn(layer, piece);
   };
   // Freehand highlights: their stroke cut as a pen stroke's is (from its
@@ -8384,12 +8631,28 @@ function peekForget() {
   PEEK.viewer.setDocument(null);
   PEEK.link.setDocument(null);
 }
+// Its pages as big as the paper's, or as wide as they can be.
+function peekFit(n) {
+  const main = V.viewer.getPageView(n - 1), body = $('#vPeekBody');
+  PEEK.viewer.currentScaleValue = main && main.width > body.clientWidth - 24 ? 'page-width' : String(V.viewer.currentScale);
+  PEEK.wide = body.clientWidth;
+}
+// (Fitted again as its width changes: the iPad turned, the sidebar opened.
+// After the paper's own, which it goes by.)
+new ResizeObserver(() => {
+  clearTimeout(PEEK.fitT);
+  PEEK.fitT = setTimeout(() => {
+    const body = $('#vPeekBody'), v = PEEK.viewer;
+    if (!v || !V.doc || v.pdfDocument !== V.doc || $('#vPeek').hidden || !body.clientWidth || body.clientWidth === PEEK.wide || !PEEK.wide) return;
+    peekFit(v.currentPageNumber);
+  }, 260);
+}).observe($('#vPeekBody'));
 async function showPeek(dest, where) {
   peekGone();
   rnBottomOff();
   const my = ++PEEK.token;
   PEEK.dest = dest;
-  const panel = $('#vPeek'), body = $('#vPeekBody');
+  const panel = $('#vPeek');
   $('#vPeekTitle').textContent = 'Page ' + where.page;
   if (panel.hidden) {
     peekHeight(peekShare());
@@ -8403,8 +8666,7 @@ async function showPeek(dest, where) {
     await ready;
     if (my !== PEEK.token) return;
   }
-  const main = V.viewer.getPageView(where.page - 1);
-  viewer.currentScaleValue = main && main.width > body.clientWidth - 24 ? 'page-width' : String(V.viewer.currentScale);
+  peekFit(where.page);
   if (dest) PEEK.link.goToDestination(dest);
   else {
     // Split screen: where the paper is now.
@@ -8588,6 +8850,15 @@ function panelBack() {
   open[0][1]();
   return true;
 }
+// (Kept clear of the toolbar as that moves: as the iPad's turned, or a panel
+// opens. Now, and once it's done sliding.)
+let BACK_T = 0;
+function backSoon() {
+  if ($('#vBack').hidden) return;
+  const again = () => { if (!$('#vBack').hidden) showBack(); };
+  requestAnimationFrame(again);
+  clearTimeout(BACK_T); BACK_T = setTimeout(again, 300);
+}
 function showBack() {
   const el = $('#vBack');
   const last = BACK[BACK.length - 1];
@@ -8597,10 +8868,12 @@ function showBack() {
   el.querySelector('span').textContent = last ? 'Back to page ' + last.page : FWD ? 'Return to page ' + FWD.page
     : AWAY.start ? 'Back to page 1'
     : 'Go to page ' + AWAY.page + ', where you were on your ' + (AWAY.name || 'other device');
-  // Stay clear of the markup toolbar and its button.
-  el.style.bottom = '';
+  // Above the panel, when it's open; and there, or not, clear of the markup
+  // toolbar and its button.
+  const peek = peekTaken();
+  let bottom = peek ? peek + 12 : null;
+  el.style.bottom = bottom != null ? bottom + 'px' : '';
   const r = el.getBoundingClientRect();
-  let bottom = null;
   [$('#vPalette'), $('#vpShow')].forEach(o => {
     if (o.hidden) return;
     const q = o.getBoundingClientRect();
@@ -8608,9 +8881,6 @@ function showBack() {
       bottom = Math.max(bottom || 0, $('.v-body').getBoundingClientRect().bottom - q.top + 10);
     }
   });
-  // Above the panel, when it's open.
-  const peek = $('#vPeek');
-  if (!peek.hidden) bottom = Math.max(bottom || 0, peek.offsetHeight + 12);
   if (bottom != null) el.style.bottom = bottom + 'px';
 }
 // The browser's own scroll bar (on a computer): dragging it to another
