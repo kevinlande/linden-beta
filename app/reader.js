@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.05';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -89,8 +89,40 @@ addStreamIteration();
 //   (POINTERS_DOWN); and a new stroke with nothing else touching the screen
 //   starts afresh, the stale one's listeners, drawing and pointer kind
 //   cleared.
+// - Safari lets go of a signal made by AbortSignal.any while things still
+//   listen by it, so aborting it later does nothing: the highlighter's
+//   listeners outlived it, and a drag in a margin drew a yellow streak
+//   instead of scrolling. A signal of our own does the same job, held by
+//   those it's made from (__llAnySignal).
+// - A new text box is moved into its place among the page's marks just
+//   after it's made, which takes the keyboard from it, and Safari doesn't
+//   give it back without a tap. Moved once it's written, instead
+//   (__llWriting).
 // Loaded as it is if a later PDF.js doesn't have that code, or the copy
 // can't be made.
+window.__llAnySignal = list => {
+  const own = new AbortController();
+  const gone = list.find(s => s.aborted);
+  if (gone) own.abort(gone.reason);
+  else for (const s of list) s.addEventListener('abort', () => own.abort(s.reason), { once: true, signal: own.signal });
+  return own.signal;
+};
+window.__llWriting = ed => {
+  const div = ed && ed.div;
+  if (!div || !div.querySelector('[contenteditable="true"]')) return false;
+  if (!ed.llMoveWaits) {
+    ed.llMoveWaits = true;
+    const written = () => setTimeout(() => {
+      if (div.isConnected && div.contains(document.activeElement)) return;
+      div.removeEventListener('focusout', written);
+      ed.llMoveWaits = false;
+      if (div.isConnected && !div.querySelector('[contenteditable="true"]')) ed.moveInDOM();
+    }, 0);
+    div.addEventListener('focusout', written);
+  }
+  return true;
+};
+const pdfSignalFix = src => src.replace(/\bAbortSignal\.any\(/g, '(globalThis.__llAnySignal||AbortSignal.any.bind(AbortSignal))(');
 const POINTERS_DOWN = new Map();
 window.addEventListener('pointerdown', ev => { POINTERS_DOWN.set(ev.pointerId, Date.now()); }, true);
 ['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, ev => { POINTERS_DOWN.delete(ev.pointerId); }, true));
@@ -98,7 +130,8 @@ window.addEventListener('pointerdown', ev => { POINTERS_DOWN.set(ev.pointerId, D
 // a lift counts as lifted: iPadOS doesn't always say.)
 window.__llOthersDown = id => { const now = Date.now(); for (const [p, t] of POINTERS_DOWN) if (p !== id && now - t < 60000) return true; return false; };
 function pdfJsFix(src) {
-  let out = src.replace(/if\((\w+)\.#(\w+)\.isCancellable\(\)\)\{\1\.#\2\./g, 'if($1.#$2?.isCancellable()){$1.#$2.');
+  let out = pdfSignalFix(src).replace(/(moveEditorInDOM\((\w+)\)\{if\(!\2\.isAttachedToDOM)\)return;/, '$1||globalThis.__llWriting&&globalThis.__llWriting($2))return;');
+  out = out.replace(/if\((\w+)\.#(\w+)\.isCancellable\(\)\)\{\1\.#\2\./g, 'if($1.#$2?.isCancellable()){$1.#$2.');
   out = out.replace(/(window\.addEventListener\("pointer(?:up|cancel)",(\w+)=>\{CurrentPointers\.isSamePointerIdOrRemove\(\2\.pointerId\)&&this\._endDraw(?:ingSession\(\)|\(\2\))\},\{signal:\w+)\}/g, '$1,capture:!0}');
   out = out.replace(/(pointerdown\((\w+)\)\{this\.#\w+\.getMode\(\)===\w+\.HIGHLIGHT&&this\.enableTextSelection\(\);)if\(this\.#(\w+)\)\{this\.#\3=!1;return\}/,
     '$1if(this.#$3&&globalThis.__llOthersDown&&!globalThis.__llOthersDown($2.pointerId))this.#$3=!1;if(this.#$3){this.#$3=!1;return}');
@@ -123,7 +156,7 @@ function pdfJsFix(src) {
 // say) sent it up past the top of the page: "null is not an object
 // (evaluating 'anchor.previousSibling')". It stops at the top now.
 function pdfViewerFix(src) {
-  return src.replace(/while \(!(\w+)\.previousSibling\) \{\s*\1 = \1\.parentNode;\s*\}/, 'while (!$1.previousSibling) { $1 = $1.parentNode; if (!$1) return; }');
+  return pdfSignalFix(src).replace(/while \(!(\w+)\.previousSibling\) \{\s*\1 = \1\.parentNode;\s*\}/, 'while (!$1.previousSibling) { $1 = $1.parentNode; if (!$1) return; }');
 }
 async function importPdfViewer() {
   try {
@@ -726,6 +759,12 @@ function ensureViewer(lib, VL) {
   // about a point, as by a pinch, PDF.js keeps that point itself.)
   let scaleWas = 0;
   viewer.scrollPageIntoView = params => {
+    // (A link to a part of a page ("FitR"), or with a zoom of its own, goes
+    // there and leaves the zoom: it fitted that part, and the page no longer
+    // fitted the window when it was turned.)
+    const d = params && params.destArray, kind = d && d[1] && d[1].name;
+    if (kind === 'FitR') params = Object.assign({}, params, { destArray: [d[0], { name: 'XYZ' }, d[2], d[5], null] });
+    else if (kind === 'XYZ' && d[4] && ['auto', 'page-width', 'page-fit'].includes(viewer.currentScaleValue)) params = Object.assign({}, params, { destArray: [d[0], d[1], d[2], d[3], null] });
     const bars = $('#viewer').classList.contains('bars-hidden') ? 0 : topH(), loc = viewer._location, a = params && params.destArray;
     const same = !!(a && loc && params.allowNegativeOffset && a[1] && a[1].name === 'XYZ' && a[4] === null && params.pageNumber === loc.pageNumber && a[2] === loc.left && a[3] === loc.top);
     const resized = same && scaleWas && scaleWas !== viewer.currentScale;
@@ -4555,6 +4594,19 @@ function commentEdit() {
   if (coarseMQ.matches) at();
   setTimeout(at, 30);
 }
+// The part of the window that shows, from its top to its bottom: less, with
+// the iPad's keyboard up.
+function seenHeight() {
+  const vv = window.visualViewport;
+  return vv && Math.abs(vv.scale - 1) < 0.01 ? [vv.offsetTop, vv.offsetTop + vv.height] : [0, window.innerHeight];
+}
+// The comment's box kept clear of the keyboard as it comes up.
+function commentClear() {
+  const box = $('#vComment');
+  if (box.hidden || box.classList.contains('cm-low') || box.closest('.cm-col')) return;
+  const [from, to] = seenHeight(), at = box.getBoundingClientRect(), top = Math.max(from + 8, Math.min(at.top, to - at.height - 8));
+  if (Math.abs(top - at.top) > 1) box.style.top = (parseFloat(box.style.top) || 0) + top - at.top + 'px';
+}
 function openComment(ed, isNew, anchor) {
   const box = $('#vComment'), ta = $('#vCommentText');
   // (Another being written: kept first; the tool stays, as this one needs it.)
@@ -4582,9 +4634,9 @@ function openComment(ed, isNew, anchor) {
   commentTrash();
   // Next to the mark, kept on screen.
   const r = anchor || (ed.div && ed.div.isConnected ? ed.div.getBoundingClientRect() : { left: 80, bottom: 120, top: 100 });
-  const w = Math.min(320, window.innerWidth - 24), h = 190;
+  const w = Math.min(320, window.innerWidth - 24), h = 190, seen = seenHeight();
   let top = r.bottom + 8;
-  if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 8);
+  if (top + h > seen[1] - 12) top = Math.max(seen[0] + 12, r.top - h - 8);
   box.style.width = w + 'px';
   box.style.left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left)) + 'px';
   box.style.top = top + 'px';
@@ -5770,7 +5822,18 @@ async function pickUpMark(hit, x, y, back, bar) {
   for (let i = 0; i < 20; i++) {
     if (V.tool !== 'select') return;
     const ed = V.ui && ((hit.id && [...V.ui.getEditors(idx)].find(e => e.annotationElementId === hit.id && !e.deleted)) || markAt(x, y));
-    if (ed) { V.ui.setSelected(ed); if (!back || bar) showBar(ed); return; }
+    if (ed) {
+      V.ui.setSelected(ed);
+      if (!back || bar) showBar(ed);
+      // (Put down by PDF.js as it finished switching: picked up again,
+      // unless you've since put it down or picked up another.)
+      switched.then(() => setTimeout(() => {
+        if (V.tool !== 'select' || !V.ui || isPicked(ed) || V.ui.firstSelectedEditor || !ed.div || !ed.div.isConnected) return;
+        V.ui.setSelected(ed);
+        if (!back || bar) showBar(ed);
+      }, 0));
+      return;
+    }
     await new Promise(r => setTimeout(r, 100));
   }
   if (V.tool === 'select' && V.fromRead) setTool(V.fromRead === true ? 'read' : V.fromRead);

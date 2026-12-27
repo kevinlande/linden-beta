@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.05';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -415,21 +415,28 @@ function nvLink(el) {
 // The caret inside a quotation (left at its end, say, by the last one put
 // in): on a line of its own after it, so what's put in next isn't put in
 // the quotation, or a quotation within it.
+// (Out of a list too, to after it: put in one, the quotation took your own
+// point into it. And with the caret after everything, in no line at all, as
+// when you haven't been in the notes: a new line, not the last one.)
 function nvOutOfQuote(ed) {
-  const b = nvBlock(ed);
-  let bq = b && b.closest('blockquote');
-  if (!bq || !ed.contains(bq)) return;
-  for (let up = bq.parentElement.closest('blockquote'); up && ed.contains(up); up = up.parentElement.closest('blockquote')) bq = up;
-  let next = bq.nextElementSibling;
-  if (!next || next.tagName !== 'P' || next.textContent.trim()) {
-    next = document.createElement('p');
-    next.append(document.createElement('br'));
-    bq.after(next);
+  const b = nvBlock(ed), IN = 'blockquote, ul, ol';
+  let next = null;
+  if (b) {
+    let out = b.closest(IN);
+    if (!out || !ed.contains(out) || out === ed) return;
+    for (let up = out.parentElement.closest(IN); up && up !== ed && ed.contains(up); up = up.parentElement.closest(IN)) out = up;
+    next = out.nextElementSibling;
+    if (!next || next.tagName !== 'P' || next.textContent.trim()) { next = nvEmptyLine(); out.after(next); }
+  } else {
+    if (!ed.textContent.trim()) return;
+    next = ed.lastElementChild;
+    if (!next || next.tagName !== 'P' || next.textContent.trim() || next.querySelector('img, canvas, [contenteditable="false"]')) { next = nvEmptyLine(); ed.append(next); }
   }
   const r = document.createRange(), s = getSelection();
   r.setStart(next, 0); r.collapse(true);
   s.removeAllRanges(); s.addRange(r);
 }
+function nvEmptyLine() { const p = document.createElement('p'); p.append(document.createElement('br')); return p; }
 function nvQuote(ed, q) {
   nvOutOfQuote(ed);
   const line = nvBlock(ed);
@@ -439,6 +446,10 @@ function nvQuote(ed, q) {
   nvExec('insertParagraph');
   nvExec('outdent');
   nvExec('formatBlock', '<p>');
+  // (Safari leaves a line break of its own after it: a blank line more with
+  // each quotation.)
+  const b = nvBlock(ed), extra = b && b.parentNode === ed && !b.textContent.trim() && b.nextSibling;
+  if (extra && extra.nodeName === 'BR') extra.remove();
   nvTagPages(ed);
   nvToNextLine(ed);
 }

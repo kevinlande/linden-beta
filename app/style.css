@@ -220,6 +220,9 @@
 html, body { height: 100%; }
 /* The page itself never scrolls or bounces; only the lists and panes in it do. */
 html, body { overscroll-behavior: none; }
+/* (Two quick taps are two taps: Safari otherwise zoomed the whole app in,
+   and it stayed so.) */
+html, body, button, [role="button"], summary, label, input, select { touch-action: manipulation; }
 /* Tab strips scroll sideways only: a drag across them doesn't also pull
    the page up or down. (The toolbar around them doesn't drag at all.) */
 .toolbar, .v-tabs, .tab-scroll { touch-action: pan-x; overscroll-behavior: contain; }

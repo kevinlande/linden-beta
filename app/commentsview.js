@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/commentsview.js'] = '2026-12-27.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/commentsview.js'] = '2026-12-27.05';
 // The comments are found a page at a time, as the pages are drawn, by the
 // note icons (refreshPins, in reader.js), whose place these take. The one
 // picked is the comment box itself (#vComment), moved into the margin: so
@@ -200,8 +200,8 @@ function cmLow(ed) {
   const r = ed.div.getBoundingClientRect(), over = r.bottom + 12 - box.getBoundingClientRect().top;
   if (over > 0) $('#vScroll').scrollTop += over;
 }
-if (window.visualViewport) visualViewport.addEventListener('resize', () => cmLow($('#vComment')._ed));
-new ResizeObserver(() => { cmSoon(); cmLow(); }).observe($('#vComment'));
+if (window.visualViewport) ['resize', 'scroll'].forEach(t => visualViewport.addEventListener(t, () => { if (t === 'resize') cmLow($('#vComment')._ed); commentClear(); }));
+new ResizeObserver(() => { cmSoon(); cmLow(); commentClear(); }).observe($('#vComment'));
 // (Closed, by whatever way: its page's comments looked at again at once.)
 new MutationObserver(() => {
   const box = $('#vComment');
