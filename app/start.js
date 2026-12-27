@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-27.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-27.02';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -705,6 +705,7 @@ document.addEventListener('keydown', ev => {
     const e = state.selKey && BYKEY.get(state.selKey);
     const f = e && (e.files || []).find(x => x.id);
     if (f && gs) { ev.preventDefault(); openPaper(e, f); }
+    else if (chReadable(e)) { ev.preventDefault(); chReadIn(e); }
     return;
   }
   // Type to jump: letters, digits and spaces while the list has focus.

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-27.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-27.02';
 /* ------------------------------------------------------------ link chapters */
 // A chapter is linked to its book by its crossref field (see findChapters).
 // Chapters added before that are linked here, after you've looked:
@@ -516,13 +516,27 @@ function chPdfSetup(book) {
   if (pages && pages.value) chPdfFind();
 }
 // The chapter's printed pages, [first, last], or null ("327--45" as 327 to 345).
-const chRange = () => {
-  const v = sheet && sheet.mode === 'chpages' ? sheet.entry.f.pages || '' : ($('#sheetBody [data-field="pages"]') || {}).value || '';
-  const m = /(\d+)\s*(?:[-\u2013\u2014]+\s*(\d+))?/.exec(v);
+const chRange = () => chPagesOf(sheet && sheet.mode === 'chpages' ? sheet.entry.f.pages : ($('#sheetBody [data-field="pages"]') || {}).value);
+function chPagesOf(v) {
+  const m = /(\d+)\s*(?:[-\u2013\u2014]+\s*(\d+))?/.exec(String(v || ''));
   if (!m) return null;
   const a = m[1], b = m[2] || a, z = b.length < a.length ? a.slice(0, a.length - b.length) + b : b;
   return +z >= +a ? [+a, +z] : null;
-};
+}
+// Where a chapter is in its book's PDF: {from, to} (0 where it can't be
+// told), sure, how ('toc' by its title in the contents, 'short' a PDF
+// without so many pages), and pp, the printed page of a PDF page. r: its
+// printed pages, or null.
+async function chWhere(doc, toc, r, title) {
+  const N = doc.numPages, a = await chPdfPage(doc, r ? r[0] : Math.round(N / 2)), at = { from: 0, to: 0, sure: a.sure, how: '', pp: a.pp };
+  const t = (!r || !a.sure) && chInContents(toc, title);
+  if (t) return Object.assign(at, { from: t.from, to: r ? Math.min(N, t.from + (r[1] - r[0])) : t.to, sure: true, how: 'toc' });
+  // (A PDF shorter than the chapter's pages, read as they are: not the
+  // whole book, it seems.)
+  if (r && !a.sure && r[0] > N) return Object.assign(at, { how: 'short' });
+  // (The last page: as far on as the chapter is long, from the first.)
+  return r ? Object.assign(at, { from: a.n, to: Math.min(N, a.n + (r[1] - r[0])) }) : at;
+}
 // (open: with no pages given, the PDF opened all the same, to choose them.)
 async function chPdfFind(open) {
   const s = sheet, seq = ++CHP.seq, st = $('#chPdfSt'), r = chRange(), book = s && BYKEY.get(s.chBook), attach = s && s.mode === 'chpages';
@@ -531,20 +545,11 @@ async function chPdfFind(open) {
   if (!r && !attach && !open) { CHP.from = CHP.to = 0; if (CHP.doc) chPdfShow(); else st.innerHTML = CH_GIVE; return; }
   st.textContent = r ? 'Finding pp. ' + r[0] + '\u2013' + r[1] + ' in the book\u2019s PDF\u2026' : 'Opening the book\u2019s PDF\u2026';
   try {
-    const doc = await chDoc(book), N = doc.numPages;
-    const toc = CHP.toc || await chContents(doc), a = await chPdfPage(doc, r ? r[0] : Math.round(N / 2));
+    const doc = await chDoc(book), toc = CHP.toc || await chContents(doc);
+    const at = await chWhere(doc, toc, r, attach ? s.entry.f.title : ($('#sheetBody [data-field="title"]') || {}).value);
     if (seq !== CHP.seq || sheet !== s) return;
-    Object.assign(CHP, { toc, pp: a.pp, from: 0, to: 0, sure: a.sure, how: '' });
-    const t = (!r || !a.sure) && chInContents(toc, attach ? s.entry.f.title || '' : ($('#sheetBody [data-field="title"]') || {}).value || '');
-    if (t) Object.assign(CHP, { from: t.from, to: r ? Math.min(N, t.from + (r[1] - r[0])) : t.to, sure: true, how: 'toc' });
-    // (A PDF shorter than the chapter's pages, read as they are: not the
-    // whole book, it seems.)
-    else if (r && !a.sure && r[0] > N) {
-      CHP.how = 'short';
-      if (!attach) $('#chPdfOn').checked = false;
-    }
-    // (The last page: as far on as the chapter is long, from the first.)
-    else if (r) Object.assign(CHP, { from: a.n, to: Math.min(N, a.n + (r[1] - r[0])) });
+    Object.assign(CHP, { toc }, at);
+    if (at.how === 'short' && !attach) $('#chPdfOn').checked = false;
     chPdfShow();
   } catch (err) {
     if (seq !== CHP.seq || sheet !== s) return;
@@ -689,6 +694,41 @@ function chPdfWanted() {
 async function chPdfFile(title) {
   const name = String(title || '').replace(/[{}\\/:*?"<>|]/g, '').trim().slice(0, 80) || 'chapter';
   return new File([await pagesPdf(CHP.bytes, CHP.from, CHP.to)], name + '.pdf', { type: 'application/pdf' });
+}
+
+/* ------------------------------------------------------------ read in its book */
+// A chapter with no PDF of its own, read in its book's: the book opened in
+// the reader, turned to the chapter's first page (found as for Attach), and
+// said; the reader's own "Back to page n" goes back to where you were in it.
+// The book it can be read in, or null.
+function chBookPdf(c) {
+  const book = gs && c && !c.ib && BYKEY.get(CHAPTER_OF.get(c.k));
+  return book && book.k !== c.k && readablePdfs(book).length ? book : null;
+}
+const chReadable = c => (c && !(c.files && c.files.length) ? chBookPdf(c) : null);
+let CH_READ = 0;
+async function chReadIn(c, book) {
+  book = book || chBookPdf(c);
+  const fl = book && readablePdfs(book)[0];
+  if (!fl) return;
+  const my = ++CH_READ, name = '\u201c' + shortTitle(c.f.title || c.k) + '\u201d';
+  openPaper(book, fl);
+  const doc = await readerReady(fl.id);
+  const here = () => my === CH_READ && V.doc === doc && !$('#viewer').hidden;
+  if (!doc || !here()) return;
+  const slow = setTimeout(() => { if (here()) toast('Finding ' + name + '\u2026', 0, null, true); }, 600);
+  let at = null;
+  try { at = await chWhere(doc, await chContents(doc), chPagesOf(c.f.pages), c.f.title); } catch (err) { console.warn('A chapter in its book:', err); }
+  clearTimeout(slow);
+  if (!here()) { if ($('#toast').classList.contains('busy') && my === CH_READ) toastHide(); return; }
+  if (!at || !at.from) { toast('Can\u2019t tell where ' + name + ' starts. The book is open where you left it.', 7000, null, false, 'info'); return; }
+  const was = V.viewer.currentPageNumber;
+  if (at.from !== was) {
+    if (was > 1) pushBack();
+    V.viewer.scrollPageIntoView({ pageNumber: at.from });
+  }
+  if (at.sure) toast(name + ' starts here.', 3500, null, false, 'info');
+  else toast('A guess at where ' + name + ' starts: the page numbers couldn\u2019t be read.', 7000, null, false, 'info');
 }
 
 /* ------------------------------------------------------------ suggested chapters */

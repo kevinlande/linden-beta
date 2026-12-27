@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-27.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-27.02';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -53,7 +53,7 @@ const FEATURES = [
     ['Find an abstract', 'For a publication without one: read from its PDF, or looked up online. You check and correct it before it\u2019s saved.', '+ Find abstract in the details; Find, beside Abstract in Add and Edit', 'ICON:search', 'summary missing abstract pdf openalex'],
     ['Suggested keywords', 'Keywords from the publications most like it, and new ones from OpenAlex; tap one to add it.', 'Under the keywords, in Add, Edit and the details', 'ICON:tag', 'tags'],
     ['Original year', 'For a reprint or translation, the year it first came out (origdate), beside the year: APA then cites (Freud, 1900/1953).', 'Beside Year in Add and Edit (books and chapters)', 'ICON:clock', 'reprint translation origdate'],
-    ['Books and their chapters', 'A book\u2019s chapters show under it (\u25b8). Add chapter fills in the book\u2019s details; Attach gives a chapter its PDF, a file or pages of the book\u2019s. Drag one onto its book to link it.', 'Add chapter in a book\u2019s details; the \u25b8 beside a book', 'ICON:lib', 'crossref incollection chapter book attach pdf'],
+    ['Books and their chapters', 'A book\u2019s chapters show under it (\u25b8). Add chapter fills in the book\u2019s details; Attach gives a chapter its PDF; Read in book opens the book\u2019s at it. Drag one onto its book to link it.', 'Add chapter in a book\u2019s details; the \u25b8 beside a book', 'ICON:lib', 'crossref incollection chapter book attach pdf pages read in book'],
     ['Link chapters to books', 'Links chapters already here to their books, adding a book where several chapters share one. You check the matches first; Undo reverses it.', 'Tools \u203a Link chapters', 'ICON:addChapter', 'crossref'],
   ] },
   { area: 'Reading', items: [

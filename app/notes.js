@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.02';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -625,13 +625,7 @@ function nvOpenAtLabel(e, label) {
   const fl = readablePdfs(e)[0];
   if (!fl) return;
   openPaper(e, fl);
-  const t0 = Date.now();
-  const wait = () => {
-    // (After the place it opens at, or that would come last.)
-    if (V.doc && V.file && V.file.id === fl.id && V.viewer && V.viewer.pdfDocument === V.doc && V.viewer.pagesCount && !V.restore) { rnGo(label); return; }
-    if (Date.now() - t0 < 15000) setTimeout(wait, 150);
-  };
-  setTimeout(wait, 150);
+  readerReady(fl.id).then(doc => { if (doc) rnGo(label); });
 }
 
 /* ---- the Notes view, in the details pane */

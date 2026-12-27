@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-27.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-27.02';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -2473,12 +2473,14 @@ function chaptersHTML(e) {
     if (i >= 0) return `<button type="button" class="ch-link ch-file" data-read-key="${esc(c.k)}" data-read="${i}" title="Read ${name}">${ICON.read}<span>Read</span></button>`;
     if (on) return `<button type="button" class="ch-link ch-file" data-pdf-coming title="${on.stuck ? esc(on.stuck) : 'Its PDF is uploading'}">${on.stuck ? 'Not saved' : 'Uploading\u2026'}</button>`;
     if (c.files && c.files.length) return '';
-    return `<button type="button" class="ch-link ch-file" data-ch-attach="${esc(c.k)}" title="Attach a PDF to ${name} (or drop one here)" aria-label="Attach a PDF to ${name}">${ICON.clip}${link ? '' : '<span>Attach</span>'}</button>`;
+    const inBook = readablePdfs(e).length;
+    return (inBook ? `<button type="button" class="ch-link ch-file" data-ch-read="${esc(c.k)}" title="Read ${name} in this book\u2019s PDF">${ICON.read}<span>Read in book</span></button>` : '') +
+      `<button type="button" class="ch-link ch-file" data-ch-attach="${esc(c.k)}" title="Attach a PDF to ${name} (or drop one here)" aria-label="Attach a PDF to ${name}">${ICON.clip}${link || inBook ? '' : '<span>Attach</span>'}</button>`;
   };
   const row = (c, link) => `<li data-ch-row="${esc(c.k)}"><button type="button" data-version="${esc(c.k)}"><span class="ch-t">${esc(c.f.title || c.k)}</span>${c.authorsShort ? `<span class="ch-a">${esc(c.authorsShort)}</span>` : ''}</button>` +
     (c.f.pages ? `<span class="ch-pp">pp. ${esc(c.f.pages.replace(/-+/g, '\u2013'))}</span>` : '') +
-    pdf(c, link) +
-    (link ? `<button type="button" class="ch-link" data-ch-link="${esc(c.k)}" title="Link it to this book">Link</button>` : '') + `</li>`;
+    `<span class="ch-acts">` + pdf(c, link) +
+    (link ? `<button type="button" class="ch-link" data-ch-link="${esc(c.k)}" title="Link it to this book">Link</button>` : '') + `</span></li>`;
   const looseHTML = loose.length ? `<div class="ch-loose"><h4><span>Not linked yet \u00b7 ${loose.length}</span>${loose.length > 1 ? `<button type="button" class="ch-link" data-ch-link-all>Link all</button>` : ''}</h4><ul>${loose.map(c => row(c, true)).join('')}</ul></div>` : '';
   if (!list.length) return `<section class="d-sec d-chapters"><h3><span>Chapters</span>${btn}</h3>${looseHTML}</section>`;
   return `<section class="d-sec d-chapters"><h3><span>Chapters in your library \u00b7 ${list.length}</span>${btn}</h3><ul>` + list.map(c => row(c, false)).join('') + `</ul>${looseHTML}</section>`;

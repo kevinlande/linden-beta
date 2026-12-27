@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.02';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -1500,6 +1500,18 @@ function openPaper(entry, file, page) {
     setTimeout(() => { if (V.doc && V.file && V.file.id === file.id) V.viewer.currentPageNumber = Math.min(page, V.viewer.pagesCount); }, 200);
   } else if (page) Object.assign(PTABS.list[i], { page, top: null, left: null });
   switchPaperTab(i);
+}
+// Once that file is open in the reader, laid out, and at the place it opens
+// at (or going elsewhere in it would come first): its document. Null if
+// another was opened instead, or it took too long.
+async function readerReady(fileId) {
+  for (let i = 0; i < 400; i++) {
+    await new Promise(r => setTimeout(r, 150));
+    const t = PTABS.list[PTABS.active];
+    if (!t || t.fileId !== fileId) { if (i > 20) return null; continue; }
+    if (V.doc && V.file && V.file.id === fileId && V.viewer && V.viewer.pdfDocument === V.doc && V.viewer.pagesCount && !V.restore) return V.doc;
+  }
+  return null;
 }
 function showViewer() {
   if (!PTABS.list.length) { showStart(); return; }

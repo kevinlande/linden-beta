@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-27.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-27.02';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -2938,13 +2938,14 @@ showOnline();
 reachCheck();
 const pickBox = e => `<span class="pickbox${state.picked.has(e.k) ? ' on' : ''}" aria-hidden="true">${state.picked.has(e.k) ? ICON.check : ''}</span>`;
 function rowHTML(e, i, top, h) {
-  const f = e.files && e.files[0], n = readablePdfs(e).length;
+  const f = e.files && e.files[0], n = readablePdfs(e).length, inBook = chReadable(e);
   // The file icon opens the PDF in the reader (a menu when there are
   // several); without a server (the local tests), or for a file not found in Drive, it
   // links to Google Drive.
   const file = state.picking ? pickBox(e) : n
     ? `<button type="button" class="fileicon${savedHere(e) ? ' saved' : ''}" data-open-pdf="${i}" title="${n > 1 ? 'Read one of its ' + n + ' PDFs' : 'Read ' + esc(f.n)}${savedHere(e) ? ' (kept on this device)' : pinnedHere(e) ? ' (to be kept on this device)' : ''}" aria-label="Read the PDF${savedHere(e) ? ' (kept on this device)' : ''}">${ICON.doc}${keptBadge(e)}</button>`
     : f ? `<a class="fileicon" href="${esc(driveUrl(f))}" target="_blank" rel="noopener" title="Open ${esc(f.n)}" aria-label="Open linked file">${ICON.doc}</a>`
+    : inBook ? `<button type="button" class="fileicon rd-book${savedHere(inBook) ? ' saved' : ''}" data-ch-read="${esc(e.k)}" title="Read in \u201c${esc(shortTitle(inBook.f.title || inBook.k))}\u201d" aria-label="Read in book">${ICON.read}</button>`
     : '';
   const ch = CHAPTER_ROWS.has(i);
   return `<div class="row${e.k === state.selKey ? ' sel' : ''}${e.inbox && ibStale(e.inbox) ? ' ib-stale' : ''}${state.picked.has(e.k) ? ' picked' : ''}${i % 2 ? ' odd' : ''}${NESTED.has(e.k) || ch ? ' child' : ''}${ch ? ' chap' : ''}" data-i="${i}"` +
@@ -2990,11 +2991,11 @@ function cardWait(e) {
   return x ? ` <span class="${staleRL(x) ? 'stale' : ''}">\u00b7 ${esc(waited(x, true))}</span>` : '';
 }
 function cardHTML(e, i, top, h) {
-  const ch = CHAPTER_ROWS.has(i), b = bookBits(e, i);
+  const ch = CHAPTER_ROWS.has(i), b = bookBits(e, i), inBook = !state.picking && chReadable(e);
   return `<div class="card${e.k === state.selKey && !state.picking ? ' sel' : ''}${state.picked.has(e.k) ? ' picked' : ''}${h < CARD_H[1] ? ' one' : ''}${NESTED.has(e.k) || ch ? ' child' : ''}${ch ? ' chap' : ''}" data-i="${i}" style="top:${top}px;height:${h}px">` +
     (state.picking ? pickBox(e) : '') + `<div class="t">${b.before}<span class="t-text">${esc(e.f.title || '(untitled)')}</span>${b.after}</div>` +
     `<div class="m"><span>${esc(e.authorsInit)}${e.f.year ? ' \u00b7 ' + esc(e.f.year) : ''}${rlTag(e)}${cardWait(e)}</span></div>` +
-    `<div class="m"><span class="v">${esc(e.venue)}</span>${!e.files ? '' : readablePdfs(e).length && !state.picking
+    `<div class="m"><span class="v">${esc(e.venue)}</span>${!e.files ? (inBook ? `<button type="button" class="pdf rd-book${savedHere(inBook) ? ' saved' : ''}" data-ch-read="${esc(e.k)}" aria-label="Read in book">${ICON.read}</button>` : '') : readablePdfs(e).length && !state.picking
       ? `<button type="button" class="pdf${savedHere(e) ? ' saved' : ''}" data-open-pdf="${i}" aria-label="Read the PDF${savedHere(e) ? ' (kept on this device)' : ''}">${keptBadge(e)}PDF${readablePdfs(e).length > 1 ? ' \u00b7 ' + readablePdfs(e).length : ''}</button>`
       : '<span class="pdf">PDF</span>'}</div>${snipRows() ? `<div class="card-snip">${mxSnip(e, state.q)}</div>` : ''}</div>`;
 }
@@ -3077,6 +3078,8 @@ listEl.addEventListener('scroll', () => {
 rowsEl.addEventListener('click', ev => {
   const bk = ev.target.closest('[data-book]');
   if (bk) { ev.stopPropagation(); ev.preventDefault(); toggleBook(bk.dataset.book); return; }
+  const cr = ev.target.closest('[data-ch-read]');
+  if (cr) { ev.stopPropagation(); ev.preventDefault(); chReadIn(BYKEY.get(cr.dataset.chRead)); return; }
   const b = ev.target.closest('[data-open-pdf]');
   if (!b) return;
   ev.stopPropagation();
@@ -3526,11 +3529,15 @@ function renderDetail() {
     });
   }
   const coming = gs && !e.ib && pdfPending(e.k);
+  // (A chapter with no PDF: read in its book's. With one, in More.)
+  const inBook = chBookPdf(e), inBookTitle = inBook && 'In \u201c' + esc(shortTitle(inBook.f.title || inBook.k)) + '\u201d, at its first page', bookFirst = inBook && !e.files && !coming;
+  if (bookFirst) btns.push(`<button type="button" class="btn primary act-read" data-ch-read="${esc(e.k)}" title="${inBookTitle}">${ICON.read}<span>Read in book</span></button>`);
+  else if (inBook) more.push(`<button type="button" role="menuitem" data-ch-read="${esc(e.k)}" title="${inBookTitle}">${ICON.read}<span>Read in book</span></button>`);
   if (coming) btns.push(`<button type="button" class="btn act-read pdf-coming${coming.stuck ? ' stuck' : ''}" data-pdf-coming title="${coming.stuck ? esc(coming.stuck) : 'Uploading to ' + STORE_NAME() + '. You can carry on.'}">${coming.stuck ? ICON.clip : '<i class="spin" aria-hidden="true"></i>'}<span>${coming.stuck ? 'PDF not saved\u2026' : 'Uploading PDF\u2026'}</span></button>`);
   if (gs && !e.ib && !(coming && !e.files)) {
     // (With no PDF yet, attaching one is the main thing to do: a button.)
     if (e.files) more.push(`<button type="button" role="menuitem" data-attach title="Attach a PDF (or drop one here)">${ICON.clip}<span>Attach a PDF\u2026</span></button>`);
-    else btns.push(`<button type="button" class="btn primary act-read" data-attach title="Attach a PDF (or drop one here)">${ICON.clip}<span>Attach</span></button>`);
+    else btns.push(`<button type="button" class="btn${bookFirst ? '' : ' primary act-read'}" data-attach title="Attach a PDF (or drop one here)">${ICON.clip}<span>Attach</span></button>`);
   }
   // Find a PDF (see findpdf.js): with none yet, a button beside Attach;
   // with one, in More (a better copy, say).
@@ -3847,6 +3854,9 @@ detailEl.addEventListener('click', ev => {
   // (Several selected: a PDF beside them opens its paper.)
   const rk = ev.target.closest('[data-read-key]'), re = rk && BYKEY.get(rk.dataset.readKey);
   if (re) { openPaper(re, re.files[+rk.dataset.read]); return; }
+  // (A chapter, in its book: from the book's details, that book, linked to it yet or not.)
+  const cr = ev.target.closest('[data-ch-read]'), cre = cr && BYKEY.get(cr.dataset.chRead);
+  if (cre) { const m = cr.closest('details'); if (m) m.open = false; const at = BYKEY.get(state.selKey); chReadIn(cre, at && at !== cre && readablePdfs(at).length ? at : null); return; }
   if (ev.target.closest('[data-join]')) { openJoin(pickedEntries()); return; }
   if (ev.target.closest('[data-bulk]')) { openBulk(); return; }
   if (ev.target.closest('[data-bulk-rl]')) { bulkReading(); return; }

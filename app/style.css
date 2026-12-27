@@ -1301,6 +1301,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .row.sel { background: var(--sel); color: var(--sel-text); }
 .row.sel .c-year, .row.sel .c-added, .row.sel .c-venue { color: var(--sel-muted); }
 .row.sel .fileicon { color: var(--sel-text); }
+.row.sel .c-title .ch-count, .row.sel .c-title .in-book { color: var(--sel-text); }
 .row .c-venue { color: var(--muted); font-style: italic; }
 .fileicon { display: inline-flex; padding: 4px; border-radius: 5px; color: var(--muted); }
 @media (hover: hover) { .fileicon:hover { color: var(--accent); } }
@@ -1517,6 +1518,13 @@ button.fileicon { border: 0; background: none; cursor: pointer; }
 .d-chapters .ch-pp { flex: none; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .ch-link.ch-file { display: inline-flex; align-items: center; gap: 5px; align-self: center; border-color: transparent; background: none; padding: 3px 7px; }
 .ch-file .i { width: 15px; height: 15px; }
+/* A chapter's buttons, together: under its title where there's no room. */
+.d-chapters li[data-ch-row] { flex-wrap: wrap; row-gap: 2px; }
+.d-chapters li[data-ch-row] > button { flex: 1 1 170px; }
+.ch-acts { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.ch-acts:empty { display: none; }
+.card .pdf.rd-book { display: inline-grid; place-items: center; }
+.card .pdf.rd-book .i { width: 13px; height: 13px; }
 .d-chapters li.drop-on { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 8px; background: var(--accent-soft); }
 /* A PDF attached to a book: what it is (the book, a chapter, a new one). */
 .wh-file { overflow-wrap: anywhere; }
