@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-26.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-27.01';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1171,6 +1171,7 @@ $('#attachInput').addEventListener('change', ev => {
   const k = ATTACH_TO || state.selKey, file = ev.target.files[0], e = k && BYKEY.get(k);
   ATTACH_TO = null;
   ev.target.value = '';
+  if (file && sheet && sheet.mode === 'chpages') closeSheet();
   if (file && e) attachFile(e, file);
 });
 $('#attachInput').addEventListener('cancel', () => { ATTACH_TO = null; });
@@ -3890,8 +3891,9 @@ detailEl.addEventListener('click', ev => {
     return;
   }
   if (ev.target.closest('[data-pdf-coming]')) { openWaiting(); return; }
-  if (e && ev.target.closest('[data-attach]')) { ATTACH_TO = null; $('#attachInput').click(); return; }
+  if (e && ev.target.closest('[data-attach]')) { if (chAttachFrom(e)) return; ATTACH_TO = null; $('#attachInput').click(); return; }
   const ca = ev.target.closest('[data-ch-attach]');
+  if (gs && ca && BYKEY.get(ca.dataset.chAttach) && chAttachFrom(BYKEY.get(ca.dataset.chAttach), e)) return;
   if (gs && ca) { ATTACH_TO = ca.dataset.chAttach; $('#attachInput').click(); return; }
   const fp = ev.target.closest('[data-find-pdf]');
   if (e && fp) { const d = fp.closest('details'); if (d) d.open = false; findPdf(e, fp.dataset.findPdf); return; }

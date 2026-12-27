@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-26.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-27.01';
 /* ------------------------------------------------------------ link chapters */
 // A chapter is linked to its book by its crossref field (see findChapters).
 // Chapters added before that are linked here, after you've looked:
@@ -385,20 +385,40 @@ async function lcLinkTo(book, chs, instead) {
 }
 
 /* ------------------------------------------------------------ a chapter's pages */
-// Add chapter, for a book whose PDF is here: the chapter's pages (as the
+// Add chapter, and Attach on a chapter, for a book whose PDF is here: the chapter's pages (as the
 // Pages box gives them) found in the book's PDF, by its page labels or else
 // by the printed page numbers on pages near them, and attached to the new
 // chapter as a PDF of their own. The first and last are shown, to check,
 // each moved a page at a time with < > if it isn't right (always, for a
-// scan, whose numbers can't be read).
-const CHP = { book: null, doc: null, bytes: null, from: 0, to: 0, sure: false, seq: 0, t: 0 };
-async function chDoc(book) {
-  if (CHP.book === book.k && CHP.doc) return CHP.doc;
-  const bytes = await getPdfBytes(readablePdfs(book)[0]);
-  const doc = await openPdf(await loadPdfJs(), { data: bytes.slice(0) }).promise;
+// scan, whose numbers can't be read); or the pages given in the boxes, or
+// picked in the PDF's contents, as in Print or export.
+const CHP = { book: null, doc: null, job: null, bytes: null, from: 0, to: 0, sure: false, how: '', pp: null, toc: null, seq: 0, t: 0 };
+// (Opened once for all who ask; again for another book, or after chDocGone.)
+function chDoc(book) {
+  if (CHP.book === book.k && CHP.job) return CHP.job;
+  chDocGone();
+  CHP.book = book.k;
+  const job = CHP.job = (async () => {
+    const bytes = await getPdfBytes(readablePdfs(book)[0]);
+    const doc = await openPdf(await loadPdfJs(), { data: bytes.slice(0) }).promise;
+    if (CHP.job !== job) { closePdf(doc); throw new Error('closed'); }
+    Object.assign(CHP, { doc, bytes });
+    return doc;
+  })();
+  job.catch(() => { if (CHP.job === job) chDocGone(); });
+  return job;
+}
+// (Let go with the panel it was opened for, so highlights made in the book
+// since are in it the next time.)
+function chDocGone() {
   if (CHP.doc) closePdf(CHP.doc);
-  Object.assign(CHP, { book: book.k, doc, bytes });
-  return doc;
+  Object.assign(CHP, { book: null, doc: null, job: null, bytes: null, from: 0, to: 0, pp: null, toc: null });
+}
+function chPdfClose() {
+  CHP.seq++;
+  clearTimeout(CHP.t);
+  chBigClose();
+  chDocGone();
 }
 // The page numbers printed at a page's head or foot.
 async function chNumbers(doc, n) {
@@ -407,11 +427,11 @@ async function chNumbers(doc, n) {
     return (await page.getTextContent()).items.filter(it => /^\d{1,4}$/.test((it.str || '').trim()) && (it.transform[5] > h * 0.86 || it.transform[5] < h * 0.12)).map(it => +it.str.trim());
   } catch (err) { return []; }
 }
-// The PDF page of printed page p: {n, sure}.
+// The PDF page of printed page p: {n, sure, pp}; pp: the printed page of a PDF page, or ''.
 async function chPdfPage(doc, p) {
   const N = doc.numPages;
   const L = await doc.getPageLabels().catch(() => null);
-  if (L && L.some((l, i) => l !== String(i + 1))) { const i = L.indexOf(String(p)); if (i >= 0) return { n: i + 1, sure: true }; }
+  if (L && L.some((l, i) => l !== String(i + 1))) { const i = L.indexOf(String(p)); if (i >= 0) return { n: i + 1, sure: true, pp: n => L[n - 1] || '' }; }
   // (How far the PDF's pages are from the printed ones, as most pages
   // near it show: front matter, a cover.)
   const votes = new Map();
@@ -420,62 +440,169 @@ async function chPdfPage(doc, p) {
   }
   let best = null;
   for (const [off, c] of votes) if (c >= 2 && (!best || c > best[1])) best = [off, c];
-  if (best && p + best[0] >= 1 && p + best[0] <= N) return { n: p + best[0], sure: true };
-  return { n: Math.max(1, Math.min(N, p)), sure: false };
+  if (best && p + best[0] >= 1 && p + best[0] <= N) return { n: p + best[0], sure: true, pp: n => (n - best[0] > 0 ? String(n - best[0]) : '') };
+  return { n: Math.max(1, Math.min(N, p)), sure: false, pp: null };
 }
+// The PDF's contents, each with its pages: all of it (to find a chapter's
+// title in), and what's offered to pick from: its top level, with the
+// chapters of a part in the part's place.
+async function chContents(doc) {
+  const out = (await doc.getOutline().catch(() => null)) || [], all = [];
+  const walk = (items, lvl, up) => items.forEach(o => {
+    if (all.length >= 600) return;
+    const x = { o, up, lvl, kids: !!(o.items && o.items.length), title: String(o.title || '').replace(/\s+/g, ' ').trim() || 'Untitled' };
+    all.push(x);
+    walk(o.items || [], lvl + 1, x);
+  });
+  walk(out, 0, null);
+  for (const x of all) x.from = await outlinePage(doc, x.o);
+  const list = all.filter(x => x.from);
+  list.forEach((x, i) => {
+    const next = list.slice(i + 1).find(y => y.lvl <= x.lvl && y.from >= x.from);
+    x.to = next ? Math.max(x.from, next.from - 1) : doc.numPages;
+  });
+  const few = out.length < 3, part = x => x.lvl === 0 && x.kids && (few || /^(part|section|book)\b/i.test(x.title));
+  return { all: list, picks: list.filter(x => (x.lvl === 0 ? !part(x) : x.lvl === 1 && part(x.up))) };
+}
+// Where the contents have this title (with a chapter's number before it, or not).
+function chInContents(toc, title) {
+  const t = lcNorm(title), m = lcMain(title);
+  if (t.length < 4) return null;
+  const names = x => [x.title, x.title.replace(/^(chapter\s+)?(\d+|[ivxl]+)[.:]?\s+/i, '')];
+  return toc.all.find(x => names(x).some(v => lcNorm(v) === t)) || (m.length > 7 && toc.all.find(x => names(x).some(v => lcMain(v) === m))) || null;
+}
+// The boxes, what's said of them, the contents and the two pages.
+const chPagesHTML = st => `<div class="sp-range" id="chRng" hidden><span class="sp-unit">PDF pages</span><input id="chFrom" type="text" inputmode="numeric" autocomplete="off" aria-label="First page">` +
+  `<span class="sp-of">to</span><input id="chTo" type="text" inputmode="numeric" autocomplete="off" aria-label="Last page"><span class="sp-of" id="chOf"></span></div>` +
+  `<p class="ch-pdf-st" id="chPdfSt" aria-live="polite">${st}</p><div class="sp-picks" id="chPicks" hidden></div><div class="ch-pdf-ends" id="chPdfEnds" hidden></div>`;
+const CH_GIVE = 'Give the chapter\u2019s pages, and they\u2019re found in the book\u2019s PDF. Or <button type="button" class="ch-pdf-open" data-chp-open>choose them</button>.';
+// Attach on a chapter whose book has a PDF: its pages from there, or a file.
+// False if it has none (the file's asked for straight away).
+function chAttachFrom(c, book) {
+  book = book || BYKEY.get(CHAPTER_OF.get(c.k));
+  if (!book || c.ib || book.k === c.k || !readablePdfs(book).length) return false;
+  chPdfClose();
+  sheet = { mode: 'chpages', entry: c, chBook: book.k };
+  const pp = c.f.pages ? 'pp. ' + c.f.pages.replace(/[{}]/g, '').replace(/-+/g, '\u2013') : '';
+  showSheet(sheetHead('Attach a PDF', 'Attach') + `<p class="ch-for">${esc(c.f.title || c.k)}</p><p class="sheet-note ch-for-in">${esc([book.f.title || book.k, pp].filter(Boolean).join(' \u00b7 '))}</p>` +
+    `<fieldset class="fld grp-fieldset ch-pages"><legend>Pages from the book\u2019s PDF</legend>${chPagesHTML('')}</fieldset>` +
+    `<div class="ch-own"><span>Have it as a PDF of its own?</span><button type="button" class="btn" data-chp-file>Choose a file\u2026</button></div>`, 'Attach');
+  $('#sheet').classList.add('head-mode', 'compact', 'pop');
+  chPdfFind();
+  return true;
+}
+async function chAttachPages() {
+  const s = sheet;
+  if (!chPdfWanted()) { sheetMsg('Give the chapter\u2019s first and last pages.', true); return; }
+  chGo(false);
+  sheetMsg('Taking the chapter\u2019s pages from the book\u2019s PDF\u2026');
+  let file;
+  try { file = await chPdfFile(s.entry.f.title); } catch (err) { if (sheet === s) { chGo(true); sheetMsg('Couldn\u2019t take the pages from the book\u2019s PDF: ' + errText(err), true); } return; }
+  if (sheet !== s) return;
+  closeSheet();
+  const c = BYKEY.get(s.entry.k);
+  if (!c) { toast('That chapter isn\u2019t in your library now.', 4000); return; }
+  attachFile(c, file, true);
+}
+function chGo(on) { if (sheet && sheet.mode === 'chpages') [$('#sheetSave'), $('#sheetBody .sheet-go')].forEach(b => { if (b) b.disabled = !on; }); }
 function chPdfSetup(book) {
+  chPdfClose();
   sheet.chBook = book.k;
   const fld = $('#addPdf').closest('.fld');
   fld.insertAdjacentHTML('beforebegin', `<div class="fld ch-pdf" id="chPdf"><label>From the book</label><div class="ch-pdf-in">` +
     `<label class="check"><input type="checkbox" id="chPdfOn" checked>Attach its pages from the book\u2019s PDF</label>` +
-    `<p class="ch-pdf-st" id="chPdfSt">Give the chapter\u2019s pages, and they\u2019re found in the book\u2019s PDF.</p>` +
-    `<div class="ch-pdf-ends" id="chPdfEnds" hidden></div></div></div>`);
+    chPagesHTML(CH_GIVE) + `</div></div>`);
   const pages = $('#sheetBody [data-field="pages"]');
   if (pages && pages.value) chPdfFind();
 }
+// The chapter's printed pages, [first, last], or null ("327--45" as 327 to 345).
 const chRange = () => {
-  const v = ($('#sheetBody [data-field="pages"]') || {}).value || '';
+  const v = sheet && sheet.mode === 'chpages' ? sheet.entry.f.pages || '' : ($('#sheetBody [data-field="pages"]') || {}).value || '';
   const m = /(\d+)\s*(?:[-\u2013\u2014]+\s*(\d+))?/.exec(v);
-  return m ? [+m[1], +(m[2] || m[1])] : null;
+  if (!m) return null;
+  const a = m[1], b = m[2] || a, z = b.length < a.length ? a.slice(0, a.length - b.length) + b : b;
+  return +z >= +a ? [+a, +z] : null;
 };
-async function chPdfFind() {
-  const s = sheet, seq = ++CHP.seq, st = $('#chPdfSt'), r = chRange(), book = s && BYKEY.get(s.chBook);
+// (open: with no pages given, the PDF opened all the same, to choose them.)
+async function chPdfFind(open) {
+  const s = sheet, seq = ++CHP.seq, st = $('#chPdfSt'), r = chRange(), book = s && BYKEY.get(s.chBook), attach = s && s.mode === 'chpages';
   if (!st || !book) return;
-  if (!r || r[1] < r[0]) { st.textContent = 'Give the chapter\u2019s pages, and they\u2019re found in the book\u2019s PDF.'; $('#chPdfEnds').hidden = true; CHP.from = CHP.to = 0; return; }
-  st.textContent = 'Finding pp. ' + r[0] + '\u2013' + r[1] + ' in the book\u2019s PDF\u2026';
+  chGo(false);
+  if (!r && !attach && !open) { CHP.from = CHP.to = 0; if (CHP.doc) chPdfShow(); else st.innerHTML = CH_GIVE; return; }
+  st.textContent = r ? 'Finding pp. ' + r[0] + '\u2013' + r[1] + ' in the book\u2019s PDF\u2026' : 'Opening the book\u2019s PDF\u2026';
   try {
-    const doc = await chDoc(book);
-    const a = await chPdfPage(doc, r[0]);
+    const doc = await chDoc(book), N = doc.numPages;
+    const toc = CHP.toc || await chContents(doc), a = await chPdfPage(doc, r ? r[0] : Math.round(N / 2));
     if (seq !== CHP.seq || sheet !== s) return;
+    Object.assign(CHP, { toc, pp: a.pp, from: 0, to: 0, sure: a.sure, how: '' });
+    const t = (!r || !a.sure) && chInContents(toc, attach ? s.entry.f.title || '' : ($('#sheetBody [data-field="title"]') || {}).value || '');
+    if (t) Object.assign(CHP, { from: t.from, to: r ? Math.min(N, t.from + (r[1] - r[0])) : t.to, sure: true, how: 'toc' });
     // (A PDF shorter than the chapter's pages, read as they are: not the
     // whole book, it seems.)
-    if (!a.sure && r[0] > doc.numPages) {
-      CHP.from = CHP.to = 0;
-      $('#chPdfEnds').hidden = true;
-      st.textContent = 'The book\u2019s PDF has only ' + doc.numPages + ' pages, so pp. ' + r[0] + '\u2013' + r[1] + ' aren\u2019t in it. The chapter is added without a PDF.';
-      $('#chPdfOn').checked = false;
-      return;
+    else if (r && !a.sure && r[0] > N) {
+      CHP.how = 'short';
+      if (!attach) $('#chPdfOn').checked = false;
     }
     // (The last page: as far on as the chapter is long, from the first.)
-    Object.assign(CHP, { from: a.n, to: Math.min(doc.numPages, a.n + (r[1] - r[0])), sure: a.sure });
+    else if (r) Object.assign(CHP, { from: a.n, to: Math.min(N, a.n + (r[1] - r[0])) });
     chPdfShow();
   } catch (err) {
-    if (seq === CHP.seq && sheet === s) { st.textContent = 'The book\u2019s PDF couldn\u2019t be read (' + errText(err) + '); the chapter is added without it.'; $('#chPdfOn').checked = false; }
+    if (seq !== CHP.seq || sheet !== s) return;
+    st.textContent = 'The book\u2019s PDF couldn\u2019t be read (' + errText(err) + ')' + (attach ? '. You can still choose a file.' : '; the chapter is added without it.');
+    if (!attach) $('#chPdfOn').checked = false;
   }
 }
-function chPdfShow() {
+// (typing: the boxes left as they're being written.)
+function chPdfShow(typing) {
   const st = $('#chPdfSt'), ends = $('#chPdfEnds');
-  if (!st) return;
-  const r = chRange(), N = CHP.doc.numPages;
-  st.innerHTML = (r ? 'pp. ' + r[0] + '\u2013' + r[1] + ': ' : '') + 'PDF pages <b>' + CHP.from + '\u2013' + CHP.to + '</b> of ' + N +
-    (CHP.sure ? '. Check the first and last.' : '. <span class="ch-guess">A guess (the page numbers couldn\u2019t be read): check the first and last.</span>');
+  if (!st || !CHP.doc) return;
+  const r = chRange(), N = CHP.doc.numPages, on = !!CHP.from, n = CHP.to - CHP.from + 1;
+  $('#chRng').hidden = false;
+  $('#chOf').textContent = 'of ' + N;
+  if (!typing) { $('#chFrom').value = CHP.from || ''; $('#chTo').value = CHP.to || ''; }
+  const p1 = on && CHP.pp ? CHP.pp(CHP.from) : '', p2 = p1 && CHP.pp(CHP.to), count = n + (n === 1 ? ' page' : ' pages');
+  const picks = (CHP.toc && CHP.toc.picks.length > 1 && CHP.toc.picks) || [];
+  st.innerHTML = !on ? (CHP.how === 'short' ? 'The book\u2019s PDF has only ' + N + ' pages, so pp. ' + r[0] + '\u2013' + r[1] + ' aren\u2019t in it.' + ($('#chPdfOn') ? ' The chapter is added without a PDF.' : '')
+      : CHP.how === 'bad' ? 'Type page numbers, like 12 to 20.' : picks.length ? 'Pick it in Contents, or give its pages.' : 'Give its first and last pages.')
+    : !CHP.sure ? '<span class="ch-guess">A guess (the page numbers couldn\u2019t be read): check the first and last.</span>'
+    : p1 && p2 ? 'Printed ' + (p1 === p2 ? 'page <b>' + esc(p1) : 'pages <b>' + esc(p1) + '\u2013' + esc(p2)) + '</b> \u00b7 ' + count
+    : (CHP.how === 'toc' ? 'Found in the PDF\u2019s contents \u00b7 ' : '') + count;
+  const i = picks.findIndex(x => x.from === CHP.from && x.to === CHP.to), box = $('#chPicks');
+  const at = x => { const a = CHP.pp && CHP.pp(x.from), b = a && CHP.pp(x.to); return a && b ? (a === b ? 'p. ' + a : 'pp. ' + a + '\u2013' + b) : x.from === x.to ? String(x.from) : x.from + '\u2013' + x.to; };
+  box.hidden = !picks.length;
+  box.innerHTML = !picks.length ? '' : `<details class="menu sp-ch"><summary class="btn sp-pick" aria-label="Contents"><span class="sp-ch-t">${i >= 0 ? esc(picks[i].title) : 'Contents'}</span><small class="sp-ch-p">${i >= 0 ? esc(at(picks[i])) : ''}</small>${ICON.chev}</summary>` +
+    `<div class="menu-list" role="menu">` + picks.map((x, j) => `<button type="button" role="menuitem" class="mi${j === i ? ' cur' : ''}" data-chp-pick="${j}"><span class="sp-ch-name">${esc(x.title)}</span><small>${esc(at(x))}</small></button>`).join('') + `</div></details>`;
   const end = (k, label, n) => `<div class="ch-end"><button type="button" class="ch-th" data-chp-th="${k}" data-chp-big="${k}" title="See it full size" aria-label="${label}: see it full size"></button><span class="ch-end-l">${label}</span>` +
     `<span class="ch-step"><button type="button" class="btn" data-chp="${k}:-1" aria-label="${label}: a page earlier">\u2039</button><b>${n}</b><button type="button" class="btn" data-chp="${k}:1" aria-label="${label}: a page later">\u203a</button></span></div>`;
-  ends.innerHTML = end('from', 'First page', CHP.from) + end('to', 'Last page', CHP.to);
-  ends.hidden = false;
-  ['from', 'to'].forEach(k => chThumb(CHP[k], ends.querySelector(`[data-chp-th="${k}"]`)));
-  if ($('#chBig')) chBig(CHP.big);
+  ends.hidden = !on;
+  ends.innerHTML = on ? end('from', 'First page', CHP.from) + end('to', 'Last page', CHP.to) : '';
+  if (on) ['from', 'to'].forEach(k => chThumb(CHP[k], ends.querySelector(`[data-chp-th="${k}"]`)));
+  if (on && $('#chBig')) chBig(CHP.big);
+  chGo(on);
 }
+// The pages chosen by hand: no longer a guess.
+function chSet(from, to, typing) {
+  clearTimeout(CHP.t);
+  Object.assign(CHP, { from, to, sure: true, how: from ? '' : 'bad' });
+  if ($('#chPdfOn') && from) $('#chPdfOn').checked = true;
+  chPdfShow(typing);
+}
+// The boxes, read; done: finished with (one that comes before the other
+// turned round, and what's off the end brought back).
+function chTyped(done) {
+  if (!CHP.doc || !$('#chFrom')) return;
+  const a = $('#chFrom').value, b = $('#chTo').value;
+  if (a === String(CHP.from || '') && b === String(CHP.to || '')) return;
+  const r = pageRange(a, b, CHP.doc.numPages);
+  if (r.bad || (r.swapped && !done)) chSet(0, 0, true); else chSet(r.from, r.to, !done);
+}
+$('#sheetBody').addEventListener('input', ev => {
+  if (!sheet || !sheet.chBook || !/^ch(From|To)$/.test(ev.target.id)) return;
+  chGo(true);
+  clearTimeout(CHP.t);
+  CHP.t = setTimeout(() => chTyped(false), 400);
+});
+$('#sheetBody').addEventListener('change', ev => { if (sheet && sheet.chBook && /^ch(From|To)$/.test(ev.target.id)) chTyped(true); });
 async function chThumb(n, el, w) {
   const doc = CHP.doc;
   try {
@@ -534,26 +661,34 @@ document.addEventListener('keydown', ev => {
 }, true);
 function chStep(spec) {
   const [k, d] = spec.split(':'), N = CHP.doc.numPages;
-  CHP[k] = Math.max(1, Math.min(N, CHP[k] + +d));
-  if (CHP.from > CHP.to) { if (k === 'from') CHP.to = CHP.from; else CHP.from = CHP.to; }
-  chPdfShow();
+  let { from, to } = CHP;
+  if (k === 'from') { from = Math.max(1, Math.min(N, from + +d)); to = Math.max(from, to); } else { to = Math.max(1, Math.min(N, to + +d)); from = Math.min(from, to); }
+  chSet(from, to);
 }
 $('#sheetBody').addEventListener('click', ev => {
+  if (sheet && sheet.chBook) {
+    if (ev.target.closest('[data-chp-open]')) { chPdfFind(true); return; }
+    // (The panel stays till a file is chosen: see #attachInput.)
+    if (ev.target.closest('[data-chp-file]')) { ATTACH_TO = sheet.entry.k; $('#attachInput').click(); return; }
+    const p = CHP.toc && ev.target.closest('[data-chp-pick]'), x = p && CHP.toc.picks[+p.dataset.chpPick];
+    if (x) { chSet(x.from, x.to); const m = $('#chPicks summary'); if (m) m.focus(); return; }
+  }
   const big = sheet && sheet.chBook && CHP.doc && ev.target.closest('[data-chp-big]');
   if (big) { chBig(big.dataset.chpBig); return; }
   const b = sheet && sheet.chBook && ev.target.closest('[data-chp]');
   if (!b || !CHP.doc) return;
   chStep(b.dataset.chp);
 });
-const chPdfWanted = () => !!(sheet && sheet.chBook && CHP.doc && CHP.from && $('#chPdfOn') && $('#chPdfOn').checked);
-// The pages, as a PDF of their own (pdf-lib).
-async function chPdfFile() {
-  const PL = await loadPdfLib();
-  const src = await PL.PDFDocument.load(CHP.bytes, { ignoreEncryption: true }), out = await PL.PDFDocument.create();
-  const idx = [];
-  for (let i = CHP.from; i <= CHP.to; i++) idx.push(i - 1);
-  (await out.copyPages(src, idx)).forEach(p => out.addPage(p));
-  return new File([await out.save()], 'chapter.pdf', { type: 'application/pdf' });
+function chPdfWanted() {
+  if (!sheet || !sheet.chBook || !CHP.doc || ($('#chPdfOn') && !$('#chPdfOn').checked)) return false;
+  chTyped(true);
+  return !!CHP.from;
+}
+// The pages, as a PDF of their own (as Print or export makes them: with
+// their marks, and nothing else of the book).
+async function chPdfFile(title) {
+  const name = String(title || '').replace(/[{}\\/:*?"<>|]/g, '').trim().slice(0, 80) || 'chapter';
+  return new File([await pagesPdf(CHP.bytes, CHP.from, CHP.to)], name + '.pdf', { type: 'application/pdf' });
 }
 
 /* ------------------------------------------------------------ suggested chapters */
@@ -597,14 +732,8 @@ async function chFromOutline(book) {
   // (The top level; or, if it's just a few parts, the chapters in them.)
   let items = out.filter(o => o.title && !CH_SKIP.test(o.title.trim()));
   if (items.length < 3 && items.some(o => o.items && o.items.length)) items = items.flatMap(o => (o.items && o.items.length ? o.items : [o])).filter(o => o.title && !CH_SKIP.test(o.title.trim()));
-  const at = async o => {
-    try {
-      const d = typeof o.dest === 'string' ? await doc.getDestination(o.dest) : o.dest;
-      return d && d[0] ? (await doc.getPageIndex(d[0])) + 1 : null;
-    } catch (err) { return null; }
-  };
   const starts = [];
-  for (const o of items) starts.push(await at(o));
+  for (const o of items) starts.push(await outlinePage(doc, o));
   const res = [];
   for (let i = 0; i < items.length; i++) {
     const a = starts[i];

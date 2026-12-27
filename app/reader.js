@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-26.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.01';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -10006,6 +10006,13 @@ async function spPrintedRange(r) {
   return { a: a.page, b: b.page };
 }
 const spPP = pr => pr.a === pr.b ? 'p. ' + pr.a : 'pp. ' + pr.a + '\u2013' + pr.b;
+// The page an entry of the PDF's outline goes to, or 0.
+async function outlinePage(doc, it) {
+  try {
+    const d = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
+    return !Array.isArray(d) || d[0] == null ? 0 : typeof d[0] === 'object' ? (await doc.getPageIndex(d[0])) + 1 : Number.isInteger(d[0]) ? d[0] + 1 : 0;
+  } catch (err) { return 0; }
+}
 // The book's chapters (the entry's, or the book it's a chapter of), each
 // found in the PDF by its printed pages; else the PDF's contents.
 async function spFindPicks() {
@@ -10034,11 +10041,7 @@ async function spFindPicks() {
   if (items.length === 1 && items[0].items && items[0].items.length > 1) items = items[0].items;
   const starts = [];
   for (const it of items.slice(0, 300)) {
-    let p = 0;
-    try {
-      const d = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
-      if (Array.isArray(d) && d[0] != null) p = typeof d[0] === 'object' ? (await doc.getPageIndex(d[0])) + 1 : Number.isInteger(d[0]) ? d[0] + 1 : 0;
-    } catch (err) { p = 0; }
+    const p = await outlinePage(doc, it);
     if (p >= 1 && p <= N) starts.push({ title: String(it.title || '').trim() || 'Untitled', from: p });
   }
   starts.sort((a, b) => a.from - b.from);
@@ -10067,9 +10070,9 @@ async function spPicksHTML() {
 }
 // The range typed: "61" and "83", or "61-83" in the first box; kept to the
 // PDF's pages, a backwards one turned round, an empty "to" one page.
-function spRead() {
-  const N = SP.N, num = v => /^\s*\d+\s*$/.test(v) ? +v : null;
-  let a = $('#spFrom').value, b = $('#spTo').value;
+const spRead = () => pageRange($('#spFrom').value, $('#spTo').value, SP.N);
+function pageRange(a, b, N) {
+  const num = v => /^\s*\d+\s*$/.test(v) ? +v : null;
   const m = /^\s*(\d+)\s*[-\u2013\u2014:]+\s*(\d+)\s*$/.exec(a);
   if (m) { a = m[1]; b = m[2]; }
   const x0 = num(a), y0 = String(b).trim() === '' ? x0 : num(b);
