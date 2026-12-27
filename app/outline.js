@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/outline.js'] = '2026-12-27.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/outline.js'] = '2026-12-27.03';
 /* -------------------------------------------------------- outline editor */
 // In the sidebar's Outline tab: Edit the outline (the PDF's own, or the one
 // made from its printed Contents), or Make one afresh: from the Contents
@@ -449,12 +449,13 @@ async function oleMake(kind) {
   try {
     let items = [], from = '';
     if (kind === 'toc') {
-      // The Contents on the page you're on; or else the one found in the
-      // first pages.
+      // The Contents on the page you're on, if it is one; or else the one
+      // found in the first pages (all of it, when you're part way through).
       const n = V.viewer.currentPageNumber;
       body.innerHTML = `<p class="v-side-note">Reading the Contents\u2026</p>`;
-      let made = await printedContents(doc, null, n);
-      if (!made || !made.items.length) made = await printedContents(doc, null);
+      const found = await printedContents(doc, null);
+      let made = found && n >= found.from && n <= found.to ? found : await printedContents(doc, null, n);
+      if (!made || !made.items.length) made = found;
       if (doc !== V.doc) return;
       if (!made || !made.items.length) {
         // (Many papers, and some books, have none: the headings instead.)

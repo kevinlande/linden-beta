@@ -2,33 +2,62 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/contents.js'] = '2026-12-27.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/contents.js'] = '2026-12-27.03';
 /* ---- an outline from the printed Contents */
 // For a PDF with no outline of its own: its Contents page (in the first 25
 // pages, perhaps running over several) read line by line: each entry, its
 // page number at the end (roman for the front matter); lines without one,
 // such as "CHAPTER 2. DEFINITION OF OBSERVER", heading what follows. The
 // printed pages are found in the PDF by its page labels, if it has them,
-// or else by the page numbers printed at the top or foot of its pages (or
-// failing that, by finding the first entry's title). Kept on this device.
+// or else by the page numbers printed at the top or foot of its pages, near
+// each entry's own (or failing that, by finding the first entry's title).
+// Kept on this device.
 const TOC_CACHE = store.get('tocMade', {});
 // A page's text as lines, top to bottom (down the left column, then the
 // right, when there are two), each with where it starts, from its
 // column's left edge too (rx).
 async function pageLines(doc, n) {
-  const rows = (await pageRows(await doc.getPage(n))).sort((a, b) => a.col - b.col || b.y - a.y);
+  let rows = (await pageRows(await doc.getPage(n))).sort((a, b) => a.col - b.col || b.y - a.y);
+  if (rows.some(r => r.col === 1) && !tocTwoCols(rows)) rows = tocOneCol(rows);
   const left = [Infinity, Infinity];
   rows.forEach(r => { left[r.col] = Math.min(left[r.col], r.x); });
   return rows.map(r => ({ x: r.x, rx: r.x - left[r.col], col: r.col, text: r.text }));
 }
+// Two columns, or titles with their page numbers lined up at the right
+// edge? The gap before those looks like a gutter; but in a Contents in two
+// columns, each has entries of its own, with their numbers.
+function tocTwoCols(rows) {
+  const own = c => rows.filter(r => r.col === c && /[A-Za-z]{3}.*\s[\dIl]{1,3}$/.test(r.text)).length;
+  return own(0) >= 3 && own(1) >= 3 && own(0) >= rows.filter(r => r.col === 0).length * 0.3;
+}
+// The halves of each line put together again; and a number by itself (a
+// scan slightly askew) with the nearest line, if that has none.
+function tocOneCol(rows) {
+  const whole = [], out = [];
+  for (const r of rows.slice().sort((a, b) => b.y - a.y || a.x - b.x)) {
+    const q = whole[whole.length - 1];
+    if (q && q.y === r.y) q.text += ' ' + r.text; else whole.push(Object.assign({}, r, { col: 0 }));
+  }
+  const wants = r => r && /[A-Za-z]{3}/.test(r.text) && !/\d$/.test(r.text);
+  whole.forEach((r, i) => {
+    if (/\d/.test(r.text) && /^[\dIlJ|\]\u00b0\s]{1,5}$/.test(r.text)) {
+      const up = out[out.length - 1], down = whole[i + 1], near = (r.size || 10) * 0.7;
+      const du = wants(up) ? up.y - r.y : Infinity, dd = wants(down) ? r.y - down.y : Infinity;
+      if (Math.min(du, dd) < near) { const to = du <= dd ? up : down; to.text += ' ' + r.text; return; }
+    }
+    out.push(r);
+  });
+  return out;
+}
 const romanValue = s => { const v = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }; let n = 0; for (let i = 0; i < s.length; i++) { const a = v[s[i]], b = v[s[i + 1]] || 0; n += a < b ? -a : a; } return n; };
 const TOC_HEAD = /^(table ?of ?)?contents$/i;
-// (The page number: in figures, OCR's misreadings of them too, as "4]" or
-// "l6"; or in roman numerals, small or capital.)
-const TOC_ENTRY = /^(.*?\S)(?:\s*[.\u00b7\u2026_]{2,}\s*|\s+)(\d[\dIl|\]]{0,3}|[Il|\]]\d{1,3}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8})$/;
-const tocNum = n => /\d/.test(n) ? n.replace(/[Il|\]]/g, '1') : n.toLowerCase();
+// (Spaces taken out: "C O N T E N T S" too.)
+const tocIsHead = t => TOC_HEAD.test(t.replace(/\s+/g, ''));
+const ROMAN = /^(?=.)(xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
 // "2.3 Title": a section numbered within a chapter (depth 1).
 const TOC_NUMBERED = /^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+\S/;
+// An entry that starts with a number of its own, so not the rest of another.
+const TOC_OWN = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}[.:)]?\s+\S|\u00a7\s?\d|(?:chapter|part|appendix)\s+[\dA-Z]|[IVX]{1,5}[.:]\s)/i;
 // (A line starting "Chapter", "Part", "Appendix"... is a heading if it's
 // short: a long one is an entry's title running over two lines.)
 const tocHeading = t => (/^(chapter|part|book|section|appendix|appendices)\b/i.test(t) && t.split(/\s+/).length <= 6) || ((l => l.length >= 4 && l.replace(/[^A-Z]/g, '').length / l.length > 0.7)(t.replace(/[^A-Za-z]/g, '')));
@@ -40,31 +69,74 @@ const tocClean = t => t
   .replace(TOC_SPECK, '')
   .replace(/\b(section|chapter|part|book|lecture|essay)\s*([IVXl1|\]\[!]{1,6})(?=[\s.:]|$)/gi, (m, w, n) => /^\d+$/.test(n) ? m : w + ' ' + n.replace(/[l1|\]\[!]/g, 'I'))
   .trim();
-// A page number OCR read partly as letters ("a7" for 47): figures, if
-// every letter is one often read for a figure, and there's a figure in it.
-const TOC_DIGIT = { a: '4', A: '4', s: '5', S: '5', o: '0', O: '0', b: '6', B: '8', g: '9', q: '9', z: '2', Z: '2', l: '1', I: '1', t: '7', T: '7' };
-const tocDigits = text => {
-  const m = /^(.*\S)\s+([0-9A-Za-z]{2,4})$/.exec(text);
-  if (!m || !/\d/.test(m[2]) || /^\d+$/.test(m[2]) || ![...m[2]].every(c => /\d/.test(c) || TOC_DIGIT[c])) return null;
-  return { text: m[1] + ' ' + [...m[2]].map(c => TOC_DIGIT[c] || c).join(''), was: m[2] };
-};
+// What the page number at a line's end could be: [{title, num, v, cost}],
+// v rising through the book, the front matter's (roman) before 1. In
+// figures; or in OCR's misreadings of them, letters often read for a figure
+// ("a7" for 47, "J39" for 139) or a number set apart ("2 1 5" for 215); or
+// in roman numerals. The likelier, the less the cost: which one it is, the
+// entries around it say (tocPick).
+const TOC_DIGIT = { a: 4, A: 4, s: 5, S: 5, o: 0, O: 0, Q: 0, '\u00b0': 0, b: 6, B: 8, g: 9, q: 9, z: 2, Z: 2, l: 1, I: 1, i: 1, J: 1, j: 1, '|': 1, ']': 1, '[': 1, '!': 1, t: 7, T: 7 };
+function tocReadings(text, N) {
+  const t = text.replace(/[\s,.;:]+$/, ''), words = [...t.matchAll(/\S+/g)], out = [];
+  for (let k = 1; k <= Math.min(4, words.length); k++) {
+    const part = words.slice(-k), first = part[0][0];
+    // (Without the dots that lead to it, "Introduction....7".)
+    const s = part.map(m => m[0]).join('').replace(/^.*[.\u00b7\u2026_]{2,}/, '').replace(/^[.\u00b7\u2026_,~*\u2022-]+/, '');
+    if (!s || (k > 1 && (s.length > 4 || part.some(m => m[0].length > 3)))) break;
+    const title = (t.slice(0, part[0].index) + (k === 1 ? first.slice(0, -s.length) : '')).replace(/[\s.\u00b7\u2026_,~*\u2022-]+$/, '');
+    // (A figure left at the end of the title: likelier part of the number.)
+    const left = /[a-z?!'"\u2019\u201d)] \d$/i.test(title) && !/^(part|chapter|section|appendix)\s\d$/i.test(title) ? 0.2 : 0;
+    const add = (num, v, cost) => { if (/[A-Za-z]{2}|\d/.test(title)) out.push({ title, num: String(num), v, cost: cost + left }); };
+    if (k === 1 && ROMAN.test(s) && !/\b(part|chapter|book|volume|section|appendix)$/i.test(title)) add(s.toLowerCase(), romanValue(s.toLowerCase()) - 1000, /^[A-Z]/.test(s) ? 0.3 : 0.1);
+    if (/^\d{1,4}$/.test(s)) { if (+s && +s <= N + 400) add(+s, +s, (k - 1) * 0.12); }
+    else if (s.length <= 4 && [...s].every(c => /\d/.test(c) || c in TOC_DIGIT) && (/\d/.test(s) || /^[Il|]{1,3}$/.test(s))) {
+      const v = +[...s].map(c => (c in TOC_DIGIT ? TOC_DIGIT[c] : c)).join('');
+      if (v && v <= N + 400) add(v, v, 0.15 + 0.12 * s.replace(/\d/g, '').length + (k - 1) * 0.12);
+    }
+    if (![...first].every(c => /[\d.,]/.test(c) || c in TOC_DIGIT)) break;
+  }
+  // (Not "Volume 2" at the head of the page, or "Chapter 3" by itself.)
+  return out.filter(r => !/\b(volume|vol)$/i.test(r.title) && !/^(part|chapter|section|appendix|figure|table|lecture|essay)$/i.test(r.title));
+}
+const tocIsEntry = (text, N) => tocReadings(text, N).some(r => r.title.replace(/[^A-Za-z]/g, '').length >= 3);
+// Of each entry's readings (its can), the ones that make the longest list
+// of pages that only go up: a Contents does. Those that fit nowhere in it
+// have none.
+function tocPick(raw) {
+  const st = [];
+  raw.forEach((r, i) => (r.can || []).forEach(c => st.push({ i, c, w: 1 - c.cost, best: 1 - c.cost, from: null })));
+  let end = null;
+  st.forEach((s, k) => {
+    for (let q = 0; q < k; q++) {
+      const p = st[q];
+      if (p.i >= s.i || p.c.v > s.c.v) continue;
+      // (A long way at once: likelier a misreading.)
+      const got = p.best + s.w - (s.c.v - p.c.v > 150 && p.c.v > 0 ? 0.4 : 0);
+      if (got > s.best) { s.best = got; s.from = p; }
+    }
+    if (!end || s.best > end.best) end = s;
+  });
+  for (; end; end = end.from) raw[end.i].pick = end.c;
+}
 // (at: the Contents start on that page, said so, rather than found.)
 async function printedContents(doc, fileId, at) {
   if (at) fileId = null;
-  // (v5: read again since OCR's misreadings were tidied, and printed
-  // pages ahead of the PDF's counted.)
-  const ck = 'v5:' + (fileId || '') + ':' + doc.numPages;
+  // (v6: read again since page numbers at the right edge were taken for a
+  // column.)
+  const ck = 'v6:' + (fileId || '') + ':' + doc.numPages;
   if (fileId && TOC_CACHE[ck]) return TOC_CACHE[ck];
   const N = doc.numPages, lines = {};
   const read = async n => (lines[n] = lines[n] || await pageLines(doc, n));
   // The Contents page, and the pages of it that follow.
   let from = at || 0;
-  // (Spaces taken out: "C O N T E N T S" too.)
-  for (let n = 1; n <= Math.min(25, N) && !from; n++) if ((await read(n)).some(l => TOC_HEAD.test(l.text.replace(/\s+/g, '')))) from = n;
+  for (let n = 1; n <= Math.min(25, N) && !from; n++) if ((await read(n)).some(l => tocIsHead(l.text))) from = n;
   if (!from) return null;
   let to = from;
   for (let n = from + 1; n <= Math.min(from + 8, N); n++) {
-    if ((await read(n)).filter(l => TOC_ENTRY.test(l.text)).length >= 3) to = n; else break;
+    const ls = await read(n), k = ls.filter(l => tocIsEntry(l.text, N)).length;
+    // (Not a list of figures after it, with pages of its own.)
+    if (k < 3 || k < ls.length * 0.12 || ls.slice(0, 4).some(l => /^(list of )?(figures|tables|illustrations|plates|maps)\b/i.test(l.text) && !/\d$/.test(l.text))) break;
+    to = n;
   }
   // Lines on every page, as a running head or a scan's "Copyrighted
   // Material": on two or more of the pages around the Contents, or twice on
@@ -75,7 +147,7 @@ async function printedContents(doc, fileId, at) {
   for (let n = from; n <= to; n++) {
     const on = new Map();
     for (const l of await read(n)) { const t = l.text.trim().toLowerCase(); on.set(t, (on.get(t) || 0) + 1); }
-    on.forEach((k, t) => { if (k >= 2 && !TOC_ENTRY.test(t)) twice.add(t); });
+    on.forEach((k, t) => { if (k >= 2 && !tocIsEntry(t, N)) twice.add(t); });
   }
   const repeated = l => { const t = l.text.trim().toLowerCase(); return (seen.get(t) || 0) >= 2 || twice.has(t); };
   // The entries.
@@ -83,23 +155,42 @@ async function printedContents(doc, fileId, at) {
   for (let n = from; n <= to; n++) {
     // (Not the heading, page numbers, or running heads such as "viii CONTENTS".)
     const ls = (await read(n)).filter(l => !TOC_HEAD.test(l.text.replace(/^(\d{1,4}|[ivxlc]{1,7})\s+|\s+(\d{1,4}|[ivxlc]{1,7})$/gi, '').replace(/\s+/g, '')) && !/^\d{1,4}$|^[ivxlc]{1,6}$/i.test(l.text) && !repeated(l)
-      // (Nor a speck read as a letter or mark on a line of its own.)
-      && /\w\W*\w/.test(l.text));
+      // (Nor a speck read as a letter or mark on a line of its own; nor
+      // which volume it is.)
+      && /\w\W*\w/.test(l.text) && !/^vol(ume|\.)?\s*\S{1,4}$/i.test(l.text));
     for (let i = 0; i < ls.length; i++) {
-      const l = ls[i], fix = !TOC_ENTRY.test(l.text) && tocDigits(l.text), m = TOC_ENTRY.exec(fix ? fix.text : l.text);
-      if (m && !(/^[ivxlcdm]+$/.test(tocNum(m[2])) && /\b(part|chapter|book|volume)$/i.test(m[1]))) { raw.push({ title: tocClean(m[1].replace(/[\s.\u00b7\u2026_]+$/, '')), num: tocNum(m[2]), x: l.x, rx: l.rx, col: l.col, was: fix ? fix.was : null, line: l.text, speck: TOC_SPECK.test(l.text) }); continue; }
-      if (tocHeading(l.text)) { raw.push({ title: tocClean(l.text), num: null, x: l.x, rx: l.rx, col: l.col, head: true, speck: TOC_SPECK.test(l.text) }); continue; }
-      // (A title over two lines, its page number on the second.)
-      const next = ls[i + 1], nm = next && TOC_ENTRY.exec(next.text);
-      if (nm && !tocHeading(next.text)) { raw.push({ title: tocClean(l.text) + ' ' + nm[1].replace(/[\s.\u00b7\u2026_]+$/, ''), num: tocNum(nm[2]), x: l.x, rx: l.rx, col: l.col }); i++; }
+      const l = ls[i], can = tocReadings(l.text, N), at = { x: l.x, rx: l.rx, col: l.col, line: l.text, at: i, speck: TOC_SPECK.test(l.text) };
+      if (can.length) { raw.push(Object.assign(at, { can })); continue; }
+      const next = ls[i + 1];
+      // (A heading over two lines, "Part III Reference" and "and Thought 201".)
+      if (tocHeading(l.text) && !(next && /^[a-z]{2}/.test(next.text) && tocReadings(next.text, N).length)) { raw.push(Object.assign(at, { head: true })); continue; }
+      const prev = raw[raw.length - 1], after = prev && prev.can && prev.at === i - 1;
+      // (The rest of the title above, its page number on that line: further
+      // in than it, with the next entry back where it was.)
+      if (after && next && l.x > prev.x + 3 && l.x > next.x + 3 && !TOC_OWN.test(l.text)) { prev.can.forEach(c => { c.title += ' ' + l.text; }); prev.at = i; continue; }
+      // (A title over two lines, its page number on the second. Not when
+      // that's an entry of its own, "2 Vision" before "2.1 Edges 14"; and
+      // the line above one is a heading if it's numbered too, else a
+      // chapter's author, left out.)
+      const more = next && !tocHeading(next.text) ? tocReadings(next.text, N) : [];
+      if (!more.length) continue;
+      if (TOC_OWN.test(next.text)) { if (TOC_OWN.test(l.text)) raw.push(Object.assign(at, { head: true })); continue; }
+      raw.push(Object.assign(at, { can: more.map(c => Object.assign({}, c, { title: tocClean(l.text) + ' ' + c.title })) }));
+      i++;
     }
   }
-  // (A number made from letters kept only if it falls between the entries
-  // around it; else the line is as it was, a heading or a title.)
-  raw.forEach((r, i) => {
-    if (!r.was) return;
-    const prev = raw.slice(0, i).reverse().find(x => x.num && /^\d+$/.test(x.num) && !x.was), next = raw.slice(i + 1).find(x => x.num && /^\d+$/.test(x.num) && !x.was);
-    if ((prev && +r.num < +prev.num) || (next && +r.num > +next.num)) { r.num = null; r.title = tocClean(r.line); r.head = tocHeading(r.line); }
+  tocPick(raw);
+  // (Asked for on a page without the heading: only if most of it reads as
+  // a Contents, not a page of text or an index.)
+  if (at && !(await read(at)).some(l => tocIsHead(l.text))) {
+    let k = 0;
+    for (let n = from; n <= to; n++) k += (await read(n)).length;
+    if (raw.filter(r => r.pick).length < Math.max(4, k * 0.3)) return null;
+  }
+  raw.forEach(r => {
+    r.title = tocClean(r.pick ? r.pick.title : r.can ? r.can[0].title : r.line);
+    r.num = r.pick ? r.pick.num : null;
+    if (r.can && !r.pick) r.head = tocHeading(r.line);
   });
   if (raw.filter(r => r.num).length < 3) return null;
   // (A line that started with a speck in the margin starts, in fact, where
@@ -107,17 +198,10 @@ async function printedContents(doc, fileId, at) {
   const commonest = list => { const k = new Map(); list.forEach(v => { const b = Math.round(v / 4) * 4; k.set(b, (k.get(b) || 0) + 1); }); const best = [...k].sort((a, b) => b[1] - a[1])[0]; return best ? best[0] : null; };
   const clean = raw.filter(r => !r.speck), cx = commonest(clean.map(r => r.x)), crx = commonest(clean.map(r => r.rx || 0));
   if (clean.length && cx != null) raw.forEach(r => { if (r.speck) { r.x = cx; r.rx = crx; } });
-  // (A page number set apart, "The Algorithmic Level 7 2" for 72: joined
-  // when that fits between the entries around it.)
-  raw.forEach((r, i) => {
-    const m = /^(.*\S)\s(\d)$/.exec(r.title), prev = raw.slice(0, i).reverse().find(x => x.num && /^\d+$/.test(x.num));
-    if (!m || !r.num || !/^\d+$/.test(r.num) || !prev) return;
-    const joined = +(m[2] + r.num);
-    if (+r.num < +prev.num && joined >= +prev.num && joined <= +prev.num + 40) { r.title = m[1]; r.num = String(joined); }
-  });
   // Printed page to PDF page.
   const tocEnd = to, pdfOf = await pageMapper(doc, raw, from, tocEnd, read);
   raw.forEach(r => { r.page = r.num ? pdfOf(r.num) : 0; });
+  await tocNearPages(raw, N, from, tocEnd, read);
   // Headings go to their first entry's page; levels from headings, or else
   // from how far in each line starts.
   for (let i = 0; i < raw.length; i++) if (!raw[i].num) { const nx = raw.slice(i + 1).find(r => r.page); raw[i].page = nx ? nx.page : 0; }
@@ -171,6 +255,48 @@ async function printedContents(doc, fileId, at) {
     store.set('tocMade', TOC_CACHE);
   }
   return made;
+}
+// Each entry's page checked against the numbers printed on the pages about
+// there, and moved to where they say: a scan with its blank pages left out
+// falls further behind the book as it goes, so one difference for all of it
+// isn't enough. (The pages from the entry's on, first: what was left out
+// comes before a chapter, not in it.)
+async function tocNearPages(raw, N, tocStart, tocEnd, read) {
+  const ends = {};
+  const numbersOn = async n => {
+    if (ends[n]) return ends[n];
+    const ls = await read(n), out = new Set();
+    // (Set apart, "1 0", it's 10.)
+    for (const l of ls.slice(0, 2).concat(ls.slice(-2))) {
+      const t = /^\d( \d){1,3}$/.test(l.text) ? l.text.replace(/ /g, '') : l.text;
+      for (const m of [/^(\d{1,4})(?=\s|$)/.exec(t), /(?:^|\s)(\d{1,4})$/.exec(t)]) if (m) out.add(+m[1]);
+    }
+    return ends[n] = out;
+  };
+  // The difference most pages from a to b have (near, the one supposed).
+  const most = async (a, b, near) => {
+    const votes = new Map();
+    for (let n = Math.max(1, a); n <= Math.min(N, b); n++) {
+      if (n >= tocStart && n <= tocEnd) continue;
+      for (const v of await numbersOn(n)) if (Math.abs(n - v - near) <= 40) votes.set(n - v, (votes.get(n - v) || 0) + 1);
+    }
+    const best = [...votes].sort((x, y) => y[1] - x[1] || Math.abs(x[0] - near) - Math.abs(y[0] - near))[0];
+    return best && best[1] >= 2 ? best[0] : null;
+  };
+  let drift = 0;
+  for (const r of raw) {
+    if (!r.num || !/^\d+$/.test(r.num) || !r.page) continue;
+    const v = +r.num, was = r.page - v;
+    let off = was + drift;
+    for (let k = 0; k < 3; k++) {
+      let got = await most(v + off, v + off + 7, off);
+      if (got == null) got = await most(v + off - 7, v + off, off);
+      if (got == null || got === off) break;
+      off = got;
+    }
+    drift = off - was;
+    if (v + off >= 1 && v + off <= N) r.page = v + off;
+  }
 }
 // How printed page numbers become the PDF's pages: its page labels, if it
 // has them; or the numbers printed at the top or foot of the pages after
