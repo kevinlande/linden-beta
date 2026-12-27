@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.04';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -8163,6 +8163,13 @@ async function showOutline() {
       let failed = null;
       try { made = await printedContents(V.doc, V.file && V.file.id); } catch (err) { failed = err; console.warn('Reading the Contents page:', err); }
       if (my !== SIDE.token) return;
+      if (made && made.few) {
+        // (Found, but its titles aren't where it says: said, not shown as
+        // the outline.)
+        SIDE.outline = { flat, html: '', items: [], made };
+        if (SIDE.tab === 'outline') showOutline();
+        return;
+      }
       if (made && made.items.length) {
         rest = made.items;
         note = `Made from the printed Contents (page${made.from === made.to ? ' ' + made.from : 's ' + made.from + '\u2013' + made.to}).`;
@@ -8174,7 +8181,7 @@ async function showOutline() {
       }
     }
     const html = rest.length ? `<ul class="v-outline">${walk(rest)}</ul>` : '';
-    SIDE.outline = { flat, html, items: rest, note };
+    SIDE.outline = { flat, html, items: rest, note, made, ask: -1 };
   }
   if (SIDE.tab !== 'outline') return;
   // Being edited (see outline.js): the editor.
@@ -8183,6 +8190,14 @@ async function showOutline() {
   if (o.html) {
     body.innerHTML = `<div class="v-ol-head"><span class="v-ol-note">${esc(o.note || '')}</span>` + OL_MAKE_MENU +
       `<button type="button" class="btn" data-ol-edit title="Change the outline, and save it into the PDF">Edit</button></div>` + o.html;
+    olCheckDraw();
+    return;
+  }
+  if (o.made && o.made.few) {
+    body.innerHTML = `<div class="v-ol-few"><p>There\u2019s a Contents on page ${o.made.from}, but most of its titles aren\u2019t on the pages it gives.</p>` +
+      `<p class="muted">${o.made.few.ok || 'None'} of ${o.made.few.of} matched. The page numbers may be misread.</p>` +
+      `<div><button type="button" class="btn primary" data-olc="toc">Go to page ${o.made.from}</button><button type="button" class="btn" data-olc="anyway">Use it anyway</button>` +
+      `<button type="button" class="btn" data-ol-make="heads" title="Lines in larger type than the text">From the headings</button></div></div>`;
     return;
   }
   // None: ways to make one.

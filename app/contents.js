@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/contents.js'] = '2026-12-27.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/contents.js'] = '2026-12-27.04';
 /* ---- an outline from the printed Contents */
 // For a PDF with no outline of its own: its Contents page (in the first 25
 // pages, perhaps running over several) read line by line: each entry, its
@@ -121,9 +121,9 @@ function tocPick(raw) {
 // (at: the Contents start on that page, said so, rather than found.)
 async function printedContents(doc, fileId, at) {
   if (at) fileId = null;
-  // (v6: read again since page numbers at the right edge were taken for a
-  // column.)
-  const ck = 'v6:' + (fileId || '') + ':' + doc.numPages;
+  // (v7: read again since page numbers at the right edge were taken for a
+  // column, and since each title has been looked for on its page.)
+  const ck = 'v7:' + (fileId || '') + ':' + doc.numPages;
   if (fileId && TOC_CACHE[ck]) return TOC_CACHE[ck];
   const N = doc.numPages, lines = {};
   const read = async n => (lines[n] = lines[n] || await pageLines(doc, n));
@@ -202,9 +202,11 @@ async function printedContents(doc, fileId, at) {
   const tocEnd = to, pdfOf = await pageMapper(doc, raw, from, tocEnd, read);
   raw.forEach(r => { r.page = r.num ? pdfOf(r.num) : 0; });
   await tocNearPages(raw, N, from, tocEnd, read);
+  const found = await tocCheck(raw, N, from, tocEnd, read);
   // Headings go to their first entry's page; levels from headings, or else
   // from how far in each line starts.
-  for (let i = 0; i < raw.length; i++) if (!raw[i].num) { const nx = raw.slice(i + 1).find(r => r.page); raw[i].page = nx ? nx.page : 0; }
+  for (let i = 0; i < raw.length; i++) if (!raw[i].page) { const nx = raw.slice(i + 1).find(r => r.page); raw[i].page = nx ? nx.page : 0; }
+  const entry = r => Object.assign({ title: r.title, page: r.page, items: [] }, r.check && r.page ? { check: true } : null);
   const out = [], heads = raw.some(r => r.head), minX = Math.min(...raw.map(r => r.x));
   // (How far in: from the page's left edge, or in two columns, from the
   // column's.)
@@ -230,7 +232,7 @@ async function printedContents(doc, fileId, at) {
     const BACK = /^(appendix|appendices|glossary|references|bibliography|notes|(name |subject |author )?index|acknowledg)/i;
     const parts = raw.some(r => PART.test(r.title) && depth(r) == null), stack = [];
     for (const r of raw) {
-      const item = { title: r.title, page: r.page, items: [] };
+      const item = entry(r);
       let lv = (PART.test(r.title) || BACK.test(r.title)) && depth(r) == null ? 0 : depth(r) != null ? depth(r) + (parts ? 1 : 0) : null;
       if (lv == null) { let k = stack.length - 1; while (k >= 0 && stack[k].rx >= (r.rx || 0) - 2) k--; lv = k + 1; }
       lv = Math.min(lv, stack.length);
@@ -241,13 +243,15 @@ async function printedContents(doc, fileId, at) {
   } else {
     let cur = null;
     for (const r of raw) {
-      const item = { title: r.title, page: r.page, items: [] };
+      const item = entry(r);
       if (r.head || (!heads && ind(r) <= 8)) { out.push(item); cur = r.head || !heads ? item : null; }
       else if (cur && (heads || ind(r) > 8)) cur.items.push(item);
       else out.push(item);
     }
   }
   const made = { items: out, from, to };
+  // (Hardly any titles where they should be: not shown as if it were right.)
+  if (found.of >= 4 && found.ok < found.of * 0.3) made.few = found;
   if (fileId) {
     TOC_CACHE[ck] = made;
     const keys = Object.keys(TOC_CACHE);
@@ -298,6 +302,124 @@ async function tocNearPages(raw, N, tocStart, tocEnd, read) {
     if (v + off >= 1 && v + off <= N) r.page = v + off;
   }
 }
+// Is this title on the page: a line of it, or up to four together, much the
+// same as it (a scan's misreadings allowed for)? 0 to 1. top: only in the
+// page's first lines.
+const tocKey = s => norm(s).replace(/[^a-z0-9]/g, '');
+const tocBare = t => t.replace(/^(?:chapter|part|appendix|section|lecture|essay)\s*[\dA-Zivx]{1,5}\b[\s.:\u2014-]*/i, '').replace(/^[\dIlO]{1,2}(?:\s?\.\s?[\dIl]{1,2}){0,3}[.:)]?\s+|^[IVX]{1,5}[.:]?\s+/, '');
+function tocAlike(a, b) {
+  if (a === b) return 1;
+  if (a.length < 2 || b.length < 2) return 0;
+  const pairs = new Map();
+  for (let i = 0; i < a.length - 1; i++) { const p = a.substr(i, 2); pairs.set(p, (pairs.get(p) || 0) + 1); }
+  let same = 0;
+  for (let i = 0; i < b.length - 1; i++) { const p = b.substr(i, 2), k = pairs.get(p) || 0; if (k) { same++; pairs.set(p, k - 1); } }
+  return 2 * same / (a.length + b.length - 2);
+}
+function tocOnPage(lines, want, top) {
+  let best = 0;
+  for (let i = 0; i < Math.min(lines.length, top || Infinity); i++) {
+    let s = '';
+    for (let j = i; j < Math.min(lines.length, i + 4); j++) {
+      s += tocKey(j === i ? tocBare(lines[j].text) : lines[j].text);
+      if (j > i && s.length > want.length * 1.5 + 8) break;
+      const start = want.length >= 14 && s.length >= want.length * 0.6 && s.startsWith(want.slice(0, 14)) ? 0.85 : 0;
+      best = Math.max(best, start, tocAlike(s, want));
+      if (s.length > want.length * 1.3) break;
+    }
+  }
+  return best;
+}
+// Each entry's title looked for on the page it was given: not there, nor on
+// the page either side (as a running head), it's to be checked. One with no
+// page number, or none that fits, goes where its title is found between the
+// entries around it. Returns how many could be looked for, and were found.
+async function tocCheck(raw, N, tocStart, tocEnd, read) {
+  const has = async (n, want, top) => n >= 1 && n <= N && !(n >= tocStart && n <= tocEnd) && tocOnPage(await read(n), want, top) >= (top ? 0.75 : 0.66);
+  const found = { ok: 0, of: 0 };
+  for (const r of raw) {
+    const want = tocKey(tocBare(r.title)).slice(0, 70);
+    // (Too short to be sure of, as "Art"; or nothing but its number.)
+    if (!r.page || !r.num || want.length < 4) continue;
+    found.of++;
+    if (await has(r.page, want)) found.ok++;
+    else if (await has(r.page - 1, want, 8)) { r.page--; found.ok++; }
+    else if (await has(r.page + 1, want)) found.ok++;
+    else r.check = true;
+  }
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i], want = tocKey(tocBare(r.title)).slice(0, 70);
+    if (r.page) continue;
+    const before = raw.slice(0, i).reverse().find(x => x.page), after = raw.slice(i + 1).find(x => x.page && (!before || x.page >= before.page));
+    const hi = after ? after.page : N;
+    let lo = before ? before.page : tocEnd + 1;
+    // (A heading is just before what it heads.)
+    if (r.head && after) lo = Math.max(lo, hi - 4);
+    if (want.length >= 4) for (let n = lo; n <= hi && !r.page; n++) if (await has(n, want, 8)) r.page = n;
+    if (!r.page && r.can) r.check = true;
+  }
+  return found;
+}
+/* ---- its pages to check */
+// In the outline made from a Contents, an entry whose title wasn't found on
+// its page shows the page, "p. 233?", and how many there are is at the top.
+// Pressed, it goes there and asks if that's where it starts: Yes, or Use
+// this page, once you've turned to the one it does. Kept with the outline
+// on this device. SIDE.outline.ask: the one being asked about.
+function olCheckDraw() {
+  const o = SIDE.outline, body = $('#vSideBody'), note = body.querySelector('.v-ol-note');
+  if (!o || !note || SIDE.tab !== 'outline' || OLE.on) return;
+  body.querySelectorAll('.v-ol-q, .v-ol-ask, .v-ol-check').forEach(el => el.remove());
+  body.querySelectorAll('.v-ol-item.asked').forEach(el => el.classList.remove('asked'));
+  const left = o.flat.filter(it => it.check).length;
+  if (!left) return;
+  note.parentNode.insertAdjacentHTML('afterend', `<button type="button" class="v-ol-check" data-olc="next">${left} page${left === 1 ? '' : 's'} to check</button>`);
+  o.flat.forEach((it, i) => {
+    const b = it.check && body.querySelector(`[data-outline="${i}"]`);
+    if (!b) return;
+    b.insertAdjacentHTML('beforeend', `<span class="v-ol-q" title="Its title wasn\u2019t found on this page">p. ${it.page}?</span>`);
+    if (o.ask !== i) return;
+    b.classList.add('asked');
+    b.insertAdjacentHTML('afterend', `<div class="v-ol-ask" role="group" aria-label="${esc(it.title)}">Does it start here, on page ${it.page}?<small>If not, turn to its first page, then Use this page.</small>` +
+      `<div><button type="button" class="btn primary" data-olc="yes">Yes</button><button type="button" class="btn" data-olc="here">Use this page</button></div></div>`);
+  });
+}
+function olCheckAsk(i, go) {
+  const o = SIDE.outline, body = $('#vSideBody');
+  o.ask = i;
+  olCheckDraw();
+  if (i < 0) return;
+  const b = body.querySelector(`[data-outline="${i}"]`);
+  // (Inside one that's folded: unfolded.)
+  for (let li = b && b.closest('li'); li; li = li.parentNode.closest('li')) if (li.classList.contains('shut') && !li.contains(document.activeElement)) { li.classList.remove('shut'); const t = li.querySelector(':scope > .v-ol-twist'); if (t) t.setAttribute('aria-expanded', 'true'); }
+  if (go) { pushBack(); V.viewer.currentPageNumber = o.flat[i].page; }
+  const ask = body.querySelector('.v-ol-ask');
+  if (ask) ask.scrollIntoView({ block: 'nearest' });
+}
+$('#vSideBody').addEventListener('click', ev => {
+  const o = SIDE.outline;
+  if (!o || !V.doc || OLE.on) return;
+  const ol = ev.target.closest('[data-outline]');
+  if (ol) { const i = +ol.dataset.outline; olCheckAsk(o.flat[i] && o.flat[i].check ? i : -1); return; }
+  const b = ev.target.closest('[data-olc]');
+  if (!b) return;
+  const act = b.dataset.olc, next = from => { const i = o.flat.findIndex((it, k) => k > from && it.check); return i >= 0 ? i : o.flat.findIndex(it => it.check); };
+  if (act === 'next') { olCheckAsk(next(-1), true); if (sidePhone()) toggleSide(false); return; }
+  if (act === 'anyway') { delete o.made.few; store.set('tocMade', TOC_CACHE); SIDE.outline = null; showOutline(); return; }
+  if (act === 'toc') { pushBack(); V.viewer.currentPageNumber = o.made.from; if (sidePhone()) toggleSide(false); return; }
+  const it = o.flat[o.ask];
+  if (!it) return;
+  if (act === 'here') it.page = V.viewer.currentPageNumber;
+  delete it.check;
+  store.set('tocMade', TOC_CACHE);
+  const i = next(o.ask);
+  olCheckAsk(i, i >= 0);
+  // (On a phone the sidebar's over the page to look at.)
+  if (i >= 0 && sidePhone()) { toggleSide(false); return; }
+  // (The keyboard's place kept.)
+  const to = $('#vSideBody .v-ol-ask .btn.primary') || $('#vSideBody [data-ol-edit]');
+  if (to && ev.detail === 0) to.focus({ preventScroll: true });
+});
 // How printed page numbers become the PDF's pages: its page labels, if it
 // has them; or the numbers printed at the top or foot of the pages after
 // the Contents (the commonest difference between the two); or, failing

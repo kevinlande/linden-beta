@@ -2601,6 +2601,19 @@ a.ms-ib { text-decoration: none; }
 .v-outline li.shut > .v-ol-twist .i { transform: rotate(-90deg); }
 .v-ol-item { border: 0; background: none; text-align: left; padding: 5px 6px; font-size: 13px; line-height: 1.35; color: var(--text); border-radius: 6px; }
 @media (hover: hover) { .v-ol-item:hover { background: var(--side-hover); } }
+/* Made from a Contents: a page its title wasn't found on, "p. 233?"; how
+   many; and the one being asked about. */
+.v-ol-item:has(.v-ol-q) { display: flex; gap: 8px; }
+.v-ol-q { flex: none; margin-left: auto; align-self: flex-start; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); border-bottom: 1px dashed currentColor; }
+.v-ol-item.asked { background: var(--accent-soft); }
+.v-ol-check { display: block; border: 0; background: none; padding: 2px 14px 4px; font: 600 12.5px var(--ui); color: var(--accent); text-align: left; }
+.v-ol-ask { grid-column: 2; margin: 3px 4px 8px 0; padding: 9px 11px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 13px; line-height: 1.4; }
+.v-ol-ask small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--muted); }
+.v-ol-ask > div, .v-ol-few > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.v-ol-ask .btn, .v-ol-few .btn { min-height: 30px; padding: 3px 11px; font-size: 13px; }
+.v-ol-few { padding: 12px 14px 16px; font-size: 13px; line-height: 1.4; }
+.v-ol-few p { margin: 0 0 8px; }
+@media (pointer: coarse) { .v-ol-check, .v-ol-ask .btn, .v-ol-few .btn { min-height: 44px; } }
 /* The outline's top line (where it came from; Edit), and with none, ways to make one. */
 .v-ol-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px 14px; }
 .v-ol-head .v-ol-note { flex: 1; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
