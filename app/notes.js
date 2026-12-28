@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-28.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-28.08';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -1328,6 +1328,43 @@ if (/[?&]penlog\b/.test(location.search)) {
     if (ed) put(n + ' ' + ev.inputType + ' ' + ((ev.getTargetRanges && ev.getTargetRanges()) || []).map(r => { const x = document.createRange(); x.setStart(r.startContainer, r.startOffset); x.setEnd(r.endContainer, r.endOffset); return where(ed, x); }).join(' '));
   }, true));
   window.addEventListener('selectionchange', () => { const s = getSelection(), ed = s.rangeCount && here(s.anchorNode); if (ed) put('selection ' + where(ed, s.getRangeAt(0)) + box(ed)); }, true);
+  // (The keyboard: how much of the page is left above it, and what was
+  // pressed last, as the notes are gone into.)
+  const view = why => { const vv = window.visualViewport; put('view ' + why + ' page ' + document.documentElement.clientHeight + ' inner ' + innerHeight + ' seen ' + (vv ? [vv.height, vv.offsetTop, vv.scale * 100].map(Math.round).join(',') : '') + ' last ' + lastPointer + ' ' + $('#viewer').className); };
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => view('resize'));
+  window.addEventListener('focusin', ev => { if (here(ev.target)) { view('focus'); setTimeout(() => view('after'), 1200); } }, true);
+  // (Each stroke: how far it went, and the letters under it by the page's
+  // own reckoning, against what the iPad then selects and deletes.)
+  let st = null;
+  const under = (ed, x, y) => { const c = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y); return c && ed.contains(c.startContainer) ? nvOffset(ed, c) : 'out'; };
+  const strokeEnd = why => {
+    if (!st) return;
+    const s = st, my = Math.round((s.y0 + s.y1) / 2), vv = window.visualViewport;
+    st = null; clearTimeout(s.t);
+    if (!s.ed.isConnected) return;
+    put('stroke ' + why + ' moves ' + s.n + ' x ' + [s.x0, s.x1].map(Math.round).join('-') + ' y ' + [s.y0, s.y1].map(Math.round).join('-') + ' letters ' + s.from + ' to ' + under(s.ed, s.x1, my) +
+      ' scroll ' + [s.ed.scrollTop, window.scrollY, vv ? vv.offsetTop : 0, vv ? vv.height : 0].map(Math.round).join(','));
+  };
+  window.addEventListener('pointerdown', ev => {
+    strokeEnd('next');
+    const ed = ev.pointerType === 'pen' && here(ev.target);
+    if (ed) st = { ed, n: 0, x0: ev.clientX, x1: ev.clientX, y0: ev.clientY, y1: ev.clientY, from: under(ed, ev.clientX, ev.clientY), t: setTimeout(() => strokeEnd('no lift'), 1500) };
+  }, { capture: true, passive: true });
+  window.addEventListener('pointermove', ev => {
+    if (!st || ev.pointerType !== 'pen' || !ev.buttons) return;
+    st.n++;
+    st.x0 = Math.min(st.x0, ev.clientX); st.x1 = Math.max(st.x1, ev.clientX); st.y0 = Math.min(st.y0, ev.clientY); st.y1 = Math.max(st.y1, ev.clientY);
+  }, { capture: true, passive: true });
+  ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, ev => { if (ev.pointerType === 'pen') strokeEnd(n === 'pointerup' ? 'lifted' : 'cancelled'); }, { capture: true, passive: true }));
+  // (Three layouts to try it in: as it is; words further from the
+  // screen's edge; and without the panel's container and transition.)
+  const LAY = ['A', 'B', 'C'], css = document.createElement('style'), l = document.createElement('button');
+  css.textContent = ':root[data-pen="B"] #vPeek .rn-edit { padding-left: 60px; padding-right: 60px; } :root[data-pen="C"] #vPeek { transition: none; } :root[data-pen="C"] #vPeek .rn { container: none; }';
+  document.head.append(css);
+  l.type = 'button'; l.className = 'btn'; l.textContent = 'Layout A';
+  l.style.cssText = 'position:fixed;z-index:9999;right:12px;top:calc(50% - 52px);background:var(--panel)';
+  l.addEventListener('click', () => { const k = LAY[(LAY.indexOf(document.documentElement.dataset.pen || 'A') + 1) % 3]; document.documentElement.dataset.pen = k; l.textContent = 'Layout ' + k; put('layout ' + k); });
+  document.body.append(l);
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'btn primary'; b.textContent = 'Copy Pencil log';
   b.style.cssText = 'position:fixed;z-index:9999;right:12px;top:50%';
