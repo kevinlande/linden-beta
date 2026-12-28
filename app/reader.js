@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.09';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2862,7 +2862,7 @@ function dockNear(x, y, was) {
 }
 [['#vpGrip', '#vPalette'], ['#vpShow', '#vpShow']].forEach(([handle, boxSel]) => {
   const h = $(handle), box = $(boxSel), whole = box !== h, land = $('#vpLand'), row = $('#vPalRow');
-  let dragged = 0;
+  let dragged = 0, tapped = 0;
   h.addEventListener('pointerdown', ev => {
     if (ev.button > 0 || DRAG.stop) return;
     const x0 = ev.clientX, y0 = ev.clientY;
@@ -2928,9 +2928,20 @@ function dockNear(x, y, was) {
     h.addEventListener('pointercancel', gone);
     window.addEventListener('keydown', esc, true);
   });
+  // (Not a scroll of the page under it: the iPad could take it for one,
+  // above all with no tool on. Its click goes with that, so a tap is told
+  // as it lifts.)
+  let down = null;
+  h.addEventListener('touchstart', ev => { if (ev.cancelable) ev.preventDefault(); }, { passive: false });
+  h.addEventListener('pointerdown', ev => { down = ev.pointerType === 'mouse' ? null : { id: ev.pointerId, x: ev.clientX, y: ev.clientY }; });
+  h.addEventListener('pointerup', ev => {
+    const d = down;
+    down = null;
+    if (d && d.id === ev.pointerId && !DRAG.on && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 6) { tapped = Date.now(); tuckPalette(!whole); }
+  });
   // Pressed, not dragged: tucked away, or back.
   h.addEventListener('click', ev => {
-    if (Date.now() - dragged < 400) return;
+    if (Date.now() - dragged < 400 || Date.now() - tapped < 400) return;
     tuckPalette(!whole);
     const f = whole ? $('#vpShow') : $('#vpGrip');
     if (!ev.detail) setTimeout(() => f.focus({ preventScroll: true }), whole ? 340 : 0);
