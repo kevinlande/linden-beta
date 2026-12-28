@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2026-12-27.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2026-12-28.01';
 /* ------------------------------------------------------------ what a PDF says it is */
 // Letters and digits only, in one string: a title broken over lines, with
 // ligatures, accents or odd dashes, still the same.
@@ -196,13 +196,14 @@ async function pmPicture(file, w) {
     return url;
   } finally { try { await task.destroy(); } catch (err) { /* closed */ } }
 }
-// Files that are the same, byte for byte: all but the first of each.
+// Files that are the same, byte for byte: all but one of each (the one
+// with the shortest name: "x.pdf", not "x (1).pdf").
 async function pmCopies(items) {
   const by = new Map(), seen = new Set();
   items.forEach(x => { const l = by.get(x.file.size) || []; l.push(x); by.set(x.file.size, l); });
   for (const l of by.values()) {
     if (l.length < 2) continue;
-    for (const x of l) {
+    for (const x of l.sort((a, b) => a.name.length - b.name.length)) {
       let h;
       try { h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await x.file.arrayBuffer())), b => b.toString(16).padStart(2, '0')).join(''); } catch (err) { continue; }
       if (seen.has(h)) x.at = 'copy'; else seen.add(h);
@@ -211,6 +212,8 @@ async function pmCopies(items) {
 }
 // The .bib and the PDFs chosen (either from the folder's own files).
 async function pmTakeBib(f) {
+  // (On an iPad any file can be chosen: a PDF's bytes can look like entries.)
+  if (!/\.(?:bib|bibtex|txt)$/i.test(f.name)) throw new Error(f.name + ' isn\u2019t a .bib file.');
   const text = (await f.text()).replace(/^\uFEFF/, '');
   const plan = await callServer('importPlan', text);
   if (!plan.entries.length) throw new Error(f.name + ' has no publications in it.');
