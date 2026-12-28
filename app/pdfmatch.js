@@ -1,8 +1,8 @@
-﻿// Linden Beta: loose PDFs matched to the references of a .bib, to make a library of them.
+﻿// Linden Beta: loose PDFs matched to the references of a .bib, to make a library of them; and several PDFs added to the library at once.
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2026-12-28.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2026-12-28.02';
 /* ------------------------------------------------------------ what a PDF says it is */
 // Letters and digits only, in one string: a title broken over lines, with
 // ligatures, accents or odd dashes, still the same.
@@ -328,7 +328,8 @@ function pmDraw() {
 }
 // Pages drawn as they come into view, one at a time.
 let pmSeen = null;
-function pmPics() {
+function pmPics(items, body) {
+  items = items || PM.st.items; body = body || $('#pmBody');
   if (pmSeen) pmSeen.disconnect();
   const want = [];
   let on = false;
@@ -336,7 +337,7 @@ function pmPics() {
     if (on) return;
     on = true;
     while (want.length) {
-      const el = want.shift(), x = el.isConnected && PM.st && PM.st.items[+el.closest('[data-pm]').dataset.pm];
+      const el = want.shift(), x = el.isConnected && items[+el.closest('[data-pm]').dataset.pm];
       if (!x || x.pic || x.noPic) continue;
       try { x.pic = await absWithin(pmPicture(x.file, 92), 20000); } catch (err) { x.noPic = true; continue; }
       if (el.isConnected) el.innerHTML = `<img src="${x.pic}" alt="">`;
@@ -344,7 +345,7 @@ function pmPics() {
     on = false;
   };
   pmSeen = new IntersectionObserver(l => { l.forEach(e => { if (e.isIntersecting) { pmSeen.unobserve(e.target); want.push(e.target); } }); next(); }, { root: $('#sheet'), rootMargin: '300px' });
-  $('#pmBody').querySelectorAll('.pm-page:empty').forEach(el => pmSeen.observe(el));
+  body.querySelectorAll('.pm-page:empty').forEach(el => pmSeen.observe(el));
 }
 // A choice made: said, with Undo, and the next row's first button focused.
 function pmSet(x, change, said) {
@@ -451,8 +452,360 @@ if (typeof document !== 'undefined' && $('#sheetBody')) {
     } else if (on('[data-pm-add]')) pmAdd(x, on('[data-pm-add]'));
     else if (on('[data-pm-big]')) pmBig(x);
   });
-  $('#sheetBody').addEventListener('input', ev => { if (ev.target.classList.contains('pm-find')) { const row = ev.target.closest('[data-pm]'); pmFind(PM.st.items[+row.dataset.pm], ev.target.value, row.querySelector('.pm-found')); } });
+  $('#sheetBody').addEventListener('input', ev => { if (sheet && sheet.mode === 'pdfmatch' && ev.target.classList.contains('pm-find')) { const row = ev.target.closest('[data-pm]'); pmFind(PM.st.items[+row.dataset.pm], ev.target.value, row.querySelector('.pm-found')); } });
   // (Return in the box: not the form's Create.)
   $('#sheetBody').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('pm-find')) ev.preventDefault(); });
   document.addEventListener('keydown', ev => { const o = ev.key === 'Escape' && $('#pmBig'); if (o) { ev.stopPropagation(); ev.preventDefault(); o.shut(); } }, true);
+}
+
+/* ------------------------------------------------------------ several PDFs added to the library */
+// + 's menu > Add PDFs (a folder, or several), or several dropped on the
+// library: each read here as above and matched to a publication you have
+// (attached to it), or looked up online by its DOI or title (a new one, in
+// the library or the Inbox), or else asked about. One whose publication
+// has a PDF is left out, unless you say. Nothing changes until Add.
+// An item's at: ok (to attach: to, a cite key, or twin, a new one here),
+// new (add: {type, fields}), check, have (left out: why), out (by you).
+const PA = { run: 0, st: null, tab: 'check', to: 'lib', left: false, job: null };
+const paWho = f => String(f.author || f.editor || '').split(/\s+and\s+/i).map(tsFamily).filter(Boolean);
+const paRef = c => pmRefs([{ key: '', title: String(c.fields.title || '').replace(/[{}\\]/g, ''), who: paWho(c.fields), year: c.fields.year || '', doi: c.fields.doi || '', venue: c.fields.journal || c.fields.booktitle || '', type: c.type }])[0];
+const paLib = () => pmRefs(ENTRIES.filter(e => !e.ib).map(e => ({ key: e.k, title: String(e.f.title || '').replace(/[{}]/g, ''), who: ((e.a && e.a.length ? e.a : e.e) || []).map(n => n[0]), year: e.f.year || '', doi: e.f.doi || '', venue: e.venue || '', type: e.t })));
+const paHasPdf = k => { const e = BYKEY.get(k); return !!e && ((e.files || []).length > 0 || !!pdfPending(k)); };
+const paOf = at => PA.st.items.filter(x => x.at === at);
+const paHead = title => `<div class="sheet-head"><button type="button" class="tb-btn sheet-x" data-sheet-cancel aria-label="Cancel" title="Cancel">${ICON.x}</button><h2>${title}</h2></div>`;
+function paSheet(html, s) {
+  showSheet(html, 'Add');
+  $('#sheet').classList.add('head-mode');
+  sheet = Object.assign({ mode: 'pdfadd' }, s);
+}
+function paOpen() {
+  if (sheet) return;
+  if (PA.job) { paProgress(); return; }
+  PA.to = addToInboxHere() ? 'inbox' : 'lib';
+  const lib = ENTRIES.filter(e => !e.ib), none = lib.filter(e => !paHasPdf(e.k)).length;
+  paSheet(paHead('Add PDFs') + `<div class="pm"><p class="hint">Each PDF is attached to its publication if you have it, or added as a new one if you don\u2019t. ${none ? none.toLocaleString() + ' of your ' + pmN(lib.length, 'publication') + ' ' + (none === 1 ? 'has' : 'have') + ' no PDF.' : ''}</p>` +
+    '<div class="pa-pick"><button type="button" class="btn" data-pa-pick="paDirIn">Folder of PDFs\u2026</button><button type="button" class="btn" data-pa-pick="paFilesIn">Choose PDFs\u2026</button></div>' +
+    '<input type="file" id="paDirIn" webkitdirectory multiple hidden><input type="file" id="paFilesIn" accept="application/pdf,.pdf" multiple hidden>' +
+    '<p class="hint">They\u2019re read on this device; one you don\u2019t have is looked up online by its DOI or title. Nothing changes until you\u2019ve seen what goes where, and your own files stay as they are.</p></div>', { step: 'pick' });
+}
+// Files dropped, folders among them opened. (Their entries are taken at
+// once: the drop's own list is gone a moment later.)
+function paDropped(dt) {
+  const tops = Array.from(dt.items || []).map(i => (i.kind === 'file' && i.webkitGetAsEntry ? i.webkitGetAsEntry() : null)).filter(Boolean);
+  if (!tops.some(t => t.isDirectory)) return null;
+  const out = [], walk = async t => {
+    if (out.length > 3000 || /^\./.test(t.name)) return;
+    if (t.isFile) { if (/\.pdf$/i.test(t.name)) out.push(await new Promise((ok, no) => t.file(ok, no))); return; }
+    const rd = t.createReader();
+    for (let l; (l = await new Promise((ok, no) => rd.readEntries(ok, no))).length;) for (const c of l) await walk(c);
+  };
+  return (async () => { for (const t of tops) await walk(t).catch(() => {}); return out; })();
+}
+// What a PDF not in the library is, online: by its DOI, or else its title,
+// if what's found is printed on it. (maybe: found, but not surely it.)
+async function paOnline(p) {
+  let maybe = null, failed = false;
+  const look = async doi => { const r = await absWithin(callServer('lookupDoi', doi), 20000); return { type: r.type, fields: Object.assign({}, r.fields, { doi: r.fields.doi || doi }) }; };
+  const fit = (c, doi) => { const r = paRef(c); if (doi) r.doi = doi; const f = r.title && pmFit(p, r); return !!f && f.sure; };
+  for (const doi of [...new Set([...p.own, ...p.dois])].slice(0, 2)) {
+    try {
+      const c = await look(doi);
+      if (fit(c, doi)) return Object.assign(c, { by: 'From its DOI' });
+      if (p.own.has(doi) || (p.dois.size === 1 && p.scan)) maybe = maybe || Object.assign(c, { by: 'From its DOI' });
+    } catch (err) { failed = failed || !/not found|\b404\b|no .*DOI/i.test(errText(err)); }
+  }
+  const t = p.title || '';
+  if (!p.scan && t.length >= 12 && /\S\s+\S/.test(t)) {
+    const { list, failed: no } = await tsFind(t.slice(0, 200));
+    if (no.length === TS_SOURCES.length) failed = true;
+    for (const c of list.slice(0, 6)) {
+      const own = { type: c.type, fields: Object.assign({ title: c.title, author: c.people.join(' and '), year: c.year, doi: c.doi || '' }, c.fields || {}) };
+      if (!fit(own)) continue;
+      if (c.doi) { try { return Object.assign(await look(c.doi), { by: 'Found by its title' }); } catch (err) { /* as the search has it */ } }
+      return Object.assign(own, { by: 'Found by its title' });
+    }
+  }
+  return maybe ? Object.assign(maybe, { maybe: true }) : failed ? { failed: true } : null;
+}
+// One PDF: read, matched, looked up. (r: the library's references.)
+async function paOne(x, refs) {
+  let bad = false;
+  try { x.p = await pmOpen(x.file, x.name); } catch (err) { bad = true; x.p = pmRead([], {}, x.name); }
+  const m = pmMatch(x.p, refs);
+  Object.assign(x, { list: m.list.map(l => ({ r: l.r })), why: m.why, other: m.other, score: m.list.length ? m.list[0].score : 0 });
+  if (m.sure) { Object.assign(x, { at: paHasPdf(m.list[0].r.e.key) ? 'have' : 'ok', to: m.list[0].r.e.key }); return; }
+  x.at = 'check';
+  if (bad) { if (!m.list.length) x.why = 'bad'; return; }
+  // (Not surely one here: looked up too, which can settle it. One with the
+  // same title as one here is asked about, as perhaps another version.)
+  const c = await paOnline(x.p);
+  if (!m.list.length) { await paFound(x, refs, c); return; }
+  if (!c || c.failed || c.maybe) return;
+  const t = pmLet(c.fields.title), e = paInLib(c), was = Object.assign({}, x);
+  if (e || !m.list.some(l => l.r.title === t || l.r.title.indexOf(t) >= 0 || (l.r.main && t.indexOf(l.r.main) === 0))) await paFound(x, refs, c);
+  if (x.at === 'check') Object.assign(x, was);
+}
+const paInLib = c => { const f = c.fields, e = tsHave({ doi: f.doi || '', title: String(f.title || '').replace(/[{}]/g, ''), year: f.year || '', people: String(f.author || '').split(/\s+and\s+/i) }); return e && !e.ib ? e : null; };
+// (What was found online: perhaps a publication you have after all.)
+async function paFound(x, refs, c) {
+  if (!c || c.failed) { x.why = c ? 'net' : 'nowhere'; return; }
+  const f = c.fields, e = paInLib(c);
+  if (e) {
+    // (The same DOI; or its title and first author, with no other DOI.)
+    const r = refs.find(y => y.e.key === e.k), d = pmDoi(f.doi), same = !!r && (r.doi && d ? r.doi === d : !!r.who[0] && r.who[0] === pmLet(paWho(f)[0]) && r.title === pmLet(f.title));
+    if (same && !c.maybe) Object.assign(x, { at: paHasPdf(e.k) ? 'have' : 'ok', to: e.k, why: r.doi && d ? 'doi' : 'who', score: 6 });
+    else Object.assign(x, { why: 'online', list: r ? [{ r }] : [] });
+    return;
+  }
+  x.add = { type: c.type, fields: f, by: c.by };
+  if (c.maybe) x.why = 'maybe'; else x.at = 'new';
+}
+async function paStart(files) {
+  if (PA.job) { toast('Still adding the last PDFs.', 3000); return; }
+  const list = Array.from(files || []).filter(f => isPdf(f) && !/(^|\/)\./.test(f.webkitRelativePath || f.name));
+  if (!list.length) { toast('There are no PDFs there.', 3000); return; }
+  if (sheet && sheet.mode !== 'pdfadd') return;
+  const mine = ++PA.run, refs = paLib(), items = list.map(f => ({ file: f, name: f.name, path: f.webkitRelativePath || f.name, at: '', to: '', list: [], why: '' }));
+  PA.st = null;
+  paSheet(paHead('Reading PDFs') + '<div class="pm pm-reading"><div class="keep-meter" aria-hidden="true"><i id="paBar"></i></div><p class="hint" id="paCount" role="status">Reading first pages\u2026</p></div>', { step: 'read' });
+  const s = sheet, gone = () => sheet !== s || PA.run !== mine;
+  let done = 0;
+  const said = () => {
+    if (gone()) return;
+    const n = items.filter(x => x.at === 'ok' || x.at === 'have').length;
+    $('#paBar').style.width = done / items.length * 100 + '%';
+    $('#paCount').textContent = 'Reading first pages: ' + done.toLocaleString() + ' of ' + items.length.toLocaleString() + '. ' + n.toLocaleString() + ' already in your library.';
+  };
+  await pmCopies(items);
+  const queue = items.slice();
+  await Promise.all([0, 1, 2].map(async () => {
+    while (queue.length && !gone()) {
+      const x = queue.shift();
+      if (x.at === 'copy') Object.assign(x, { at: 'have', why: 'copy' });
+      else try { await paOne(x, refs); } catch (err) { Object.assign(x, { at: 'check', why: 'bad' }); }
+      done++;
+      said();
+    }
+  }));
+  if (gone()) return;
+  // Two of one publication: the better fit has it. Two of one new work: the first.
+  const has = new Set(), fresh = new Map();
+  items.filter(x => x.at === 'ok').sort((a, b) => b.score - a.score).forEach(x => { if (has.has(x.to)) Object.assign(x, { at: 'have', why: 'twice' }); else has.add(x.to); });
+  items.filter(x => x.at === 'new').forEach(x => {
+    const f = x.add.fields, k = pmDoi(f.doi) || pmLet(f.title) + '|' + pmLet(paWho(f)[0]);
+    if (fresh.has(k)) Object.assign(x, { at: 'have', why: 'twice', twin: fresh.get(k) }); else fresh.set(k, x);
+  });
+  PA.st = { items, refs };
+  PA.left = false;
+  PA.tab = paOf('check').length ? 'check' : paOf('new').length ? 'new' : 'ok';
+  paShow();
+}
+function paShow() {
+  paSheet(sheetHead('Check the PDFs', 'Add') + '<div class="pm" id="paBody"></div>', { step: 'check' });
+  paDraw();
+}
+const paWhy = x => ({
+  nowhere: x.p && x.p.scan ? 'A scan with no text' : 'No publication found, here or online', net: 'Couldn\u2019t be looked up just now', maybe: 'Found by the DOI in it, but its title doesn\u2019t match',
+  online: 'Looks like one you have', bad: 'This PDF couldn\u2019t be read', twins: 'More than one publication has this title', several: 'More than one publication fits', change: 'Choose its publication',
+  doi: 'It has this one\u2019s DOI, but not its title',
+}[x.why] || pmWhy(x));
+const paLeftWhy = x => (x.at === 'out' ? 'you left it out' : x.why === 'copy' ? 'the same file as another here' : x.why === 'twice' ? 'another PDF here is of the same work'
+  : x.same === true ? 'the same file as the one it has' : x.same === false ? 'not the same file as the one it has' : 'it has a PDF already');
+const paTitle = x => { const y = x.twin || x, e = BYKEY.get(x.to); return x.at !== 'new' && e ? e.f.title || e.k : (y.add && String(y.add.fields.title || '').replace(/[{}]/g, '')) || (x.p && x.p.title) || x.name; };
+const paMeta = f => [paWho(f).slice(0, 3).join(', ') + (paWho(f).length > 3 ? ' and others' : ''), f.year, String(f.journal || f.booktitle || f.publisher || '').replace(/[{}]/g, '')].filter(Boolean).join(' \u00b7 ');
+const paCand = (r, i) => `<button type="button" class="pm-cand" data-pa-to="${i}">${pmRefHtml(r, paHasPdf(r.e.key) || paOf('ok').some(y => y.to === r.e.key) ? 'Attach too' : 'Attach')}</button>`;
+function paRow(x) {
+  const isNew = x.at === 'new', f = x.add && x.add.fields;
+  return `<div class="pm-row" data-pm="${PA.st.items.indexOf(x)}"><button type="button" class="pm-page" data-pa-big aria-label="First page of ${esc(x.name)}, larger">${x.pic ? `<img src="${x.pic}" alt="">` : ''}</button><div class="pm-side"><div class="pm-file">${esc(x.name)}</div>` +
+    `<div class="pm-title">${esc(isNew ? paTitle(x) : (x.p && x.p.title) || 'No title could be read')}</div>` + (isNew && paMeta(f) ? `<div class="pm-file pa-meta">${esc(paMeta(f))}</div>` : '') +
+    `<div class="pm-why">${esc(isNew ? x.add.by || 'You chose to add it' : paWhy(x))}</div>` +
+    (isNew ? '' : x.list.map(m => paCand(m.r, PA.st.refs.indexOf(m.r))).join('') +
+      (x.why === 'maybe' && f ? `<button type="button" class="pm-cand" data-pa-new><span><b>${esc(String(f.title || '').replace(/[{}]/g, ''))}</b><small>${esc(paMeta(f))}</small></span><span class="pm-use">Add</span></button>` : '')) +
+    (x.find ? '<input type="search" class="pm-find" placeholder="Title, author or year" aria-label="Find its publication" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="pm-found"></div>' : '') +
+    '<div class="pm-acts">' + (isNew ? '' : x.list.length ? '<button type="button" class="linkish" data-pa-look>It\u2019s a new work</button>'
+      : `<button type="button" class="btn" data-pa-name>Add by its ${x.p && x.p.title ? 'title' : 'file name'}</button>`) +
+    (x.find ? '' : `<button type="button" class="linkish" data-pa-find>${isNew ? 'It\u2019s one I have\u2026' : x.list.length ? 'Another publication\u2026' : 'Choose a publication\u2026'}</button>`) +
+    '<button type="button" class="linkish" data-pa-out>Leave out</button></div></div></div>';
+}
+function paDraw() {
+  if (!sheet || sheet.mode !== 'pdfadd' || sheet.step !== 'check' || !$('#paBody')) return;
+  const n = { check: paOf('check').length, new: paOf('new').length, ok: paOf('ok').length }, left = paOf('have').concat(paOf('out')), all = n.new + n.ok;
+  const tab = (k, w) => `<button type="button" role="radio" data-pa-tab="${k}" aria-checked="${PA.tab === k}">${w} <span class="pm-n">${n[k].toLocaleString()}</span></button>`;
+  const list = paOf(PA.tab), many = list.slice(0, sheet.many || PM_MANY);
+  let h = `<div class="seg pm-tabs" role="radiogroup" aria-label="PDFs">${tab('check', 'To check')}${tab('new', 'New')}${tab('ok', 'Attach')}</div>`;
+  if (PA.tab === 'new' && list.length) h += `<div class="pa-to"><span>Add ${list.length === 1 ? 'it' : 'them'} to</span><span class="seg" role="radiogroup" aria-label="Where to add them"><button type="button" role="radio" data-pa-where="lib" aria-checked="${PA.to === 'lib'}">Library</button><button type="button" role="radio" data-pa-where="inbox" aria-checked="${PA.to === 'inbox'}">Inbox</button></span></div>`;
+  h += PA.tab === 'ok' ? many.map(x => `<div class="pm-line" data-pm="${PA.st.items.indexOf(x)}"><span><b>${esc(paTitle(x))}</b><small>${esc(x.name)}</small></span><em>${PM_SURE[x.why] || ''}</em><button type="button" class="linkish" data-pa-change aria-label="Change the publication for ${esc(x.name)}">Change\u2026</button></div>`).join('') : many.map(paRow).join('');
+  if (list.length > many.length) h += `<button type="button" class="btn pm-more" data-pa-more>Show ${pmN(Math.min(PM_MANY, list.length - many.length), 'more', 'more')}</button>`;
+  if (!list.length) h += `<p class="pm-none">${PA.tab === 'check' ? 'Nothing to check.' : PA.tab === 'new' ? 'No new publications.' : 'Nothing to attach.'}</p>`;
+  if (PA.tab === 'check' && list.length) h += '<p class="hint">Any you leave here aren\u2019t added. They stay in your own folder.</p>';
+  if (left.length) {
+    h += `<div class="pa-left"><span>${pmN(left.length, 'PDF')} left out${paOf('have').length === left.length && left.every(x => !/copy|twice/.test(x.why)) ? (left.length === 1 ? ': its publication already has one' : ': their publications already have one') : ''}</span><button type="button" class="linkish" data-pa-left aria-expanded="${PA.left}">${PA.left ? 'Hide' : 'Show'}</button></div>`;
+    if (PA.left) h += left.map(x => `<div class="pm-line" data-pm="${PA.st.items.indexOf(x)}"><span><b>${esc(paTitle(x))}</b><small>${esc(x.name)} \u00b7 ${paLeftWhy(x)}</small></span>${x.at === 'out' ? '<button type="button" class="linkish" data-pa-back>Put back</button>' : x.why === 'copy' || x.same === true ? '' : '<button type="button" class="linkish" data-pa-too>Attach too</button>'}</div>`).join('');
+  }
+  $('#paBody').innerHTML = h;
+  [$('#sheetSave'), $('#sheetBody').querySelector('.sheet-go')].forEach(b => { b.textContent = all ? 'Add ' + pmN(all, 'PDF') : 'Add'; b.disabled = !all; });
+  pmPics(PA.st.items, $('#paBody'));
+}
+// Those left out, seen: whether each is the very file its publication has
+// (told by Google Drive's own sums, if it gives them).
+async function paSame() {
+  const st = PA.st, ask = paOf('have').filter(x => x.to && x.same === undefined && x.why !== 'twice');
+  const ids = [...new Set(ask.flatMap(x => ((BYKEY.get(x.to) || {}).files || []).map(f => f.id).filter(Boolean)))];
+  if (!ids.length) return;
+  let sums;
+  try { sums = await callServer('fileSums', ids); } catch (err) { return; }
+  for (const x of ask) {
+    const known = ((BYKEY.get(x.to) || {}).files || []).map(f => sums[f.id]);
+    if (!known.length || known.some(s => !s || !s.sha256)) continue;
+    x.same = false;
+    if (known.some(s => +s.size === x.file.size)) {
+      try {
+        const h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await x.file.arrayBuffer())), b => b.toString(16).padStart(2, '0')).join('');
+        x.same = known.some(s => s.sha256 === h);
+      } catch (err) { x.same = undefined; }
+    }
+  }
+  if (PA.st === st && PA.left) paDraw();
+}
+function paSet(x, change, said) {
+  const keep = ['at', 'to', 'why', 'add', 'find', 'list', 'twin'], was = {}, tab = PA.tab;
+  keep.forEach(k => { was[k] = x[k]; });
+  const row = $('#paBody').querySelector(`[data-pm="${PA.st.items.indexOf(x)}"]`), after = row && row.nextElementSibling && row.nextElementSibling.dataset.pm;
+  Object.assign(x, { find: false }, change);
+  paDraw();
+  const to = after != null && $('#paBody').querySelector(`[data-pm="${after}"] :is(.pm-cand, .btn, .linkish)`);
+  (to || $('#paBody').querySelector('.pm-tabs [aria-checked="true"]')).focus({ preventScroll: true });
+  toast(said, 8000, { label: 'Undo', run: () => { Object.assign(x, was); PA.tab = tab; paDraw(); toast('Undone'); } });
+}
+const paBare = x => ({ type: 'misc', fields: { title: String((x.p && x.p.title) || x.name.replace(/\.pdf$/i, '')).replace(/[{}\\]/g, '') } });
+// Said to be new, though one like it is here: looked up, or else by its title.
+async function paLook(x, b) {
+  const st = PA.st;
+  b.disabled = true; b.textContent = 'Looking it up\u2026';
+  let c = null;
+  try { c = await paOnline(x.p); } catch (err) { /* by its title */ }
+  if (PA.st !== st || x.at !== 'check') return;
+  paSet(x, { at: 'new', add: c && !c.failed && !c.maybe ? { type: c.type, fields: c.fields, by: c.by } : paBare(x) }, 'Will be added as a new publication');
+}
+
+/* ---- added */
+// Attached first (each kept on this device and sent in the background, as
+// any PDF is), then the new ones. The window can be closed meanwhile.
+async function paGo() {
+  const st = PA.st;
+  if (!st || PA.job || !paOf('ok').length && !paOf('new').length) return;
+  const ok = paOf('ok').sort((a, b) => (b.score || 0) - (a.score || 0)), fresh = paOf('new'), inbox = PA.to === 'inbox';
+  const out = st.items.filter(x => /^(?:check|have|out)$/.test(x.at));
+  const job = PA.job = { id: 'pa' + Date.now().toString(36), total: ok.length + fresh.length, sent: 0, done: 0, failed: [], out, all: false };
+  PA.st = null;
+  $('#toast').classList.remove('show');
+  paProgress();
+  const attach = async (x, key) => {
+    const e = BYKEY.get(key);
+    if (!e || e.ib) throw new Error('Its publication isn\u2019t in your library now.');
+    await pdfSend(e, x.file, { quiet: true, batch: job.id });
+  };
+  const each = async (l, fn) => { for (const x of l) { try { await fn(x); } catch (err) { job.failed.push(x); } job.sent++; } };
+  await each(ok.filter(x => !x.twin), x => attach(x, x.to));
+  await each(fresh, async x => {
+    const vals = {};
+    Object.entries(x.add.fields).forEach(([n, v]) => { if (v) vals[n] = String(v); });
+    if (inbox) { x.key = await paInbox(x, vals); return; }
+    const e = await addAtOnce({ type: x.add.type, vals, groups: [], pdf: x.file, toRead: false, quiet: true, batch: job.id }, '\u201c' + shortTitle(vals.title) + '\u201d');
+    if (!e) throw new Error('not added');
+    x.key = e.k;
+  });
+  await each(ok.filter(x => x.twin), x => { if (inbox || !x.twin.key) throw new Error('its publication wasn\u2019t added'); return attach(x, x.twin.key); });
+  job.all = true;
+}
+// (Into the Inbox: its PDF first asked of one that's there already.)
+async function paInbox(x, vals) {
+  const people = vals.author ? parseNamesLite(vals.author).map(([f, g]) => (g ? f + ', ' + g : f)) : [];
+  const c = { title: vals.title, people, year: vals.year || '', venue: vals.journal || vals.booktitle || vals.publisher || '', doi: vals.doi || '', type: x.add.type, abs: vals.abstract || '', url: vals.url || '', fields: vals };
+  const was = ibHas(c);
+  if (was && was.pdf) throw new Error('It has a PDF in your Inbox.');
+  const it = was || ibItem(c);
+  if (!was) ibPut(it);
+  if (!(await ibAttach(it, x.file, true))) throw new Error('not uploaded');
+  return it.id;
+}
+const paState = () => {
+  const job = PA.job, mine = PDFUP.jobs.filter(j => j.batch === job.id), stuck = mine.filter(j => j.stuck).length;
+  return { stuck, done: Math.max(0, job.sent - job.failed.length - mine.length), over: job.all && mine.length === stuck };
+};
+function paProgress() {
+  const job = PA.job;
+  paSheet('<div class="sheet-head"><h2 id="paTtl">Adding PDFs</h2><button type="submit" class="btn primary sheet-go">Done</button></div><div class="pm"><div class="keep-meter" aria-hidden="true"><i id="paBar"></i></div><p class="hint" id="paCount" role="status"></p>' +
+    '<p class="hint" id="paKeep">You can press Done and carry on. Keep Linden Beta open until they\u2019re all in.</p><div id="paAfter"></div></div>', { step: 'add', job });
+  $('#sheetSave').textContent = 'Done';
+  paTick();
+  clearInterval(job.timer);
+  job.timer = setInterval(paTick, 400);
+}
+function paTick() {
+  const job = (sheet && sheet.mode === 'pdfadd' && sheet.job) || PA.job, on = !!sheet && sheet.mode === 'pdfadd' && sheet.job === job;
+  if (!job || PA.job !== job) return;
+  const s = paState(), bad = job.failed.length + s.stuck;
+  if (on) {
+    $('#paBar').style.width = (s.over ? 100 : s.done / job.total * 100) + '%';
+    $('#paCount').textContent = s.over ? pmN(s.done, 'PDF') + ' added' : isOffline() ? 'Waiting for a connection: ' + s.done + ' of ' + job.total + ' in ' + STORE_NAME() : 'Copying to ' + STORE_NAME() + ': ' + s.done.toLocaleString() + ' of ' + job.total.toLocaleString();
+    $('#paTtl').textContent = s.over ? 'PDFs added' : 'Adding PDFs';
+    $('#paKeep').hidden = s.over;
+    const none = s.over ? ENTRIES.filter(e => !e.ib && !paHasPdf(e.k)).length : 0;
+    const h = (bad ? `<div class="pm-line"><span><b>${pmN(bad, 'PDF')} couldn\u2019t be added</b><small>${job.failed.length ? esc(job.failed.map(x => x.name).slice(0, 4).join(', ')) + (job.failed.length > 4 ? '\u2026' : '') : 'Kept here to try again'}</small></span>${s.stuck ? '<button type="button" class="linkish" data-pa-stuck>Show</button>' : ''}</div>` : '') +
+      (job.out.length ? `<div class="pm-line"><span><b>${pmN(job.out.length, 'PDF')} left out</b><small>Still in your own folder</small></span><button type="button" class="linkish" data-pa-copy>Copy the list</button></div>` : '') +
+      (none ? `<div class="pm-line"><span><b>${pmN(none, 'publication')} still ${none === 1 ? 'has' : 'have'} no PDF</b><small>Find PDF can look for free copies</small></span><button type="button" class="linkish" data-pa-none>Show them</button></div>` : '');
+    if ($('#paAfter').innerHTML !== h && job.h !== h) { job.h = h; $('#paAfter').innerHTML = h; }
+  }
+  if (!s.over) return;
+  clearInterval(job.timer);
+  PA.job = null;
+  if (!on) toast(pmN(s.done, 'PDF') + ' added' + (bad ? '; ' + bad.toLocaleString() + ' couldn\u2019t be' : ''), 5000);
+}
+// (Closed before Add: what was read and chosen, kept for a moment.)
+function paClosed() {
+  const st = PA.st;
+  if (sheet.step === 'read') PA.run++;
+  if (sheet.step === 'check' && st) toast('No PDFs were added', 8000, { label: 'Go back', run: () => { if (!sheet && !PA.job) { PA.st = st; paShow(); } } });
+}
+window.addEventListener('beforeunload', ev => { if (!window.LIBLANDE_TRY && PA.job && !PA.job.all) { ev.preventDefault(); ev.returnValue = ''; } });
+if (typeof document !== 'undefined' && $('#sheetBody')) {
+  $('#sheetBody').addEventListener('change', ev => { if (ev.target.id === 'paDirIn' || ev.target.id === 'paFilesIn') paStart(ev.target.files); });
+  $('#sheetBody').addEventListener('input', ev => {
+    if (!sheet || sheet.mode !== 'pdfadd' || !PA.st || !ev.target.classList.contains('pm-find')) return;
+    const words = norm(ev.target.value).split(/\s+/).filter(Boolean), refs = PA.st.refs;
+    const hits = !words.length ? [] : refs.filter(r => { r.hay = r.hay || norm([r.e.title, (r.e.who || []).join(' '), r.e.year, r.e.key].join(' ')); return words.every(w => r.hay.indexOf(w) >= 0); }).slice(0, 8);
+    ev.target.closest('[data-pm]').querySelector('.pm-found').innerHTML = hits.map(r => paCand(r, refs.indexOf(r))).join('') || (words.length ? '<p class="hint">No publication has those words.</p>' : '');
+  });
+  $('#sheetBody').addEventListener('click', ev => {
+    if (!sheet || sheet.mode !== 'pdfadd') return;
+    const on = s => ev.target.closest(s), pick = on('[data-pa-pick]');
+    if (pick) { $('#' + pick.dataset.paPick).click(); return; }
+    if (on('[data-pa-copy]')) { copy(sheet.job.out.map(x => x.path).join('\n'), 'Copied'); return; }
+    if (on('[data-pa-stuck]')) { closeSheet(); openWaiting(); return; }
+    if (on('[data-pa-none]')) { closeSheet(); setGroup('all'); openSearch(true); $('#q').value = '-has:pdf'; $('#q').dispatchEvent(new Event('input', { bubbles: true })); return; }
+    if (!PA.st || sheet.step !== 'check') return;
+    const tab = on('[data-pa-tab]'), where = on('[data-pa-where]');
+    if (tab) { PA.tab = tab.dataset.paTab; sheet.many = 0; paDraw(); $('#paBody').querySelector('[data-pa-tab][aria-checked="true"]').focus({ preventScroll: true }); return; }
+    if (where) { PA.to = where.dataset.paWhere; paDraw(); $('#paBody').querySelector('[data-pa-where][aria-checked="true"]').focus({ preventScroll: true }); return; }
+    if (on('[data-pa-more]')) { sheet.many = (sheet.many || PM_MANY) + PM_MANY; paDraw(); return; }
+    if (on('[data-pa-left]')) { PA.left = !PA.left; paDraw(); $('#paBody').querySelector('[data-pa-left]').focus({ preventScroll: true }); if (PA.left) paSame(); return; }
+    const row = on('[data-pm]'), x = row && PA.st.items[+row.dataset.pm];
+    if (!x) return;
+    const to = on('[data-pa-to]');
+    if (to) paSet(x, { at: 'ok', to: PA.st.refs[+to.dataset.paTo].e.key, why: 'you', twin: null }, 'Will be attached');
+    else if (on('[data-pa-new]')) paSet(x, { at: 'new' }, 'Will be added as a new publication');
+    else if (on('[data-pa-name]')) paSet(x, { at: 'new', add: paBare(x) }, 'Will be added as a new publication');
+    else if (on('[data-pa-look]')) paLook(x, on('[data-pa-look]'));
+    else if (on('[data-pa-out]')) { x.wasAt = x.at; paSet(x, { at: 'out' }, 'Left out'); }
+    else if (on('[data-pa-back]')) paSet(x, { at: x.wasAt || 'check' }, 'Put back');
+    else if (on('[data-pa-too]')) paSet(x, { at: 'ok', why: 'you' }, 'Will be attached as another file');
+    else if (on('[data-pa-find]') || on('[data-pa-change]')) {
+      if (on('[data-pa-change]')) { const r = PA.st.refs.find(y => y.e.key === x.to); Object.assign(x, { at: 'check', why: 'change', to: '', twin: null, list: r ? [{ r }] : [] }); PA.tab = 'check'; }
+      x.find = true;
+      paDraw();
+      const el = $('#paBody').querySelector(`[data-pm="${row.dataset.pm}"] .pm-find`);
+      if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); }
+    } else if (on('[data-pa-big]')) pmBig(x);
+  });
 }

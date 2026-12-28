@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-28.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-28.02';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1136,7 +1136,8 @@ async function pdfOne(j) {
     if (res.trash) trSet(res.trash);
     init(DATA, true);
     pdfShown();
-    toast('The PDF of \u201c' + shortTitle(j.title) + '\u201d is saved in ' + res.file.p.replace(/[/][^/]*$/, ''), 3500);
+    // (quiet: said by what sent it, with an Undo not to be covered.)
+    if (!j.quiet) toast('The PDF of \u201c' + shortTitle(j.title) + '\u201d is saved in ' + res.file.p.replace(/[/][^/]*$/, ''), 3500);
     afterWrite();
     return true;
   } catch (err) {
@@ -1198,6 +1199,10 @@ function dropTarget(ev) {
   return null;
 }
 let dropEl = null;
+// Several files over the list, on a row or not: added, each to its own
+// publication (pdfmatch.js). (How many isn't told by every browser until
+// they're dropped.)
+const dropMany = (t, n) => (t && n > 1 && gs && (t.kind === 'new' || (t.kind === 'entry' && t.el !== detailEl)) ? { kind: 'many', el: $('#listwrap'), n } : t);
 function markDrop(t) {
   if (dropEl && (!t || dropEl !== t.el)) dropEl.classList.remove('drop-on');
   dropEl = t ? t.el : null;
@@ -1205,7 +1210,7 @@ function markDrop(t) {
   const hint = $('#dropHint');
   hint.hidden = !t;
   if (t) {
-    hint.textContent = t.kind === 'new' ? 'Drop to add a new publication'
+    hint.textContent = t.kind === 'many' ? 'Drop to add ' + t.n + ' PDFs, each to its publication or as a new one' : t.kind === 'new' ? 'Drop to add a new publication'
       : t.kind === 'form' ? 'Drop to use this PDF'
       : (t.e.inbox && t.e.files ? 'Replace its PDF in your Inbox' : 'Attach to \u201c' + (t.e.f.title || t.e.k) + '\u201d');
   }
@@ -1216,7 +1221,7 @@ document.addEventListener('dragover', ev => {
   if (!hasFiles(ev)) return;
   if (ev.defaultPrevented) { markDrop(null); return; }
   ev.preventDefault();
-  const t = dropTarget(ev);
+  const t = dropMany(dropTarget(ev), Array.from(ev.dataTransfer.items || []).filter(i => i.kind === 'file').length);
   ev.dataTransfer.dropEffect = t ? 'copy' : 'none';
   markDrop(t);
 });
@@ -1229,6 +1234,12 @@ document.addEventListener('drop', ev => {
   markDrop(null);
   const files = Array.from(ev.dataTransfer.files || []);
   if (!t || !files.length) return;
+  const folder = dropMany(t, 2) !== t ? paDropped(ev.dataTransfer) : null;
+  if (folder || dropMany(t, files.filter(isPdf).length) !== t) {
+    PA.to = addToInboxHere() ? 'inbox' : 'lib';
+    if (folder) folder.then(paStart); else paStart(files);
+    return;
+  }
   const file = files.find(isPdf);
   if (!file) { toast('That isn\u2019t a PDF.', 3000); return; }
   if (files.length > 1) toast('Using ' + file.name + ' (drop one PDF at a time).', 3000);
@@ -2811,7 +2822,7 @@ function glassOver() {
   main.style.setProperty('--tb-h', t + 'px');
   main.style.setProperty('--bars-h', b + 'px');
   listOver = t + b;
-  if (typeof paint === 'function' && state.view) paint();
+  if (typeof paint === 'function' && state.view) { paint(); libRailSoon(); }
 }
 function rowAt(y) {
   const n = state.view.length;
@@ -3632,7 +3643,7 @@ function renderDetail() {
       (e.groups || []).map(g => `<button class="chip grp-chip" data-goto="${esc('s:' + g)}">${esc(g)}</button>`).join('') +
       e.kw.map(k => `<button class="chip" data-goto="${esc('k:' + k)}">${esc(k)}</button>`).join('') + kwAdd + `</div>` + kwsDetailRow(e);
   }
-  const vers = versionsHTML(e) + chaptersHTML(e);
+  const vers = versionsHTML(e) + chaptersHTML(e) + rvFromLine(e);
   let abs = '', body = '';
   // (Or a button to find one: see abstract.js.)
   abs = abstractHTML(e);

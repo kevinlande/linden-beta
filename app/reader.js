@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.02';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -9159,10 +9159,12 @@ function drawLibRail() {
   const rail = libRail, max = listEl.scrollHeight - listEl.clientHeight;
   rail.hidden = !TOUCH_UI.matches || !ENTRIES.length || max < 40 || !listEl.offsetParent;
   if (rail.hidden) return;
-  rail.style.top = (listEl.offsetTop + 4) + 'px';
+  // (Below the headings: in Glass, the list runs up behind them and the
+  // toolbar, listOver high.)
+  const H = listEl.clientHeight - listOver - 8, th = Math.max(36, Math.min(H, H * (listEl.clientHeight - listOver) / listEl.scrollHeight));
+  rail.style.top = (listEl.offsetTop + listOver + 4) + 'px';
   rail.style.bottom = 'auto';
-  rail.style.height = (listEl.clientHeight - 8) + 'px';
-  const H = listEl.clientHeight - 8, th = Math.max(36, Math.min(H, H * listEl.clientHeight / listEl.scrollHeight));
+  rail.style.height = H + 'px';
   const g = rail.firstElementChild;
   g.style.height = th + 'px';
   g.style.top = (listEl.scrollTop / max * (H - th)) + 'px';

@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-28.01';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-28.02';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -933,6 +933,18 @@
       return { ok: true };
     },
     // An Inbox PDF let go: to Drive's trash (only one in LibLande/Inbox/Papers).
+    // Files' sizes and SHA-256 sums, as Google Drive has them (to tell
+    // whether a PDF is the one a publication has): {id: {size, sha256}}.
+    async fileSums(ids) {
+      const out = {}, queue = (ids || []).slice();
+      await Promise.all(Array.from({ length: 5 }, async () => {
+        while (queue.length) {
+          const id = queue.shift();
+          try { const f = await storage().meta(id, 'size,sha256Checksum'); out[id] = { size: f.size, sha256: f.sha256Checksum || '' }; } catch (e) { /* not told */ }
+        }
+      }));
+      return out;
+    },
     async trashInboxFile(req) {
       const inbox = await subFolder(await dataFolder(), 'Inbox', true);
       const papers = await subFolder(inbox.id, 'Papers', true);

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-28.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-28.02';
 /* ------------------------------------------------------------ the Inbox */
 // Works you came across (cited in a paper you're reading, say) and want to
 // look at before deciding to keep them: their details, where you found
@@ -335,21 +335,24 @@ function ibAct(e, act) {
 // A PDF for it: uploaded to LibLande/Inbox/Papers (where Add files it
 // from, when it's added).
 const IB_ATTACH = { x: null };
-async function ibAttach(x, file) {
+// (quiet: one of several, whose window says how they're going. Answers
+// whether it's attached.)
+async function ibAttach(x, file, quiet) {
   if (!isPdf(file)) { toast('Only a PDF can go with it, and \u201c' + (file && file.name) + '\u201d isn\u2019t one.', 4000); return; }
   if (isOffline()) { toast('Attaching a PDF needs a connection.', 4000); return; }
-  toast('Uploading ' + file.name + '\u2026', 0, null, true);
+  if (!quiet) toast('Uploading ' + file.name + '\u2026', 0, null, true);
   try {
     const info = await callServer('getInboxUploadInfo');
     const name = (tsFamily((x.people || [])[0]) || 'Inbox') + (x.year ? ' ' + x.year : '') + ' - ' + String(x.title || '').slice(0, 60).replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf';
     const up = await uploadPdf(file, name, info);
     const now = INBOX.items[x.id];
-    if (!now || now.gone) { toast('', 1); return; }
+    if (!now || now.gone) { if (!quiet) toast('', 1); return false; }
     ibPut(Object.assign({}, now, { pdf: { id: up.id, n: name }, touched: Date.now() }));
     // (The one it replaces: let go.)
     if (now.pdf && now.pdf.id && now.pdf.id !== up.id) callServer('trashInboxFile', { id: now.pdf.id }).catch(() => {});
-    toast('PDF attached', 2200, { label: 'Read', run: () => { const e = ibByKey(IB_PRE + x.id); if (e && e.files) openPaper(e, e.files[0]); } });
-  } catch (err) { toast('Couldn\u2019t attach the PDF: ' + errText(err), 6000); }
+    if (!quiet) toast('PDF attached', 2200, { label: 'Read', run: () => { const e = ibByKey(IB_PRE + x.id); if (e && e.files) openPaper(e, e.files[0]); } });
+    return true;
+  } catch (err) { if (!quiet) toast('Couldn\u2019t attach the PDF: ' + errText(err), 6000); return false; }
 }
 $('#ibAttachInput').addEventListener('change', ev => {
   const file = ev.target.files[0], x = IB_ATTACH.x;

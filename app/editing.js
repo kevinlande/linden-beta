@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-28.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-28.02';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -371,6 +371,7 @@ function sheetBusy(on) {
 function closeSheet() {
   // (Matching PDFs, opened from Settings or the first setup: back to it, the choices kept.)
   if (sheet && sheet.setupBack) { $('#setup').hidden = false; if (pmBack) pmBack(); }
+  if (sheet && sheet.mode === 'pdfadd') paClosed();
   const back = sheet && sheet.msBack, np = sheet && sheet.npBack, info = sheet && sheet.infoBack, rel = sheet && sheet.relBack;
   // (Add's "Scanning text..." and the like go with it.)
   if (sheet && sheet.mode === 'add' && $('#toast').classList.contains('busy')) $('#toast').classList.remove('show');
@@ -1374,7 +1375,8 @@ const ADDED = [];
 async function addAtOnce(snap, name, bookOf) {
   const { type, vals, groups, pdf, toRead } = snap, now = bibdeskTime();
   let e, res;
-  toast('Adding ' + name + '\u2026', 0, null, true);
+  // (batch: one of several, whose window says how they're going.)
+  if (!snap.batch) toast('Adding ' + name + '\u2026', 0, null, true);
   try {
     // (Its cite key made in its turn, after any added before it.)
     e = await inTurn(async () => {
@@ -1394,11 +1396,12 @@ async function addAtOnce(snap, name, bookOf) {
     return;
   }
   init(DATA, true);
-  toast('', 1);
+  if (!snap.batch) toast('', 1);
   const key = e.k;
-  if (pdf) pdfSend(e, pdf);
+  if (pdf && snap.batch) await pdfSend(e, pdf, { quiet: true, batch: snap.batch });
+  else if (pdf) pdfSend(e, pdf, snap.quiet ? { quiet: true } : {});
   // (Shown, unless you've gone on to something else meanwhile.)
-  if (!sheet && $('#viewer').hidden) {
+  if (!sheet && !snap.batch && $('#viewer').hidden) {
     setGroup('all');
     state.selKey = key;
     renderDetail();
@@ -1406,6 +1409,8 @@ async function addAtOnce(snap, name, bookOf) {
     if (phoneMQ.matches) go('detail');
   }
   if (toRead) rlAdd(key);
+  // (Said by what asked for it: a draft from Reviews.)
+  if (snap.quiet) { afterWrite(); return e; }
   if (res.queued && !res.soon) { showDone(vals.title, 'Added on this device; it goes to ' + DATA.source + ' when you\u2019re back online'); return; }
   showDone(vals.title, 'Added to ' + DATA.source + (pdf ? '; its PDF is uploading' : '') + (bookOf ? '; linked to its book, \u201c' + shortTitle(bookOf.f.title || bookOf.k) + '\u201d' : ''));
   afterWrite();
@@ -1464,7 +1469,7 @@ function reopenAdd(snap, why) {
 $('#sheetForm').addEventListener('submit', ev => {
   ev.preventDefault();
   if (!sheet || $('#sheetSave').disabled) return;
-  if (sheet.mode === 'pages') spGo('print'); else if (sheet.mode === 'ownstyle') ownSave(); else if (sheet.mode === 'edit') saveEdit(); else if (sheet.mode === 'forth') saveForth(); else if (sheet.mode === 'join') saveJoin(); else if (sheet.mode === 'grplink') saveGroupLink(); else if (sheet.mode === 'export') runExport(); else if (sheet.mode === 'export-save') saveExport(); else if (sheet.mode === 'help' || sheet.mode === 'msreport' || sheet.mode === 'newpapers' || sheet.mode === 'qr' || sheet.mode === 'waiting') closeSheet(); else if (sheet.mode === 'npfollow') saveFollow(); else if (sheet.mode === 'mscheck') runMsCheck(); else if (sheet.mode === 'msfix') runMsFix(); else if (sheet.mode === 'smart') saveSmart(); else if (sheet.mode === 'zotrev') zotApply(); else if (sheet.mode === 'pdfmatch') pmCreate(); else if (sheet.mode === 'pdfleft') closeSheet(); else if (sheet.mode === 'bulk') saveBulk(); else if (sheet.mode === 'kwtidy') saveKwTidy(); else if (sheet.mode === 'linkch') saveLinkChapters(); else if (sheet.mode === 'trash' || sheet.mode === 'trashdel' || sheet.mode === 'trashkey') trSheetSave(); else if (sheet.mode === 'attachto') chAttachTo(); else if (sheet.mode === 'chpages') chAttachPages(); else if (sheet.mode === 'attach') { const a = sheet, mode = ($('#sheetBody').querySelector('[name=attachMode]:checked') || {}).value; closeSheet(); runAttach(a.entry, a.file, mode === 'replace'); } else saveAdd();
+  if (sheet.mode === 'pages') spGo('print'); else if (sheet.mode === 'ownstyle') ownSave(); else if (sheet.mode === 'edit') saveEdit(); else if (sheet.mode === 'forth') saveForth(); else if (sheet.mode === 'join') saveJoin(); else if (sheet.mode === 'grplink') saveGroupLink(); else if (sheet.mode === 'export') runExport(); else if (sheet.mode === 'export-save') saveExport(); else if (sheet.mode === 'help' || sheet.mode === 'msreport' || sheet.mode === 'newpapers' || sheet.mode === 'qr' || sheet.mode === 'waiting') closeSheet(); else if (sheet.mode === 'npfollow') saveFollow(); else if (sheet.mode === 'mscheck') runMsCheck(); else if (sheet.mode === 'msfix') runMsFix(); else if (sheet.mode === 'smart') saveSmart(); else if (sheet.mode === 'zotrev') zotApply(); else if (sheet.mode === 'pdfmatch') pmCreate(); else if (sheet.mode === 'pdfadd') { if (sheet.step === 'check') paGo(); else if (sheet.step === 'add') closeSheet(); } else if (sheet.mode === 'pdfleft') closeSheet(); else if (sheet.mode === 'bulk') saveBulk(); else if (sheet.mode === 'kwtidy') saveKwTidy(); else if (sheet.mode === 'linkch') saveLinkChapters(); else if (sheet.mode === 'trash' || sheet.mode === 'trashdel' || sheet.mode === 'trashkey') trSheetSave(); else if (sheet.mode === 'attachto') chAttachTo(); else if (sheet.mode === 'chpages') chAttachPages(); else if (sheet.mode === 'attach') { const a = sheet, mode = ($('#sheetBody').querySelector('[name=attachMode]:checked') || {}).value; closeSheet(); runAttach(a.entry, a.file, mode === 'replace'); } else saveAdd();
 });
 $('#sheetCancel').addEventListener('click', closeSheet);
 $('#sheetBody').addEventListener('click', ev => { const x = ev.target.closest('[data-sheet-cancel]'); if (x && !x.disabled) closeSheet(); });
@@ -1564,6 +1569,7 @@ function openAddMenu(btn) {
     (addToInboxHere()
       ? `<button type="button" role="menuitem" class="mi" data-add="library">${ICON.lib}<span class="op-text"><span class="rc-title">Add to library</span><span class="rc-sub">Straight into your .bib</span></span></button>`
       : `<button type="button" role="menuitem" class="mi" data-add="inbox">${ICON.inbox}<span class="op-text"><span class="rc-title">Add to Inbox</span><span class="rc-sub">To read and decide on, not in your library yet</span></span></button>`) +
+    (gs ? `<button type="button" role="menuitem" class="mi" data-add="pdfs">${ICON.doc}<span class="op-text"><span class="rc-title">Add PDFs</span><span class="rc-sub">A folder, or several at once</span></span></button>` : '') +
     (book ? `<button type="button" role="menuitem" class="mi" data-add="chapter">${ICON.addChapter}<span class="op-text"><span class="rc-title">Add a chapter</span><span class="rc-sub">To ${esc(shortTitle(book.f.title || book.k))}</span></span></button>` : '');
   document.body.appendChild(m);
   $('#addMore').setAttribute('aria-expanded', 'true');
@@ -1581,6 +1587,7 @@ function openAddMenu(btn) {
     const b = ev.target.closest('[data-add]');
     if (!b) return;
     closeAddMenu();
+    if (b.dataset.add === 'pdfs') { paOpen(); return; }
     if (b.dataset.add === 'chapter') { if (book) openAddChapter(book); return; }
     if (b.dataset.add === 'inbox' || b.dataset.add === 'library') { openAdd(undefined, b.dataset.add === 'inbox'); return; }
     if (b.dataset.add === 'paste') {
@@ -2412,6 +2419,7 @@ async function renameCore(e, newKey) {
     const res = await callServer('renameKey', { key: old, newKey, expectHash: e.h || null, backupName: fileTime() });
     e.k = newKey; e.h = res.hash;
     pdfRekey(old, newKey);
+    rvLibRekey(old, newKey);
     if (res.gh) DATA.gh = res.gh;
     (DATA.groups || []).forEach(g => { g.keys = g.keys.map(k => (k === old ? newKey : k)); });
     ENTRIES.forEach(x => ['crossref', 'related', 'versionof'].forEach(n => {
