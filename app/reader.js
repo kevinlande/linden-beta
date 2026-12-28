@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.03';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -7912,8 +7912,6 @@ function toggleSide(open, aside) {
   // (No room for both, as on an iPad upright: the sidebar asked for puts
   // search away.)
   if (open && fsideOpen() && (sidePhone() || !fsideRoom(true))) { FS.hidSide = false; closePaperSearch(); }
-  // (Opened again: narrow, if its tab is one of those.)
-  if (open && !sideOpen()) SIDE.big = false;
   SIDE.at = open ? performance.now() : 0;
   $('#vSideBtn').setAttribute('aria-pressed', String(open));
   if (!sidePhone() && !aside) store.set('readerSide', open);
@@ -8041,10 +8039,9 @@ $('#vSideBtn').addEventListener('click', () => toggleSide());
   const clamp = w => Math.round(Math.max(160, Math.min(w, sideMax())));
   const set = w => { const c = clamp(w); viewer.style.setProperty('--side-w', c + 'px'); grip.setAttribute('aria-valuemax', Math.round(sideMax())); grip.setAttribute('aria-valuenow', c); grip.setAttribute('aria-valuetext', c + ' pixels wide'); return c; };
   // (Two widths: narrow for Pages, Contents and Bookmarks; wide for the
-  // others, whose buttons then fit on one row. It widens for the first of
-  // those and stays, so the page moves once at most while it's open, not
-  // at each change of tab: SIDE.big. Each width is kept.)
-  const wide = () => { if (['notes', 'report', 'info', 'marks', 'related'].includes(SIDE.tab)) SIDE.big = true; viewer.classList.toggle('side-big', !!SIDE.big); return !!SIDE.big; };
+  // others, whose buttons then fit on one row, and narrow again on the way
+  // back. Each width is kept.)
+  const wide = () => ['notes', 'report', 'info', 'marks', 'related'].includes(SIDE.tab);
   const key = () => wide() ? 'notesSideW' : 'sideW', usual = () => wide() ? Math.max(matchMedia('(pointer: coarse)').matches ? 350 : 300, store.get('sideW', 0)) : SIDE_W;
   const done = w => { store.set(key(), w); refit(); placePalette(); railSoon(); thumbsResized(); };
   set(store.get(key(), usual()));

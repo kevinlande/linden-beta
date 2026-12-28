@@ -2519,9 +2519,6 @@ a.ms-ib { text-decoration: none; }
 .v-thumbs { display: grid; gap: 14px; padding: 14px 8px 28px; justify-items: center; }
 .v-thumb { border: 0; background: none; padding: 0; display: grid; gap: 5px; justify-items: center; width: 100%; }
 .v-thumb-img { display: block; width: clamp(96px, calc(var(--side-w, 200px) - 72px), 400px); background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); outline: 2px solid transparent; outline-offset: 3px; border-radius: 2px; overflow: hidden; }
-/* (Widened for another tab: two to a row.) */
-.viewer.side-big .v-thumbs { grid-template-columns: 1fr 1fr; }
-.viewer.side-big .v-thumb-img { width: clamp(96px, calc((var(--side-w, 300px) - 48px) / 2), 400px); }
 .v-thumb-img canvas { display: block; width: 100%; height: auto; }
 @media (hover: hover) { .v-thumb:hover .v-thumb-img { outline-color: var(--line); } }
 .v-thumb.current .v-thumb-img { outline-color: var(--accent); }
