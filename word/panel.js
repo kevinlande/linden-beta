@@ -109,23 +109,29 @@
     if (j.refresh_token) { dbx.refresh = j.refresh_token; store.set('dbx.refresh', dbx.refresh); }
     return dbx.access;
   }
-  // (Dropbox's page, in Word's dialog: its code back, for this verifier.)
-  function dbxDialog(url) {
+  // A sign-in page of ours, in Word's dialog: what it sends back. (key: the
+  // name its message has when it's a window, outside Word. ask: Word asks
+  // first, for one not opened by a tap, which a browser would block.)
+  function signInDialog(url, who, key, ask) {
     return new Promise((ok, no) => {
-      const got = text => { let m = {}; try { m = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { m = {}; } ok(m); };
+      const got = text => { let m = {}; try { m = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { m = {}; } ok(m || {}); };
       if (S.inWord && window.Office && Office.context && Office.context.ui && Office.context.ui.displayDialogAsync) {
-        Office.context.ui.displayDialogAsync(url, { height: 70, width: 40, promptBeforeOpen: false }, res => {
-          if (res.status !== Office.AsyncResultStatus.Succeeded) { no(new Error('Word didn\u2019t open Dropbox\u2019s sign-in (' + ((res.error && res.error.message) || 'no reason given') + ').')); return; }
+        Office.context.ui.displayDialogAsync(url, { height: 70, width: 40, promptBeforeOpen: !!ask }, res => {
+          if (res.status !== Office.AsyncResultStatus.Succeeded) {
+            const code = res.error && res.error.code;
+            no(new Error(code === 12009 ? 'Sign-in was closed.' : code === 12011 ? 'Your browser blocked the sign-in window. Allow pop-ups for Word, then try again.' : 'Word didn\u2019t open ' + who + '\u2019s sign-in (' + ((res.error && res.error.message) || 'no reason given') + ').'));
+            return;
+          }
           const d = res.value;
           d.addEventHandler(Office.EventType.DialogMessageReceived, ev => { try { d.close(); } catch (e) { /* closed */ } got(ev.message); });
           d.addEventHandler(Office.EventType.DialogEventReceived, () => no(new Error('Sign-in was closed.')));
         });
         return;
       }
-      // (Outside Word: a window, which posts the code back.)
-      const w = window.open(url, 'llDropbox', 'width=520,height=680');
+      // (Outside Word: a window, which posts it back.)
+      const w = window.open(url, key, 'width=520,height=680');
       if (!w) { no(new Error('The sign-in window was blocked.')); return; }
-      const onMsg = ev => { if (ev.origin !== location.origin || !ev.data || !ev.data.llDropbox) return; window.removeEventListener('message', onMsg); clearInterval(shut); got(ev.data.llDropbox); };
+      const onMsg = ev => { if (ev.origin !== location.origin || !ev.data || !ev.data[key]) return; window.removeEventListener('message', onMsg); clearInterval(shut); got(ev.data[key]); };
       const shut = setInterval(() => { if (w.closed) { clearInterval(shut); window.removeEventListener('message', onMsg); no(new Error('Sign-in was closed.')); } }, 800);
       window.addEventListener('message', onMsg);
     });
@@ -139,7 +145,7 @@
     if (Date.now() - tappedAt > 8000) throw Object.assign(new Error('Sign in with Dropbox to use your library.'), { signIn: true });
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(48))), state = b64url(crypto.getRandomValues(new Uint8Array(12)));
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-    const m = await dbxDialog(DBX_PAGE + '?' + new URLSearchParams({ challenge, state }));
+    const m = await signInDialog(DBX_PAGE + '?' + new URLSearchParams({ challenge, state }), 'Dropbox', 'llDropbox');
     if (m.error || !m.code) throw new Error(m.error ? 'Dropbox didn\u2019t sign you in (' + m.error + ').' : 'Sign-in didn\u2019t finish.');
     if (m.state !== state) throw new Error('Sign-in didn\u2019t finish (it came back for another sign-in). Try again.');
     await dbxToken({ code: m.code, grant_type: 'authorization_code', code_verifier: verifier, redirect_uri: DBX_PAGE });
@@ -182,6 +188,30 @@
     return r.arrayBuffer();
   }
 
+  // Google's sign-in in Word's dialog (word/google.html), in Word on the web
+  // and on Windows; on a Mac Google's window opens from the panel, as it
+  // always has. (One at a time: Word has only one dialog.)
+  const GOOGLE_PAGE = new URL('google.html', location.href).href.split('?')[0];
+  const googleInDialog = () => {
+    try { return S.inWord && (Office.context.platform === Office.PlatformType.OfficeOnline || Office.context.platform === Office.PlatformType.PC); } catch (e) { return false; }
+  };
+  let googleAsked = null;
+  function googleDialog() {
+    if (googleAsked) return googleAsked;
+    const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+    const params = { access, state };
+    if (store.get('email', null)) params.again = '1';
+    const tapped = !!(navigator.userActivation && navigator.userActivation.isActive);
+    googleAsked = signInDialog(GOOGLE_PAGE + '?' + new URLSearchParams(params), 'Google', 'llGoogle', !tapped).then(m => {
+      if (!m.token) throw new Error('Google didn\u2019t sign you in.');
+      if (m.state !== state) throw new Error('Sign-in didn\u2019t finish (it came back for another sign-in). Try again.');
+      token = { value: m.token, exp: Date.now() + (Number(m.expires) || 3600) * 1000 - 60000 };
+      store.set('token', token);
+      return token;
+    }).finally(() => { googleAsked = null; });
+    return googleAsked;
+  }
+
   async function signIn(prompt) {
     // (In Docs: the add-on's token, from its sidebar; not kept.)
     if (HOST === 'gdocs') {
@@ -191,6 +221,7 @@
     if (!provider) throw Object.assign(new Error(''), { choose: true });
     if (isDbx()) { await dbxSignIn(); return { value: dbx.access, exp: dbx.exp }; }
     if (!access) throw Object.assign(new Error(''), { choose: true });
+    if (googleInDialog()) return googleDialog();
     await loadGis();
     return new Promise((ok, no) => {
       const client = google.accounts.oauth2.initTokenClient({
@@ -2499,7 +2530,9 @@
     }));
     $('mOut').addEventListener('click', async () => {
       $('menu').hidden = true;
-      try { if (token && window.google && google.accounts) google.accounts.oauth2.revoke(token.value, () => {}); } catch (e) { /* gone anyway */ }
+      // (Google's script may not be here: signed in in the dialog, or before
+      // Word was last quit.)
+      if (token) { const was = token.value; loadGis().then(() => google.accounts.oauth2.revoke(was, () => {})).catch(() => { /* it runs out within the hour */ }); }
       // (Dropbox: its sign-in given back.)
       if (dbx.access) { try { await fetch(DBX_API + 'auth/token/revoke', { method: 'POST', headers: { Authorization: 'Bearer ' + dbx.access } }); } catch (e) { /* gone anyway */ } }
       ['access', 'exp', 'refresh', 'root'].forEach(k => { dbx[k] = null; store.set('dbx.' + k, null); });
