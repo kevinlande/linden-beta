@@ -2766,7 +2766,7 @@ a.ms-ib { text-decoration: none; }
 :root[data-theme="dark"] .v-palette .ic-halo { display: inline; }
 .v-palette button:not(.vp-grip) .i { width: var(--vi); height: var(--vi); stroke-width: 1.6; }
 .v-palette [data-tool] .i { transition: scale .2s var(--glide); }
-.v-palette .held .i { scale: 1.18; }
+.v-palette .held .i, .v-palette .vp-well.held i { scale: 1.18; }
 /* The tool in use opens: its colour, a button joined to it. */
 .v-palette .vp-well { width: 0; margin-left: -2px; overflow: hidden; opacity: 0; visibility: hidden; border-radius: 0 9px 9px 0; background: var(--accent-soft); color: var(--accent); transition: width .24s var(--glide), height .24s var(--glide), opacity .18s, visibility 0s .24s; }
 /* (inherit, not visible: that shows through a closed reader, which is

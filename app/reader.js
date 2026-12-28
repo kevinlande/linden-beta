@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.11';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.12';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2236,6 +2236,8 @@ function toolInks() {
 // The tool in use opens to show its colour (the eraser, its size) as a
 // button beside it in the toolbar: pressed, its colours, sizes and kinds.
 const wellOf = b => { const w = b && b.nextElementSibling; return w && w.classList.contains('vp-well') ? w : null; };
+// (Either button's tool.)
+const toolBy = b => (b.classList.contains('vp-well') ? b.previousElementSibling : b);
 function makeWells() {
   $('#vPalette').querySelectorAll('[data-tool]').forEach(b => {
     const k = b.dataset.tool;
@@ -2321,7 +2323,7 @@ function paletteOptions() {
 // right-click, or Down Arrow) picks it up with its colours, sizes and kinds
 // (#vpPanel) open beside it, the colour it has right beside the tool: slide
 // to another and let go, or let go first and press one. The colour button
-// beside a tool in use opens the same (makeWells).
+// beside a tool in use opens the same (makeWells), pressed, or held to slide.
 const panelOpen = () => !$('#vpPanel').hidden;
 function optionsShow() {
   const box = $('#vpPanel'), pal = $('#vPalette');
@@ -2461,7 +2463,8 @@ function slideTo(b) {
   if (b) b.classList.add('at');
   panelName(b);
   toolInks();
-  if (b && b.dataset.color) [SLIDE.b.querySelector('.ic-ink, .ic-fill') && SLIDE.b, wellOf(SLIDE.b)].forEach(i => { if (i) i.style.setProperty('--sw', b.dataset.color); });
+  const by = toolBy(SLIDE.b);
+  if (b && b.dataset.color) [by.querySelector('.ic-ink, .ic-fill') && by, wellOf(by)].forEach(i => { if (i) i.style.setProperty('--sw', b.dataset.color); });
 }
 function slideStart(b, ev) {
   if (SLIDE) SLIDE.b.classList.remove('held');
@@ -2495,15 +2498,17 @@ window.addEventListener('pointercancel', ev => slideEnd(ev, true), true);
 // (The slide isn't a scroll of the page, or of a toolbar too long for it.)
 $('#vPalette').addEventListener('touchmove', ev => { if (SLIDE && ev.cancelable) ev.preventDefault(); }, { passive: false });
 // Hold a tool (or right-click it, or press Down Arrow on it) for its colours,
-// sizes and kinds; a tap picks it up or puts it down. Undo, held, is Redo.
+// sizes and kinds; a tap picks it up or puts it down. The colour button
+// beside it, held, is the same. Undo, held, is Redo.
 (() => {
   let hold = null, swapped = 0;
   const options = (b, keys) => {
-    if (!hasOptions(b.dataset.tool) || $('#vPalette').hidden) return;
+    const tool = toolBy(b).dataset.tool;
+    if (!hasOptions(tool) || $('#vPalette').hidden) return;
     if (panelOpen()) hidePanel();
     OPENING = true;
     try {
-      if (!toolOn(b.dataset.tool, V.tool)) setTool(b.dataset.tool);
+      if (!toolOn(tool, V.tool)) setTool(tool);
       openPanel(b);
     } finally { OPENING = false; }
     const c = keys && ($('#vpPanel .on') || $('#vpPanel button'));
@@ -2530,7 +2535,7 @@ $('#vPalette').addEventListener('touchmove', ev => { if (SLIDE && ev.cancelable)
     ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, off, { capture: true, once: true }));
   };
   makeWells();
-  const tools = [...$('#vPalette').querySelectorAll('[data-tool]')].filter(b => hasOptions(b.dataset.tool));
+  const tools = [...$('#vPalette').querySelectorAll('[data-tool]')].filter(b => hasOptions(b.dataset.tool)).flatMap(b => [b, wellOf(b)]);
   tools.forEach(b => b.addEventListener('keydown', ev => {
     if (ev.key !== 'ArrowDown' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     ev.preventDefault(); ev.stopPropagation();
