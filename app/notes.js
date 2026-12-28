@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-28.09';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-28.10';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -1315,10 +1315,14 @@ async function rnPageOf(label) {
 // a short paragraph between two quotations it takes the last word of the
 // one above. So the stroke is followed here too, and if none of what it's
 // about to delete is under the stroke, the words that are go instead.
-const SCRATCH = { s: null, busy: false };
+// (Sometimes it tells only where the Pencil came down, and deletes before
+// it's lifted: then it's the words of the scratch just before, on the same
+// line, if that deleted nothing, or else the word where it came down.)
+const SCRATCH = { s: null, last: null, busy: false };
 window.addEventListener('pointerdown', ev => {
   const ed = ev.pointerType === 'pen' && ev.target.closest && ev.target.closest('.notes-rich[contenteditable="true"]');
-  SCRATCH.s = ed ? { ed, id: ev.pointerId, x0: ev.clientX, x1: ev.clientX, y0: ev.clientY, y1: ev.clientY, far: 0, x: ev.clientX, up: 0 } : null;
+  SCRATCH.last = SCRATCH.s;
+  SCRATCH.s = ed ? { ed, id: ev.pointerId, at: performance.now(), x0: ev.clientX, x1: ev.clientX, y0: ev.clientY, y1: ev.clientY, far: 0, x: ev.clientX, up: 0 } : null;
 }, { capture: true, passive: true });
 window.addEventListener('pointermove', ev => {
   const s = SCRATCH.s;
@@ -1327,34 +1331,48 @@ window.addEventListener('pointermove', ev => {
   s.x0 = Math.min(s.x0, ev.clientX); s.x1 = Math.max(s.x1, ev.clientX); s.y0 = Math.min(s.y0, ev.clientY); s.y1 = Math.max(s.y1, ev.clientY);
 }, { capture: true, passive: true });
 ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, ev => { if (SCRATCH.s && ev.pointerId === SCRATCH.s.id) SCRATCH.s.up = performance.now(); }, { capture: true, passive: true }));
-// The words a stroke crosses, on one line: those it covers half of or more.
+// The words a stroke crosses, on one line: those it covers half of or more;
+// or the one nearest its middle.
 function scratchWords(s) {
-  const y = (s.y0 + s.y1) / 2, w = document.createTreeWalker(s.ed, NodeFilter.SHOW_TEXT), r = document.createRange();
-  let from = null, to = null;
+  const y = (s.y0 + s.y1) / 2, mid = (s.x0 + s.x1) / 2, w = document.createTreeWalker(s.ed, NodeFilter.SHOW_TEXT), r = document.createRange();
+  let from = null, to = null, near = null;
   for (let n = w.nextNode(); n; n = w.nextNode()) {
     if (n.parentNode.closest('[contenteditable="false"]')) continue;
     r.selectNodeContents(n);
     const all = r.getBoundingClientRect();
     if (!all.width || y < all.top || y > all.bottom) continue;
     for (const m of n.data.matchAll(/\S+/g)) {
-      r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+      const i = m.index, j = i + m[0].length;
+      r.setStart(n, i); r.setEnd(n, j);
       // (A word broken over two lines: its part on this one.)
       const b = [...r.getClientRects()].find(q => y >= q.top && y <= q.bottom);
-      if (!b || Math.min(b.right, s.x1) - Math.max(b.left, s.x0) < b.width * 0.5) continue;
-      from = from || [n, m.index]; to = [n, m.index + m[0].length];
+      if (!b) continue;
+      const off = Math.max(b.left - mid, mid - b.right, 0);
+      if (off < 30 && (!near || off < near.off)) near = { off, from: [n, i], to: [n, j] };
+      if (Math.min(b.right, s.x1) - Math.max(b.left, s.x0) < b.width * 0.5) continue;
+      from = from || [n, i]; to = [n, j];
     }
   }
+  if (!from && near) ({ from, to } = near);
   if (!from) return null;
   r.setStart(...from); r.setEnd(...to);
   return r;
 }
 document.addEventListener('beforeinput', ev => {
-  const s = SCRATCH.s, sel = getSelection();
-  if (SCRATCH.busy || ev.inputType !== 'deleteContentBackward' || !s || !s.up || performance.now() - s.up > 700 || !s.ed.contains(ev.target) || !sel.rangeCount || sel.isCollapsed) return;
-  SCRATCH.s = null;
+  let s = SCRATCH.s;
+  const last = SCRATCH.last, sel = getSelection(), now = performance.now();
+  if (SCRATCH.busy || ev.inputType !== 'deleteContentBackward' || !s || !s.ed.contains(ev.target) || !sel.rangeCount || sel.isCollapsed) return;
+  SCRATCH.s = SCRATCH.last = null;
+  if (!ev.cancelable || (s.up ? now - s.up > 700 : now - s.at > 3000)) return;
+  const its = sel.getRangeAt(0);
+  if (!s.up && s.far < 6) {
+    // (Only where it came down: the iPad's choice stands if it's on that line.)
+    const y = s.y0;
+    if ([...its.getClientRects()].some(b => b.width > 1 && y >= b.top - 4 && y <= b.bottom + 4)) return;
+    if (last && last.up && last.ed === s.ed && s.at - last.up < 6000 && last.y1 - last.y0 <= 30 && Math.abs((last.y0 + last.y1) / 2 - y) < 14 && s.x0 > last.x0 - 40 && s.x0 < last.x1 + 40) s = last;
   // (To and fro, on one line; else it's left to the iPad.)
-  if (s.far < (s.x1 - s.x0) * 1.8 || s.x1 - s.x0 < 6 || s.y1 - s.y0 > 30 || !ev.cancelable) return;
-  const its = sel.getRangeAt(0), r = scratchWords(s);
+  } else if (s.far < (s.x1 - s.x0) * 1.8 || s.x1 - s.x0 < 6 || s.y1 - s.y0 > 30) return;
+  const r = scratchWords(s);
   if (!r || (its.compareBoundaryPoints(its.START_TO_END, r) > 0 && its.compareBoundaryPoints(its.END_TO_START, r) < 0)) return;
   ev.preventDefault(); ev.stopPropagation();
   // (And a space beside them, so that two aren't left.)
