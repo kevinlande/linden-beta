@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-27.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-27.07';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -342,13 +342,10 @@ function rpMount(host, x0) {
   // (In the reader: a button to move it below the page, or back beside it.)
   const at = host.id === 'vPeekNotes' ? 'bottom' : host.id === 'vSideBody' ? 'side' : null;
   const mv = at && !handheld() ? fb('move', RN_MOVE[at === 'bottom' ? 'side' : 'bottom'][0].replace('your notes', 'the report'), RN_MOVE[at === 'bottom' ? 'side' : 'bottom'][1]) : '';
-  const tb = (k, cls, icon, label, title) => '<button type="button" class="btn ' + cls + '" data-rp="' + k + '" title="' + esc(title) + '">' + icon + '<span>' + label + '</span></button>';
-  let h = '<div class="rn-tools rp-fmt">' + NV_TOP(fb, '<span class="rn-sep"></span>') + NV_LISTS(fb, fi) + NV_CITE() +
-    // (Saved at the right, before where it goes, as in the notes.)
-    '<span class="rn-state rp-state" aria-live="polite" data-ok>Saved</span>' +
-    (popped || handheld() ? '' : mv + fb('pop', 'Pop out', POP_ICON)) + '</div><div class="rp"><div class="rp-tools">' +
-    tb('copy', '', ICON.copy, 'Copy', 'Copy the report: formatted (for email or Word) and as plain text (for a journal\u2019s form)') +
-    tb('pdf', 'quiet', ICON.download, 'PDF', 'The report as a PDF, to send or upload (never what\u2019s for the editor)') + '</div>';
+  const go = (k, icon, label, title) => '<button type="button" class="rp-do" data-rp="' + k + '" title="' + esc(title) + '">' + icon + '<span>' + label + '</span></button>';
+  let h = '<div class="rn-tools rp-fmt">' + NV_BAR(fb, fi) + '<span class="rn-state rp-state" aria-live="polite" data-ok>Saved</span>' +
+    go('copy', ICON.copy, 'Copy', 'Copy the report: formatted (for email or Word) and as plain text (for a journal\u2019s form)') +
+    go('pdf', ICON.download, 'PDF', 'The report as a PDF, to send or upload (never what\u2019s for the editor)') + '</div><div class="rp">';
   // (A later round or version: your last report on it, folded, read only;
   // a point ticked off as addressed (kept with that one, never copied).)
   if (prev && rpHasText(rpBody(prev))) h += '<details class="rp-prev"' + (RP.prevOpen ? ' open' : '') + '><summary>' + ICON.chev + '<span>Your ' + (rvStepWord(prev.kind) === 'round' ? 'round ' : 'feedback on version ') + esc(rvStepNo(prev)) + (rvStepWord(prev.kind) === 'round' ? ' report' : '') +
@@ -366,7 +363,10 @@ function rpMount(host, x0) {
   h += '</div>';
   // (As in your notes: the paper's highlights and comments, to insert, each
   // a point with its page; kept at the foot as the report scrolls.)
-  if (at || popped) h += '<div class="rp-ins"><div class="rn-marks rp-marks" hidden></div><div class="rn-foot"><button type="button" class="linkish" data-rp-marks aria-expanded="false">Insert highlights, comments or corrections</button></div></div>';
+  // (And where the report is: moved, or popped out.)
+  const place = popped || handheld() ? '' : mv + fb('pop', 'Pop out', POP_ICON);
+  if (at || popped || place) h += '<div class="rp-ins">' + (at || popped ? '<div class="rn-marks rp-marks" hidden></div>' : '') + '<div class="rn-foot">' + place +
+    (at || popped ? '<button type="button" class="linkish" data-rp-marks aria-expanded="false" title="Insert highlights, comments or corrections">Insert highlights or comments</button>' : '') + '</div></div>';
   RP.marks = null;
   host.innerHTML = h;
   rpPrevFill(host);

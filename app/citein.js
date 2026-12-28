@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2026-12-27.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2026-12-27.07';
 // Where you can cite: a report's sections, a publication's notes (in the
 // details, beside the paper, popped out) and your notes on a draft.
 const CI_ED = '.notes-rich[data-rp-sec], .notes-rich[data-notes-key], .rv-nedit';
@@ -924,6 +924,11 @@ function ciToolsFit(tb) {
   const kids = [...tb.children].filter(k => k.offsetParent);
   if (kids.length && kids.some(k => k.offsetTop > kids[0].offsetTop + 4)) tb.classList.add('ci-tight');
 }
+// (The Annotations tab's colours: a dot and a number each, without their
+// names, where they'd take two rows.)
+const mcFit = g => { g.classList.remove('tight'); const k = g.children; if (k.length && k[k.length - 1].offsetTop > k[0].offsetTop + 4) g.classList.add('tight'); };
+const MC_RO = window.ResizeObserver ? new ResizeObserver(es => requestAnimationFrame(() => es.forEach(e => { if (e.target.isConnected) mcFit(e.target); else MC_RO.unobserve(e.target); }))) : null;
+new MutationObserver(() => { const g = document.querySelector('#vSideBody > .v-mark-cols'); if (g && !g.mcSeen) { g.mcSeen = true; mcFit(g); if (MC_RO) MC_RO.observe(g); } }).observe(document.querySelector('#vSideBody'), { childList: true });
 const ciToolsAll = () => document.querySelectorAll('.nv-cite').forEach(b => { const tb = b.parentElement; if (!tb.ciSeen && CI_RO) { tb.ciSeen = true; CI_RO.observe(tb); } ciToolsFit(tb); });
 new MutationObserver(ms => { if (ms.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches('.nv-cite, .rn-tools, .np-tools') || n.querySelector('.nv-cite'))))) requestAnimationFrame(ciToolsAll); })
   .observe(document.body, { childList: true, subtree: true });

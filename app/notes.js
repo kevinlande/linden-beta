@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.07';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -142,30 +142,6 @@ function nvBlock(el) {
   const b = n && n.closest && n.closest('p,div,h3,h4,li,blockquote');
   return b && el.contains(b) && b !== el ? b : null;
 }
-// Heading: pressed again, a Subheading (small capitals, as a report's
-// "Main comments"); again, plain text.
-function nvHeading(el) {
-  const b = nvBlock(el), h = b && b.closest('h3, h4');
-  const now = h && el.contains(h) ? h.nodeName : '';
-  nvExec('formatBlock', now === 'H3' ? '<h4>' : now === 'H4' ? '<p>' : '<h3>');
-  nvHeadingShown();
-}
-// (The button says which the line is: H, a heading; h, a subheading.)
-function nvHeadingShown() {
-  const el = document.activeElement, ed = el && el.isContentEditable ? el.closest('[contenteditable="true"]') : null;
-  if (!ed) return;
-  const b = nvBlock(ed), h = b && b.closest('h3, h4'), lv = h && ed.contains(h) ? h.nodeName : '';
-  document.querySelectorAll('.nv-hl').forEach(m => {
-    const btn = m.closest('button'), bar = btn && btn.parentElement;
-    // (Only the toolbar of the box you're writing in.)
-    if (!bar || !bar.parentElement || !bar.parentElement.contains(ed)) return;
-    m.textContent = lv === 'H4' ? 'h' : 'H';
-    btn.classList.toggle('on', !!lv);
-    const t = lv === 'H3' ? 'Heading (again: Subheading)' : lv === 'H4' ? 'Subheading (again: plain text)' : 'Heading, then Subheading';
-    btn.title = t; btn.setAttribute('aria-label', t);
-  });
-}
-document.addEventListener('selectionchange', () => { if (document.querySelector('.nv-hl')) nvHeadingShown(); });
 function nvToggleBlock(el, tag) {
   const b = nvBlock(el), inside = b && (b.closest(tag) || null);
   // (Out of a quotation: outdented, as setting the line to a paragraph
@@ -173,8 +149,8 @@ function nvToggleBlock(el, tag) {
   if (inside && el.contains(inside) && tag === 'blockquote') { nvExec('outdent'); nvExec('formatBlock', '<p>'); }
   else nvExec('formatBlock', inside && el.contains(inside) ? '<p>' : '<' + tag + '>');
 }
-// A Markdown mark typed at the start of a line ("- ", "* ", "1. ", "# ",
-// "> "), at its space: the line made a list, heading or quotation instead.
+// A Markdown mark typed at the start of a line ("- ", "* ", a bullet,
+// "1. ", "# ", "> "), at its space: the line made a list, heading or quotation instead.
 // (As the space is typed, not after: changed after, the caret lost its
 // place in some browsers.)
 function nvAutoFormat(el, ev) {
@@ -182,7 +158,7 @@ function nvAutoFormat(el, ev) {
   let b = nvBlock(el);
   const loose = !b && el.textContent.trim() && getSelection().anchorNode && getSelection().anchorNode.parentNode === el;
   const t = (b ? b.textContent : loose ? getSelection().anchorNode.textContent : '').replace(/\u00a0/g, ' ');
-  if (!/^([-*]|1[.)]|#|##|>)$/.test(t)) return;
+  if (!/^([-*\u2022]|1[.)]|#|##|>)$/.test(t)) return;
   if (b && (!/^(P|DIV)$/.test(b.nodeName) || b.closest('li,blockquote'))) return;
   ev.preventDefault();
   if (!b) { nvExec('formatBlock', '<p>'); b = nvBlock(el); if (!b) return; }
@@ -190,7 +166,7 @@ function nvAutoFormat(el, ev) {
   const r = document.createRange();
   r.setStart(b, 0); r.collapse(true);
   const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-  if (t === '-' || t === '*') nvExec('insertUnorderedList');
+  if (/^[-*\u2022]$/.test(t)) nvExec('insertUnorderedList');
   else if (/^1/.test(t)) nvExec('insertOrderedList');
   else if (t === '#') nvExec('formatBlock', '<h3>');
   else if (t === '##') nvExec('formatBlock', '<h4>');
@@ -664,7 +640,7 @@ const NVI = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</sv
 function notesViewHTML(e) {
   const pdf = readablePdfs(e).length;
   return `<section class="d-sec nv"><h3 class="nv-h">Your notes` + (gs ? `<button type="button" class="nv-pop" data-nv-pop title="Pop out (${esc(keyHint('notesPop'))})">${POP_ICON}<span>Pop out</span></button>` : '') + `</h3>` +
-    (gs ? `<div class="rn-tools nv-tools">` + NV_TOP(NVT, '<span class="rn-sep"></span>') + NV_LISTS(NVT, NVI) + NV_CITE() + `<span class="rn-state nv-state" aria-live="polite" data-ok>Saved</span></div>` : '') +
+    (gs ? `<div class="rn-tools nv-tools">` + NV_BAR(NVT, NVI) + `<span class="rn-state nv-state" aria-live="polite" data-ok>Saved</span></div>` : '') +
     `<div class="nv-wrap"><div class="nv-box notes-rich" data-nv-box role="textbox" aria-multiline="true" aria-label="Your notes" data-placeholder="${gs ? 'Write your notes\u2026' : 'No notes.'}" style="height:${NOTES.h}px"></div>` +
     (gs ? `<span class="nv-grip" data-nv-grip title="Drag to make the box taller or shorter"></span>` : '') + `</div>` +
     `</section>` +
@@ -792,8 +768,7 @@ function openNotesPop(e) {
     `<div class="np-head"><button type="button" class="tb-btn np-x" data-np-close aria-label="Close" title="Close (Esc)">${ICON.x}</button><h2>${esc(e.f.title || e.k)}<small>${esc([who.replace(/[{}]/g, ''), year].filter(Boolean).join(' ') + ' \u00b7 ' + e.k)}</small></h2>` +
     `<span class="np-state" aria-live="polite">Saved</span></div>` +
     `<div class="np-tools">` +
-    NV_TOP(b, '<span class="np-sep"></span>') + NV_LISTS(b, I) + '<span class="np-sep"></span>' +
-    NV_CITE() +
+    NV_BAR(b, I) +
     `</div><div class="np-body"><div class="np-edit notes-rich" role="textbox" aria-multiline="true" aria-label="Your notes" data-placeholder="Write your notes\u2026"></div>` +
     (readablePdfs(e).length ? `<aside class="np-side"><h4>From the PDF \u00b7 insert into your notes</h4><div class="np-marks"><p class="nv-none">Reading the PDF\u2019s highlights\u2026</p></div></aside>` : '') + `</div>` +
     `<div class="np-foot"><span>Markdown, in the .bib\u2019s Notes field \u00b7 saved as you type</span><span></span></div></div>`;
@@ -843,13 +818,7 @@ function openNotesPop(e) {
     if (t) {
       const k = t.dataset.np;
       back();
-      if (k === 'h') nvHeading(ed);
-      else if (k === 'quote') nvToggleBlock(ed, 'blockquote');
-      else if (k === 'ul') nvExec('insertUnorderedList');
-      else if (k === 'ol') nvExec('insertOrderedList');
-      else if (k === 'link') nvLink(ed);
-      else nvExec(k);
-      ed.dispatchEvent(new Event('input'));
+      nvCommand(ed, k);
       return;
     }
     if (ev.target.closest('[data-np-insall]') && NOTES.popMarks) {
@@ -907,10 +876,64 @@ const RN_MOVE = {
   side: ['Move your notes beside the page', '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M10 4.5v15"/><path d="M5.5 9h2.5M5.5 12h2.5" opacity=".6"/></svg>'],
   bottom: ['Move your notes below the page', '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 13h17"/><path d="M7 16.3h10" opacity=".6"/></svg>'],
 };
-// The notes' toolbar, the same in the reader, the pop-out and the library:
-// Undo, Redo | Heading, Bold, Italic | lists, Quotation, Link.
-const NV_TOP = (b, sep) => b('undo', 'Undo (\u2318Z)', UNDO_ICON) + b('redo', 'Redo (\u21e7\u2318Z)', REDO_ICON) + sep +
-  b('bold', 'Bold (\u2318B)', '<b>B</b>') + b('italic', 'Italic (\u2318I)', '<i>I</i>') + b('h', 'Heading, then Subheading', '<b class="nv-hl">H</b>') + sep;
+// The notes' toolbar, the same in the reader, the pop-out and the library,
+// and over a report: only what a keyboard doesn't do as well. Undo and Redo
+// where there's no Command-Z (touch); Bold, Italic; Aa, a menu of the
+// line's kinds, and Link; Cite. The menu's own buttons are here too, hidden:
+// it presses them, so each editor's toolbar works them its own way.
+const NV_BAR = (b, I) => b('undo', 'Undo (\u2318Z)', UNDO_ICON).replace('<button', '<button class="nv-un"') + b('redo', 'Redo (\u21e7\u2318Z)', REDO_ICON).replace('<button', '<button class="nv-un"') + '<span class="rn-sep nv-un"></span>' +
+  b('bold', 'Bold (\u2318B)', '<b>B</b>') + b('italic', 'Italic (\u2318I)', '<i>I</i>') +
+  '<button type="button" class="nv-aa" data-nv-aa aria-haspopup="menu" aria-expanded="false" title="Heading, quotation, lists, link" aria-label="Heading, quotation, lists, link"><span>Aa</span></button><span class="nv-more" hidden>' +
+  b('h3', 'Heading', '<b>H</b>') + b('h4', 'Subheading', '<b class="nv-h4">H</b>') + NV_LISTS(b, I) + '</span>' + NV_CITE();
+// What to type for each instead, at the start of a line (nvAutoFormat).
+const NV_TYPE = ['#', '##', '>', '-', '1.', '\u2318K'];
+let nvAaShut = null;
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-nv-aa]');
+  if (!b) return;
+  if (nvAaShut) { const was = nvAaShut.of; nvAaShut(); if (was === b) return; }
+  const from = [...b.nextElementSibling.children], m = document.createElement('div');
+  // (The line you're on: ticked in the menu.)
+  const s = getSelection(), at = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
+  const ed = at && at.closest('[contenteditable="true"]'), here = ed && b.closest('.rn, .np, .nv, #vSideBody, #vPeekNotes, .rp-popbody, #rvDet');
+  const on = q => !!(here && here.contains(ed) && at.closest(q) && ed.contains(at.closest(q)) && at.closest(q) !== ed);
+  const list = on('li') ? at.closest('ul, ol').nodeName : '', now = [on('h3'), on('h4'), on('blockquote'), list === 'UL', list === 'OL', on('a[href]')];
+  m.id = 'nvAa';
+  m.className = 'menu-list nv-aa-menu';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = from.map((o, i) => `<button type="button" role="menuitemcheckbox" aria-checked="${now[i]}" class="mi${now[i] ? ' on' : ''}">${o.innerHTML}<span>${esc(o.title.replace(/ \(.*/, ''))}</span><kbd>${esc(NV_TYPE[i])}</kbd></button>`).join('');
+  document.body.append(m);
+  const r = b.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, foot = window.visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight;
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  m.style.top = (r.bottom + 4 + h > foot - 8 && r.top - h - 4 > 8 ? r.top - h - 4 : Math.max(8, Math.min(r.bottom + 4, foot - h - 8))) + 'px';
+  b.setAttribute('aria-expanded', 'true');
+  const shut = nvAaShut = () => {
+    nvAaShut = null;
+    m.remove();
+    b.setAttribute('aria-expanded', 'false');
+    window.removeEventListener('pointerdown', out, true); window.removeEventListener('keydown', key, true); window.removeEventListener('resize', shut);
+  };
+  shut.of = b;
+  const out = x => { if (!m.contains(x.target) && !b.contains(x.target)) shut(); };
+  const key = x => {
+    if (x.key === 'Escape') { x.preventDefault(); x.stopImmediatePropagation(); shut(); return; }
+    const go = { ArrowDown: 1, ArrowUp: -1 }[x.key], all = [...m.children], i = all.indexOf(document.activeElement);
+    if (go) { x.preventDefault(); x.stopImmediatePropagation(); all[(i < 0 ? (go > 0 ? 0 : all.length - 1) : i + go + all.length) % all.length].focus(); return; }
+    if (i < 0) shut();
+  };
+  // (The caret kept where it is, and the iPad's keyboard up.)
+  m.addEventListener('mousedown', x => x.preventDefault());
+  m.addEventListener('click', x => {
+    const o = x.target.closest('button');
+    if (!o) return;
+    const i = [...m.children].indexOf(o);
+    shut();
+    from[i].click();
+  });
+  window.addEventListener('pointerdown', out, true); window.addEventListener('keydown', key, true); window.addEventListener('resize', shut);
+  if (!ev.detail) m.firstElementChild.focus();
+});
+document.addEventListener('mousedown', ev => { if (ev.target.closest && ev.target.closest('[data-nv-aa]')) ev.preventDefault(); });
 // Cite (app/citein.js): the same button in every notes and report toolbar,
 // after the formatting.
 const ciToField = ev => !!(ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.ci-field'));
@@ -921,7 +944,7 @@ const NV_LISTS = (b, I) => b('quote', 'Quotation', I('<path d="M5 17c2.5-.4 4-2.
   b('link', 'Link (\u2318K)', I('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'));
 // (One command, for any of the three editors.)
 function nvCommand(ed, k) {
-  if (k === 'h') nvHeading(ed);
+  if (k === 'h3' || k === 'h4') nvToggleBlock(ed, k);
   else if (k === 'quote') nvToggleBlock(ed, 'blockquote');
   else if (k === 'ul') nvExec('insertUnorderedList');
   else if (k === 'ol') nvExec('insertOrderedList');
@@ -933,19 +956,18 @@ function rnHTML(e, where) {
   const b = (k, title, icon) => `<button type="button" data-rn="${k}" title="${esc(title)}" aria-label="${esc(title)}">${icon}</button>`;
   const I = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   return `<div class="rn">` + (gs ? `<div class="rn-tools">` +
-    NV_TOP(b, '<span class="rn-sep"></span>') + NV_LISTS(b, I) + NV_CITE() +
-    // (At the right, after Saved: where the notes go, not how they look.)
+    NV_BAR(b, I) +
     `<span class="rn-state" aria-live="polite" data-ok>Saved</span>` +
-    (handheld() || where === 'pane' ? '' : b('move', RN_MOVE[where === 'bottom' ? 'side' : 'bottom'][0], RN_MOVE[where === 'bottom' ? 'side' : 'bottom'][1]) +
-      b('pop', 'Pop out (' + keyHint('notesPop') + ')', POP_ICON)) +
     (handheld() && where !== 'pane' ? `<button type="button" class="rn-done" data-rn="done">Done</button>` : '') + `</div>` : '') +
     `<div class="rn-edit notes-rich" role="textbox" aria-multiline="true" aria-label="Your notes" data-placeholder="${!gs ? 'No notes.' : e.review ? 'Your own notes on the draft: never in the report\u2026' : 'Write your notes\u2026'}"></div>` +
     `<div class="rn-marks" hidden></div>` +
-    (gs && where !== 'pane' ? `<div class="rn-foot"><button type="button" class="linkish" data-rn-marks aria-expanded="false">Insert highlights or comments</button></div>` : '') + `</div>`;
+    (gs && where !== 'pane' ? `<div class="rn-foot">` +
+      // (At the foot: where the notes are, not how they look.)
+      (handheld() ? '' : b('move', RN_MOVE[where === 'bottom' ? 'side' : 'bottom'][0], RN_MOVE[where === 'bottom' ? 'side' : 'bottom'][1]) + b('pop', 'Pop out (' + keyHint('notesPop') + ')', POP_ICON)) +
+      `<button type="button" class="linkish" data-rn-marks aria-expanded="false">Insert highlights or comments</button></div>` : '') + `</div>`;
 }
-// (Saved: left out of a narrow toolbar, where there's no room; anything
-// else, said.)
-function rnState(st, text) { st.textContent = text; st.toggleAttribute('data-ok', text === 'Saved'); }
+// (Shown only when it isn't saved.)
+function rnState(st, text) { st.textContent = text; st.toggleAttribute('data-ok', text !== 'Not saved'); }
 function rnFlush() {
   clearTimeout(RN.timer);
   if (!RN.ed || !RN.e || !gs) return Promise.resolve(true);
