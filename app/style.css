@@ -2783,6 +2783,7 @@ a.ms-ib { text-decoration: none; }
 @media (hover: hover) { .v-palette .vp-well:hover { background: color-mix(in srgb, var(--accent) 22%, var(--accent-soft)); } }
 @media (prefers-reduced-motion: reduce) { .v-palette [data-tool] .i, .v-palette .vp-well, .v-palette .vp-well.on { transition: none; } }
 .v-palette .vp-grip { width: 20px; color: var(--faint); cursor: grab; touch-action: none; }
+:root[data-glass] .v-palette .vp-grip { color: color-mix(in srgb, var(--text) 70%, transparent); }
 .v-palette .vp-grip::before { content: ''; position: absolute; inset: 0 -4px 0 -4px; }
 .v-palette .vp-grip svg { fill: currentColor; stroke: none; }
 .v-palette.vertical .vp-group { flex-direction: column; }

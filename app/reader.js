@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-27.08';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2012,7 +2012,14 @@ $('#vScroll').addEventListener('pointerdown', ev => {
     g.removeEventListener('pointerup', end);
     g.removeEventListener('pointercancel', end);
     div.classList.remove('ll-moving');
-    if (V.ui.endDragSession()) markDrawing();
+    // (A box still being written for the first time: where it's put is part
+    // of making it, not a step of its own, which Undo would come to once the
+    // box had gone.)
+    const fresh = !!div.querySelector('[contenteditable="true"]') && V.doc && V.doc.annotationStorage.getRawValue(ed.id) === undefined;
+    if (fresh) V.ui.addCommands = c => { c.cmd(); };
+    let moved = false;
+    try { moved = V.ui.endDragSession(); } finally { if (fresh) delete V.ui.addCommands; }
+    if (moved) markDrawing();
     // (Being written in: the caret back in it.)
     const box = div.querySelector('[contenteditable="true"]');
     if (box) {
@@ -2735,6 +2742,18 @@ $('#vPalette').addEventListener('click', ev => {
     return;
   }
   const act = ev.target.closest('#vpUndo, #vpDelete');
+  // (A text box being written in: its words made a step first, so Undo
+  // takes back those, not an older change to another mark.)
+  // (A moment after: PDF.js is still making the box's toolbar.)
+  const box = act && act.id === 'vpUndo' && document.querySelector('#vPages .freeTextEditor [contenteditable="true"]');
+  if (box) {
+    const empty = !box.textContent.trim() && V.doc.annotationStorage.getRawValue(box.closest('.freeTextEditor').id) === undefined;
+    commitTextBox();
+    // (A new one with nothing in it yet: gone, and that's all.)
+    if (empty) return;
+    setTimeout(() => { if (V.bus && V.canUndo) V.bus.dispatch('editingaction', { source: null, name: 'undo' }); }, 30);
+    return;
+  }
   if (act && act.id === 'vpUndo' && !V.canUndo) toast('Nothing to undo. Hold the button for Redo.', 2500);
   else if (act && V.bus) V.bus.dispatch('editingaction', { source: null, name: { vpUndo: 'undo', vpDelete: 'delete' }[act.id] });
 });
@@ -4522,8 +4541,9 @@ const commentManager = {
 function commentText(ed) {
   // (One in the PDF with no pop-up of its own, as some apps leave it:
   // PDF.js gives none, though the mark has it. Changed or deleted since,
-  // it gives that.)
-  try { const c = ed.comment; return c ? (c.deleted ? '' : c.text || '') : String((ed._initialData && ed._initialData.comment) || ''); } catch (err) { return ''; }
+  // it gives that. Only picked up, it gives an empty one, not deleted: the
+  // PDF's still holds, or lengthening the mark would lose it.)
+  try { const c = ed.comment; return c && (c.deleted || c.text) ? (c.deleted ? '' : c.text) : String((ed._initialData && ed._initialData.comment) || ''); } catch (err) { return ''; }
 }
 // A saved comment is shown as text, with buttons for editing and deleting;
 // a tap on the text (or the pencil) edits it. A new one opens for writing.
@@ -6399,7 +6419,8 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
   };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(draw); };
   const active = () => V.tool === 'highlight' && MARK.hlMode === 'text';
-  // Making a highlight longer: press on it with the Pencil and drag over
+  // Making a highlight longer: press on it (with the Pencil, a mouse, or a
+  // finger where there's no Pencil) and drag over
   // more words; it grows to take them in, keeping its colour and comment.
   // Other text highlights it reaches (or comes up next to) are merged into
   // it, their comments too. A tap still selects it. One step for Undo.
@@ -6525,27 +6546,33 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
   };
   sc.addEventListener('pointerdown', ev => {
     ext = null;
-    if (V.tool !== 'highlight' || ev.pointerType !== 'pen' || !V.ui) return;
+    if (V.tool !== 'highlight' || !V.ui) return;
+    if (ev.pointerType !== 'pen' && (!active() || ev.button || (ev.pointerType === 'touch' && V.pencil))) return;
     // (Only with the highlighter set to the highlight's colour.)
     const pressed = ev.target.closest && ev.target.closest('.annotationEditorLayer > .highlightEditor');
     const pe = pressed && V.ui.getEditor(pressed.id);
-    if (pe && !sameColour(pe.color, MARK.hlColor)) return;
+    if (pe && (!sameColour(pe.color, MARK.hlColor) || lineKindOfEd(pe))) return;
     // (Not the highlight's toolbar, such as its colours, which PDF.js puts
     // inside the highlight: a tap there changes the colour.)
     if (ev.target.closest && ev.target.closest('.editToolbar, button')) return;
     const div = ev.target.closest && ev.target.closest('.annotationEditorLayer > .highlightEditor');
     if (!div || div.classList.contains('free')) return;
     const ed = V.ui.getEditor(div.id);
-    if (ed) ext = { ed, div, page: div.closest('.page'), x: ev.clientX, y: ev.clientY, ends: null };
+    if (ed) ext = { ed, div, page: div.closest('.page'), x: ev.clientX, y: ev.clientY, id: ev.pointerId, ends: null };
   }, true);
+  // (The browser would start selecting the words, in its own blue.)
+  document.addEventListener('selectstart', ev => { if (ext) ev.preventDefault(); }, true);
   sc.addEventListener('pointermove', ev => {
-    if (!ext || ev.pointerType !== 'pen') return;
+    if (!ext || ev.pointerId !== ext.id) return;
+    // (Two fingers move the page; a finger held still selects.)
+    if (PAN.used || LP.took) { ext = null; range = null; return; }
     ev.stopPropagation();
     if (!ext.ends) {
       if (Math.hypot(ev.clientX - ext.x, ev.clientY - ext.y) < 6) return;
       ext.ends = hlEnds(ext.div, ext.page);
       if (!ext.ends) { ext = null; return; }
       V.ui.unselectAll();
+      getSelection().removeAllRanges();
       dragging = true;
       $('#viewer').classList.add('hl-drag');
     }
@@ -6557,14 +6584,16 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
       r.setEnd(e.last.node, e.last.offset);
       const c = r.comparePoint(f.node, f.offset);
       if (c < 0) r.setStart(f.node, f.offset); else if (c > 0) r.setEnd(f.node, f.offset);
+      // (Back within it: nothing to add.)
+      range = c ? r : null;
     } catch (err) { return; }
-    range = r;
     schedule();
   }, true);
+  window.addEventListener('pointercancel', () => { ext = null; }, true);
   window.addEventListener('pointerup', ev => {
     const x = ext;
     ext = null;
-    if (!x || !x.ends || !range) return;
+    if (!x || !x.ends || !range || PAN.used || LP.took) return;
     ev.stopPropagation();
     extend(x, snapWords(range)).catch(err => console.warn(err));
   }, true);
@@ -6579,7 +6608,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     const onHl = ev.target.closest && ev.target.closest('.annotationEditorLayer > .highlightEditor:not(.free)');
     if (onHl) {
       const ed = V.ui && V.ui.getEditor(onHl.id);
-      if (!ed || sameColour(ed.color, MARK.hlColor) || ev.target.closest('.editToolbar')) return;
+      if (!ed || (sameColour(ed.color, MARK.hlColor) && !lineKindOfEd(ed)) || ev.target.closest('.editToolbar')) return;
       ev.stopPropagation();
     } else if (!ev.target.closest('.textLayer')) return;
     dragging = true;
@@ -7726,7 +7755,8 @@ const ERASER_SIZES = [6, 12, 24];
       if (MARK.eraserMode === 'part' && div.classList.contains('inkEditor')) await eraseStroke(ed, page, x, y);
       else if (MARK.eraserMode === 'part' && div.classList.contains('highlightEditor')) await eraseHighlight(ed, div, page, x, y);
       else takeAway(ed);
-      markDrawing();
+      // (Not for passing by a mark without rubbing any of it out.)
+      if (drag.gone.size || drag.made.size) markDrawing();
     }
   };
   // Points come faster than erasing (the Pencil reports up to 240 a
@@ -8550,14 +8580,25 @@ $('#vSideBody').addEventListener('click', ev => {
     // (Your notes open below the paper: what's in them kept first, and
     // shown again with these added.)
     const k = V.entry.k, cm = SIDE.colour === 'note';
+    let added = '', shown = null, had = '';
     rnFlush().then(() => {
+      if (RN.ed && RN.e && RN.e.k === k) { shown = RN.ed; had = htmlToMd(shown); }
       const e = BYKEY.get(k) || rvByKey(k) || V.entry, s = marksSummary(false), was = notesOf(e).trim();
       const head = (cm ? 'Comments (' : 'Highlights and notes (') + new Date().toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + '):\n';
+      added = head + s.text;
       const said = 'Added ' + s.n + (cm ? ' comment' + (s.n === 1 ? '' : 's') : ' highlight' + (s.n === 1 ? '' : 's') + ' and notes') + ' to the Notes';
       // (A draft's notes are kept in Reviews, never the .bib.)
       if (e.review) { const x = RV.items[e.review.id]; if (!x) return; rvSet(x, { notes: (was ? was + '\n\n' : '') + head + s.text }); toast(said, 2500); return; }
       return quickSet(e, { annote: (was ? was + '\n\n' : '') + head + s.text }, said);
-    }).then(() => { const e = BYKEY.get(k) || rvByKey(k); if (e && rnFor(e)) { RN.ed = null; rnMount(RN.host, e, RN.where); } });
+    }).then(() => {
+      const e = BYKEY.get(k) || rvByKey(k);
+      if (!e || !rnFor(e)) return;
+      // (Typed in while these were being saved: those words kept, with these
+      // after them.)
+      const now = RN.ed && RN.ed === shown ? htmlToMd(shown) : had;
+      if (added && now !== had) { const md = (now.trim() ? now.trim() + '\n\n' : '') + added; clearTimeout(RN.timer); RN.last = { k, md }; const last = RN.last; notesSave(k, md, true).then(ok => { if (ok && RN.last === last) RN.last = null; }); }
+      RN.ed = null; rnMount(RN.host, e, RN.where);
+    });
   }
   if (ev.target.closest('[data-marks-report]') && V.entry && V.entry.review) {
     rpAddMarks((SIDE.marks || []).filter(m => sideMarkShown(m) && String(m.note || '').trim()));
@@ -9782,14 +9823,17 @@ function srchSnip(text, i, len, around) {
   if (b < text.length) { const sp = text.lastIndexOf(' ', b); if (sp > i + len) b = sp; }
   return (a ? '\u2026' : '') + esc(text.slice(a, i)) + '<mark>' + esc(text.slice(i, i + len)) + '</mark>' + esc(text.slice(i + len, b)) + (b < text.length ? '\u2026' : '');
 }
-// The paper's text, page by page, read once (for this copy of it).
+// The paper's text, page by page, read once (for this copy of it). A word
+// broken over two lines is joined, just as PDF.js's find joins it (its
+// normalize): the list and the page then count the same matches.
+const srchJoin = s => s.replace(/(\p{Ll})-\n(?=\p{Ll})|(\p{Lu})-\n(?=\p{L})/gu, '$1$2').replace(/(\S-)\n/gu, '$1').replace(/\s+/g, ' ');
 function srchPages() {
   if (SRCH.doc === V.doc && SRCH.loading) return SRCH.loading;
   const doc = SRCH.doc = V.doc;
   SRCH.loading = (async () => {
     const out = [];
     for (let n = 1; n <= doc.numPages; n++) {
-      try { out.push((await (await doc.getPage(n)).getTextContent()).items.map(it => it.str + (it.hasEOL ? ' ' : '')).join('').replace(/\s+/g, ' ')); }
+      try { out.push(srchJoin((await (await doc.getPage(n)).getTextContent()).items.map(it => it.str + (it.hasEOL ? '\n' : '')).join(''))); }
       catch (err) { out.push(''); }
     }
     if (SRCH.doc === doc) SRCH.pages = out;

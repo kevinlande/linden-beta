@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-27.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-27.08';
 /* ---- saving markup */
 // A new mark isn't in the PDF's annotations until PDF.js commits it (on a
 // change of tool), so anything done with a tool counts as possibly
@@ -73,7 +73,14 @@ $('#vScroll').addEventListener('pointerup', () => {
   if (V.newHighlight) V.newHighlightTimer = setTimeout(() => { V.newHighlight = false; }, 800);
 }, true);
 window.addEventListener('pointerup', () => {
-  if (pageDown && V.tool !== 'read' && !$('#viewer').hidden) markDrawing();
+  // (With the pen or a text box, there may be something PDF.js hasn't put
+  // among the marks yet. With the others, only if the marks aren't as they
+  // were saved: not for picking one up, or a swipe of the eraser past them.)
+  if (pageDown && V.tool !== 'read' && !$('#viewer').hidden) {
+    const doc = V.doc;
+    if (V.tool === 'pen' || V.tool === 'text') markDrawing();
+    else if (doc && !V.drawing) setTimeout(() => { if (doc === V.doc && !V.dirty && !V.saving && !LOCAL.making && storageHash(doc) !== V.savedMarks) markDrawing(); }, 150);
+  }
   pageDown = false;
 }, true);
 window.addEventListener('keydown', ev => {

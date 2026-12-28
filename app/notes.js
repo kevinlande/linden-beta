@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-27.08';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -984,7 +984,9 @@ function rnFlush() {
   });
 }
 function rnMount(host, e, where) {
-  if (RN.ed && RN.ed !== host.querySelector('.rn-edit')) rnFlush();
+  // (Drawn again over itself too, its tab pressed while it's open: what was
+  // typed since the last save kept, and shown.)
+  if (RN.ed) rnFlush();
   Object.assign(RN, { e, host, where, ed: null, range: null });
   if (!e) { host.innerHTML = `<p class="v-side-note">This paper has no entry in the library, so no notes.</p>`; return; }
   host.innerHTML = rnHTML(e, where);
@@ -1281,11 +1283,12 @@ function rnAddFigure(md, at) {
   nvExec('insertHTML', mdInline(md));
   nvExec('insertParagraph');
   const fig = [...RN.ed.querySelectorAll('.ink-fig:not([data-drawn])')].pop();
-  inkFigs(RN.ed);
+  const drawn = inkFigs(RN.ed);
   RN.ed.dispatchEvent(new Event('input'));
   rnKeep();
   if (coarseMQ.matches) RN.ed.blur();
-  if (fig) { fig.scrollIntoView({ block: 'nearest' }); fig.classList.add('rn-new'); setTimeout(() => fig.classList.remove('rn-new'), 1400); }
+  // (Into view again once its picture's drawn, and takes up its room.)
+  if (fig) { const show = () => { if (fig.isConnected) fig.scrollIntoView({ block: 'nearest' }); }; show(); drawn.then(show); fig.classList.add('rn-new'); setTimeout(() => fig.classList.remove('rn-new'), 1400); }
 }
 // A page tag: to that page of the paper (as printed: the journal's page
 // numbers, as the Quote bar works them out), with Back to where you were.

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-27.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-27.08';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -1651,7 +1651,7 @@ function rvReaderFresh() {
     RVN.reader = null;
     if (r && r.host.isConnected) rnMount(r.host, e, r.where);
     else Object.assign(RN, { ed: null, host: null, e: null });
-  } else if (rnFor(e) && RN.host) { RN.ed = null; rnMount(RN.host, e, RN.where); }
+  } else if (rnFor(e) && RN.host) { rnFlush(); RN.ed = null; rnMount(RN.host, e, RN.where); }
   if (RP.host && (!RP.host.isConnected || RP.host.closest('#rvDet')) && !RP.pop) { RP.host = null; if (rpAtBottom()) rpMount($('#vPeekNotes')); else if (SIDE.tab === 'report' && sideOpen()) rpMount($('#vSideBody')); }
 }
 // (Open to change: one field at a time.)
