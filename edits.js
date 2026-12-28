@@ -19,7 +19,7 @@
  */
 (function (root) {
   'use strict';
-  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-28.05';
+  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-28.06';
   const READING_FILE = 'reading-list.json',
     INBOX_FOLDER = 'Inbox', INBOX_FILE = 'LibLande inbox.bib', BACKUP_FOLDER = 'Backups';
   const READING_GROUP = '★ Reading List';
@@ -1015,7 +1015,19 @@
     // written only if the file hasn't changed since it was read (else read
     // again), so two devices adding at once both stay.
     const INBOX_JSON = 'inbox.json', blankInbox = () => ({ v: 1, items: {} });
-    F.getInbox = async () => (await B.readJson(await B.dataFolder(), INBOX_JSON)) || blankInbox();
+    // (With its stamp, given back next time: not changed since, only the
+    // stamp comes, and the file isn't fetched.)
+    const readIfNew = async (name, blank, stamp) => {
+      const f = await B.named(await B.dataFolder(), name, 'id,modifiedTime');
+      if (!f) return blank();
+      const now = f.modifiedTime ? f.id + ' ' + f.modifiedTime : '';
+      if (now && now === stamp) return { stamp };
+      const raw = await B.text(f.id);
+      let v = null;
+      try { v = JSON.parse(raw); } catch (e) { /* as blank */ }
+      return Object.assign(v && typeof v === 'object' ? v : blank(), { stamp: now });
+    };
+    F.getInbox = stamp => readIfNew(INBOX_JSON, blankInbox, stamp);
     F.putInbox = req => serial(async () => changeJson(INBOX_JSON, blankInbox, d => {
       d.items = d.items || {};
       let n = 0;
@@ -1026,7 +1038,7 @@
     // Reviews (LibLande/reviews.json: drafts you review, see app/reviews.js):
     // each draft and each group kept at its latest change, as the Inbox.
     const REVIEWS_JSON = 'reviews.json', blankReviews = () => ({ v: 1, items: {}, groups: {} });
-    F.getReviews = async () => (await B.readJson(await B.dataFolder(), REVIEWS_JSON)) || blankReviews();
+    F.getReviews = stamp => readIfNew(REVIEWS_JSON, blankReviews, stamp);
     F.putReviews = req => serial(async () => changeJson(REVIEWS_JSON, blankReviews, d => {
       let n = 0;
       ['items', 'groups', 'prefs'].forEach(k => {

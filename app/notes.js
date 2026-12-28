@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-28.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-28.06';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -1308,4 +1308,29 @@ async function rnPageOf(label) {
   if (L) { const i = L.findIndex(l => String(l).toLowerCase() === want); if (i >= 0 && L.some((l, j) => l !== String(j + 1))) return i + 1; }
   for (let n = 1; n <= N; n++) { const p = await printedPage(n); if (p && String(p.page).toLowerCase() === want) return n; }
   return /^\d+$/.test(label) && +label >= 1 && +label <= N ? +label : 0;
+}
+
+/* ---- what the Pencil does in notes, listed (?penlog), to find a fault */
+// The iPad's Scribble can't be tried anywhere but on an iPad: with ?penlog in
+// the address, what reaches the notes is listed, and a button copies it. No
+// words of the notes: only places, as counts of letters.
+if (/[?&]penlog\b/.test(location.search)) {
+  const log = [], t0 = performance.now(), here = n => n && (n.nodeType === 1 ? n : n.parentElement) && (n.nodeType === 1 ? n : n.parentElement).closest('.notes-rich');
+  const where = (ed, r) => { const a = nvOffset(ed, r), e = r.cloneRange(); e.collapse(false); return a + '-' + nvOffset(ed, e) + '/' + ed.textContent.length; };
+  const put = s => { log.push(Math.round(performance.now() - t0) + ' ' + s); if (log.length > 600) log.shift(); };
+  const box = ed => { const r = ed.getBoundingClientRect(); return ' box ' + [r.left, r.top, r.width, r.height].map(Math.round).join(','); };
+  ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchcancel', 'focusin', 'focusout'].forEach(n => window.addEventListener(n, ev => {
+    const ed = here(ev.target);
+    if (ed) put(n + ' ' + (ev.pointerType || '') + (ev.clientX != null ? ' ' + Math.round(ev.clientX) + ',' + Math.round(ev.clientY) : '') + ' tool ' + V.tool + (ed.closest('.np') ? ' popout' : ed.closest('#vPeek') ? ' panel' : ' side') + box(ed));
+  }, { capture: true, passive: true }));
+  ['beforeinput', 'input'].forEach(n => window.addEventListener(n, ev => {
+    const ed = here(ev.target);
+    if (ed) put(n + ' ' + ev.inputType + ' ' + ((ev.getTargetRanges && ev.getTargetRanges()) || []).map(r => { const x = document.createRange(); x.setStart(r.startContainer, r.startOffset); x.setEnd(r.endContainer, r.endOffset); return where(ed, x); }).join(' '));
+  }, true));
+  window.addEventListener('selectionchange', () => { const s = getSelection(), ed = s.rangeCount && here(s.anchorNode); if (ed) put('selection ' + where(ed, s.getRangeAt(0)) + box(ed)); }, true);
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn primary'; b.textContent = 'Copy Pencil log';
+  b.style.cssText = 'position:fixed;z-index:9999;right:12px;top:50%';
+  b.addEventListener('click', () => copy(navigator.userAgent + '\n' + log.join('\n'), 'Pencil log copied'));
+  document.body.append(b);
 }

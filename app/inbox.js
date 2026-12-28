@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-28.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-28.06';
 /* ------------------------------------------------------------ the Inbox */
 // Works you came across (cited in a paper you're reading, say) and want to
 // look at before deciding to keep them: their details, where you found
@@ -86,7 +86,7 @@ function ibMerge(r) {
 function ibLoad(force) {
   if (!gs || (!force && Date.now() - INBOX.loadedAt < 60 * 1000)) return Promise.resolve();
   INBOX.loadedAt = Date.now();
-  return Promise.resolve().then(() => callServer('getInbox')).then(r => { if (ibMerge(r)) ibChanged(); }, () => {}).then(ibSendSoon);
+  return Promise.resolve().then(() => callServer('getInbox', force ? '' : INBOX.stamp)).then(r => { if (ibMerge(r)) ibChanged(); INBOX.stamp = (r && r.stamp) || ''; }, () => {}).then(ibSendSoon);
 }
 // (Read again when back in front, from another app or window, and every
 // two minutes while in front: a Mac's window can stay in front all day
@@ -98,7 +98,10 @@ function ibAgain() {
 }
 document.addEventListener('visibilitychange', ibAgain);
 window.addEventListener('focus', ibAgain);
-setInterval(ibAgain, 2 * 60 * 1000);
+// (Left alone (see leftAlone): every ten minutes, and at once when it's
+// used again. Each look costs battery.)
+window.addEventListener('liblande-used-again', ibAgain);
+setInterval(() => { if (!leftAlone() || Date.now() - INBOX.loadedAt > 9.5 * 60 * 1000) ibAgain(); }, 2 * 60 * 1000);
 // Shown again wherever it shows: the tab's count, the list, the reader's
 // start page and bar.
 function ibChanged() {

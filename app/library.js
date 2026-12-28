@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-28.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-28.06';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -500,9 +500,16 @@ function noteProgress(page, total) {
     if (noteProgress.t) { noteProgress.t = 0; saveProgress(); }
     DWELL.key = e.k; DWELL.acc = new Map(); DWELL.need = new Map();
   }
-  DWELL.page = page; DWELL.total = total; DWELL.t0 = Date.now();
+  DWELL.page = page; DWELL.total = total; DWELL.done = false;
   dwellNeed(page);
-  clearInterval(DWELL.timer);
+  dwellRun();
+}
+// (The clock, each second: stopped once the page has counted, and while
+// the paper or Linden Beta is out of sight.)
+function dwellRun() {
+  clearInterval(DWELL.timer); DWELL.timer = 0;
+  if (!DWELL.page || DWELL.done || document.hidden || $('#viewer').hidden) return;
+  DWELL.t0 = Date.now();
   DWELL.timer = setInterval(dwellTick, 1000);
 }
 // (The time since last looked, to the page you're on, if Linden Beta was in
@@ -515,11 +522,12 @@ function dwellFlush() {
   DWELL.t0 = now;
 }
 function dwellTick() {
-  if (!V.entry || V.entry.k !== DWELL.key) { clearInterval(DWELL.timer); return; }
+  if (!V.entry || V.entry.k !== DWELL.key) { clearInterval(DWELL.timer); DWELL.timer = 0; return; }
   dwellFlush();
   const pg = DWELL.page;
   // (Tests can make the times shorter.)
   if ((DWELL.acc.get(pg) || 0) >= (DWELL.need.get(pg) || 10000) * (window.LIBLANDE_DWELL_SCALE || 1)) {
+    clearInterval(DWELL.timer); DWELL.timer = 0; DWELL.done = true;
     countPage(V.entry, pg);
     if (FAR && FAR.page && V.file && FAR.file === V.file.id && pg !== FAR.page) farOver();
   }
@@ -554,11 +562,13 @@ function countPage(e, page) {
 }
 document.addEventListener('visibilitychange', () => {
   if (DWELL.timer) dwellFlush();
+  dwellRun();
   if (document.hidden && noteProgress.t) { noteProgress.t = 0; saveProgress(); }
 });
 // (Back to the library with progress or a place not yet sent: sent now,
 // and the list shows it.)
 new MutationObserver(() => {
+  dwellRun();
   if (!$('#viewer').hidden) return;
   if (noteProgress.t) { noteProgress.t = 0; saveProgress(); }
   if (notePosition.t) savePositions();
@@ -2895,9 +2905,25 @@ const refreshSavedSoon = (ms = 2500) => { clearTimeout(refreshSaved.t); refreshS
 // as a tiny request to Google finds: at the start, on coming back to the
 // front, and then every two minutes (every 15 seconds while offline).
 const REACH = { ok: true, t: 0 };
+// Left alone: nothing pressed, typed or scrolled for five minutes. What's
+// looked at on a timer is then looked at less, to save battery, and at once
+// when it's used again.
+let usedAt = Date.now();
+const leftAlone = () => Date.now() - usedAt > 5 * 60 * 1000;
+['pointerdown', 'keydown', 'wheel'].forEach(t => window.addEventListener(t, () => {
+  const was = leftAlone();
+  usedAt = Date.now();
+  if (was) { reachCheck(); window.dispatchEvent(new CustomEvent('liblande-used-again')); }
+}, { capture: true, passive: true }));
 const isOffline = () => !navigator.onLine || !REACH.ok;
-async function reachCheck() {
+async function reachCheck(timed) {
   clearTimeout(REACH.t);
+  // (Its turn come round, but Drive has answered since the last: online.)
+  if (timed === true && REACH.ok && navigator.onLine && !document.hidden && Date.now() - (window.LIBLANDE_NET_OK_AT || 0) < 115000) {
+    reachTellWorker();
+    REACH.t = setTimeout(reachCheck, 120000, true);
+    return;
+  }
   REACH.at = Date.now();
   const my = REACH.seq = (REACH.seq || 0) + 1;
   let ok = navigator.onLine;
@@ -2915,7 +2941,7 @@ async function reachCheck() {
   // before, finishing after it, is let go.)
   if (my !== REACH.seq) return;
   reachSet(ok);
-  if (!document.hidden) REACH.t = setTimeout(reachCheck, ok ? 120000 : 15000);
+  if (!document.hidden) REACH.t = setTimeout(reachCheck, ok ? (leftAlone() ? 600000 : 120000) : 15000, true);
 }
 // Said to every part: the Drive layer (server.js), what waits to be sent
 // (when it can be), and the service worker (a paper kept here served at
@@ -2939,7 +2965,7 @@ try { if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('con
 let reachSoon = 0;
 window.addEventListener('liblande-net-failed', () => { if (!reachSoon && !document.hidden) reachSoon = setTimeout(() => { reachSoon = 0; if (!document.hidden) reachCheck(); }, 1500); });
 // (And an answer from Drive, while it seemed out of reach: online, at once.)
-window.addEventListener('liblande-net-ok', () => { if (!REACH.ok && navigator.onLine) { REACH.seq = (REACH.seq || 0) + 1; reachSet(true); clearTimeout(REACH.t); REACH.t = setTimeout(reachCheck, 120000); } });
+window.addEventListener('liblande-net-ok', () => { if (!REACH.ok && navigator.onLine) { REACH.seq = (REACH.seq || 0) + 1; reachSet(true); clearTimeout(REACH.t); REACH.t = setTimeout(reachCheck, 120000, true); } });
 window.addEventListener('pageshow', () => reachCheck());
 window.addEventListener('focus', () => { if (Date.now() - (REACH.at || 0) > 20000) reachCheck(); });
 const showOnline = () => { document.body.classList.toggle('is-offline', isOffline()); setTimeout(() => netBadge(), 0); };

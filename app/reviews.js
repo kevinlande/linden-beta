@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-28.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-28.06';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -1084,7 +1084,7 @@ function rvMerge(r) {
 function rvLoad(force) {
   if (!gs || !reviewsOn() || (!force && Date.now() - RV.loadedAt < 60 * 1000)) return Promise.resolve();
   RV.loadedAt = Date.now();
-  return callServer('getReviews').then(r => { if (rvMerge(r)) rvRender(); rvSendSoon(); }, () => { RV.loadedAt = 0; });
+  return callServer('getReviews', force ? '' : RV.stamp).then(r => { if (rvMerge(r)) rvRender(); RV.stamp = (r && r.stamp) || ''; rvSendSoon(); }, () => { RV.loadedAt = 0; });
 }
 
 /* ---- on or off: for your account, and on this device */

@@ -5,7 +5,7 @@
 // changes nothing in anyone's Zotero. Settings' Zotero section, stage 4,
 // is at the end of this file.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-28.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/zotero.js'] = '2026-12-28.06';
 const LLZotero = (() => {
   /* ---- LaTeX -> Unicode, as the Python's clean() */
   // (Not Build.gs's latexToUnicode_: Zotero gets <i> and <b> in titles,
@@ -1829,7 +1829,9 @@ async function zotSend(entries, z, who, quiet) {
 // again only when the .bib changes, or after the page is opened again).
 // Both ways, Zotero is asked its version too, when Linden Beta opens or comes
 // back in front, and as Zotero says so (zotListen): looked: when it last was.
-const ZOT_AUTO = { again: false, keyWarned: false, timer: 0, held: null, looked: 0 };
+// tried: when it last looked at all, connected or not; mode: 'two' (both
+// ways), 'one', or 'off' (not connected), as found then.
+const ZOT_AUTO = { again: false, keyWarned: false, timer: 0, held: null, looked: 0, tried: 0, mode: '' };
 const ZOT_LOOK = 15 * 1000, ZOT_EVERY = 60 * 1000;
 function zotAutoSoon(ms) {
   clearTimeout(ZOT_AUTO.timer);
@@ -1892,7 +1894,9 @@ async function zotAuto(now) {
   if (!(window.LIBLANDE_PAGES || ZUI.fake) || isOffline()) return;
   if (ZUI.busy) { ZOT_AUTO.again = true; return; }
   let chk;
+  ZOT_AUTO.tried = Date.now();
   try { chk = await zotCall('zoteroCheck'); } catch (e) { return; }
+  ZOT_AUTO.mode = !chk || !chk.connected || !chk.thisLibrary ? 'off' : chk.two ? 'two' : 'one';
   if (!chk || !chk.connected || !chk.thisLibrary || !chk.two) zotWaitSet(0);
   if (!chk || !chk.connected || !chk.thisLibrary) return;
   if (chk.bibStamp && now !== true) {
@@ -1957,11 +1961,17 @@ if (typeof window !== 'undefined') {
   // (Back in front, perhaps from Zotero. On a Mac a window behind another
   // isn't hidden, so its focus too, and while it's shown: each minute, or
   // every ten with the live feed on, in case it missed something.)
-  const look = ms => { if (!document.hidden && ENTRIES.length && Date.now() - ZOT_AUTO.looked > ms) zotAutoSoon(1500); };
+  // (Each look costs a few requests: so each ten minutes, and never on a
+  // timer with Zotero not connected.)
+  const look = (ms, timed) => {
+    if (document.hidden || !ENTRIES.length || (timed && ZOT_AUTO.mode === 'off')) return;
+    const both = ZOT_AUTO.mode === 'two' || !ZOT_AUTO.mode, last = both && !timed ? ZOT_AUTO.looked : Math.max(ZOT_AUTO.looked, ZOT_AUTO.tried);
+    if (Date.now() - last > (ZOT_AUTO.mode === 'off' || (timed && !both) ? 10 * ZOT_EVERY : ms)) zotAutoSoon(1500);
+  };
   const back = () => { zotByItself(); zotSay(); if (ZUI.st) zotListen(); look(ZOT_LOOK); };
   document.addEventListener('visibilitychange', back);
   window.addEventListener('focus', back);
-  setInterval(() => { zotByItself(); zotSay(); look(ZOT_FEED.live ? 10 * ZOT_EVERY : ZOT_EVERY); }, 20000);
+  setInterval(() => { zotByItself(); zotSay(); look(ZOT_FEED.live ? 10 * ZOT_EVERY : ZOT_EVERY, true); }, 20000);
 }
 // Settings > Extensions > Zotero opened, with what's waiting (plan) or
 // the last sync's report shown.

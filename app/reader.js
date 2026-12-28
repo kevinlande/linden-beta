@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.06';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -6741,8 +6741,8 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
 // A finger with a tool on (and no Pencil) marks; it doesn't start the
 // phone's own text selection. (But in a text box, or a comment beside the
 // page, it does: to copy or paste there.)
-let lastPointer = '';
-window.addEventListener('pointerdown', ev => { lastPointer = ev.pointerType; }, true);
+let lastPointer = '', penAt = 0;
+window.addEventListener('pointerdown', ev => { lastPointer = ev.pointerType; if (ev.pointerType === 'pen') penAt = Date.now(); }, true);
 document.addEventListener('selectstart', ev => {
   const el = ev.target && (ev.target.nodeType === 3 ? ev.target.parentNode : ev.target);
   if (lastPointer === 'touch' && !V.pencil && V.tool !== 'read' && !$('#viewer').hidden && el && el.closest && el.closest('#vScroll') && !el.closest('.cm-col, input, textarea, [contenteditable="true"]')) ev.preventDefault();
@@ -9629,6 +9629,9 @@ $('#vPeekNotes').addEventListener('focusin', ev => {
   const v = $('#viewer'), h = store.get(kbKey(), Math.round(screenH() * (innerWidth > screenH() ? 0.5 : 0.33))), panel = $('#vPeek');
   if (!coarseMQ.matches || !window.visualViewport || KB.soon || v.classList.contains('kb-up') || !(h > 120) || !ev.target.closest('input, textarea, [contenteditable="true"]')) return;
   const top = panel.getBoundingClientRect().top, fresh = performance.now() - (PEEK.shownAt || 0) < 100;
+  // (The Pencil: the iPad writes by hand then, with no keyboard, and the
+  // panel moving would take the words from under its stroke.)
+  if (!fresh && Date.now() - penAt < 1500) return;
   KB.h = h;
   KB.soon = setTimeout(() => {
     const t = panel.getBoundingClientRect().top;
