@@ -1646,7 +1646,7 @@
         let text = '';
         const note = a.subtype === 'Highlight' && isNoteOpacity(a.opacity);
         if (a.quadPoints && a.quadPoints.length && !note) {
-          items = items || (await page.getTextContent()).items;
+          items = items || await textItems(page);
           text = textInQuads(items, a.quadPoints);
         }
         const c = a.color;

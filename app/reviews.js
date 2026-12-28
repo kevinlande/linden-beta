@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-28.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-28.05';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -993,7 +993,7 @@ function rpQuoteBefore(tag) {
 // The highlight (or underline) on a page whose words are these: one
 // marked here, or one in the PDF.
 async function rpMarkEl(n, quote) {
-  const page = await V.doc.getPage(n), items = (await page.getTextContent()).items, idx = n - 1;
+  const page = await V.doc.getPage(n), items = await textItems(page), idx = n - 1;
   const words = qp => { try { return quoteText(textInQuads(items, qp)); } catch (err) { return ''; } };
   const same = t => t && (rpHas(t, quote) || rpHas(quote, t));
   for (const ed of V.ui ? [...V.ui.getEditors(idx)] : []) {

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.05';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -799,8 +799,9 @@ function ensureViewer(lib, VL) {
   Object.assign(V, { lib, viewer, bus, link, VL, find: findController });
 }
 // A page's highlights, together: among themselves each covers those under
-// it (the newer on top, its own colour: blue on a yellow highlight stays
-// blue), and together they're blended onto the page, so its words show
+// it (the smaller on top, or the newer of two of a size, in its own
+// colour: a blue word stays blue as a yellow highlight is made longer over
+// it), and together they're blended onto the page, so its words show
 // through. (PDF.js puts each straight on the page, blended onto it and on
 // those under it, so blue on yellow came out green.) They're moved into a
 // layer of their own as PDF.js adds them; PDF.js keeps hold of each, so
@@ -817,7 +818,8 @@ function hlGroup(svg) {
     const canvas = [...wrap.querySelectorAll(':scope > canvas')].pop();
     if (canvas) canvas.after(g); else wrap.prepend(g);
   }
-  g.append(svg);
+  const size = v => { const b = v.getBoundingClientRect(); return b.width * b.height; }, own = size(svg);
+  g.insertBefore(svg, [...g.children].find(v => size(v) < own * 0.98) || null);
 }
 const HL_GROUPER = new MutationObserver(list => {
   for (const m of list) for (const n of m.addedNodes) {
@@ -1452,6 +1454,28 @@ function rememberTab() {
   const sc = $('#vScroll');
   Object.assign(t, { page: V.viewer.currentPageNumber, scale: V.viewer.currentScaleValue, top: sc.scrollTop, left: sc.scrollLeft });
   saveTabs();
+}
+// (Kept too as the page goes: loaded again for a new version, say, or the
+// app put away, which an iPad may close unseen. Not while a paper is still
+// being taken back to its place.)
+const placeKept = () => { if (!V.restore) rememberTab(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) placeKept(); });
+window.addEventListener('pagehide', placeKept);
+// The app loaded again by itself (for a new version, or a theme): back to
+// the paper that was in front, where it was.
+const AGAIN_KEY = 'liblande.readerAgain';
+function loadAgain() {
+  placeKept();
+  try { if (!$('#viewer').hidden && V.doc) sessionStorage.setItem(AGAIN_KEY, '1'); } catch (err) { /* the library, then */ }
+}
+async function readerAgain() {
+  let was = null;
+  try { was = sessionStorage.getItem(AGAIN_KEY); sessionStorage.removeItem(AGAIN_KEY); } catch (err) { was = null; }
+  if (!was) return;
+  // (A draft's or an Inbox paper's list can come a moment after the library.)
+  const front = () => PTABS.list[Math.max(PTABS.active, 0)];
+  for (let i = 0; i < 20 && front() && !tabEntry(front()); i++) await new Promise(r => setTimeout(r, 250));
+  if (front() && tabEntry(front()) && $('#viewer').hidden && !sheet) showViewer();
 }
 function loadActiveTab() {
   const t = PTABS.list[PTABS.active];
@@ -3994,6 +4018,8 @@ function toPdfBoxes(page, bars) {
 // column's lines together, so a range in one column can take in lines of
 // the other.
 let TEXT_CLIP = null;
+// (And spans left out of a passage over a page break: see textSkip.)
+let TEXT_SKIP = null;
 // The column you dragged in: from where you dragged, side to side, out
 // along the words of the lines you dragged over, as long as they run on
 // (a gap wider than a line is tall, between columns, stops it). So a drag
@@ -4032,11 +4058,13 @@ function textRects(r) {
   const root = r.commonAncestorContainer;
   const keep = b => !TEXT_CLIP || (b.right >= TEXT_CLIP.left && b.left <= TEXT_CLIP.right);
   if (root.nodeType === 3) return Array.from(r.getClientRects()).filter(keep);
-  const out = [], sub = document.createRange();
+  const out = [], sub = document.createRange(), skip = TEXT_SKIP || textSkip(r);
+  // (The page's own text only: a highlight saved in the PDF has its words
+  // again, hidden, over them.)
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let turn = null;
   for (let n = w.nextNode(); n; n = w.nextNode()) {
-    if (!r.intersectsNode(n)) continue;
+    if (!r.intersectsNode(n) || !n.parentElement.closest('.textLayer') || (skip && skip.has(n.parentElement.closest('.textLayer span')))) continue;
     if (turn === null) turn = textTurn(n);
     else if (textTurn(n) !== turn) continue;
     sub.selectNodeContents(n);
@@ -4218,6 +4246,8 @@ function decorateLines() {
 // (The underline tool's way with a passage, for one already selected: set
 // by the tool's code below.)
 let lineSel = null;
+// (And the highlighter's, over a page break.)
+let hlAcross = null;
 // A passage selected, marked with the toolbar's highlighter, underline or
 // strike-through; the selection then let go.
 async function markSelectionAs(tool, range) {
@@ -4897,6 +4927,7 @@ $('#vCommentText').addEventListener('keydown', ev => {
     const pages = [...document.querySelectorAll('#vPages .page')];
     const i = pages.indexOf(a), j = pages.indexOf(b);
     if (i < 0) return;
+    if (j > i) await edgesReady(pages.slice(i, j + 1));
     for (const pg of pages.slice(i, (j < i ? i : j) + 1)) {
       const list = bars(w, pg);
       if (list.length) await lineMarks(pg, list, tool);
@@ -4983,6 +5014,7 @@ $('#vCommentText').addEventListener('keydown', ev => {
     clear();
     hit = null;
     if (over.length > 1) {
+      await edgesReady(over);
       for (const p2 of over) { const l2 = bars(w, p2); if (l2.length) await lineMarks(p2, l2, tool); }
       return;
     }
@@ -5995,17 +6027,19 @@ async function markWords(id) {
     qp = a && a.quadPoints;
   }
   if (!qp) return null;
-  const items = (await page.getTextContent()).items;
-  const text = quoteText(textInQuads(items, qp));
+  // (As a passage selected is read, from the page as shown; if it isn't
+  // drawn, from the PDF's text.)
+  const letters = await markLetters(n, qp).catch(() => null);
+  const text = letters ? letters.map(x => x.c).join('') : quoteText(textInQuads(await textItems(page), qp));
   if (!text) return null;
-  return { text, page: (await printedPage(n)).page };
+  return { text, letters, page: (await printedPage(n)).page };
 }
 async function markQuote(id, how, ready) {
   const w = ready || await markWords(id);
   if (!w) { toast('Couldn\u2019t read the words under this highlight.', 3000); return; }
   if (how === 'copy') {
-    const { block, text } = quoteWith(w.text, w.page);
-    copy(text, block ? 'Copied the block quotation, with its citation' : 'Copied the quotation, with its citation');
+    const { cite, block, text } = quoteWith(w.text, w.page);
+    copy(text, block ? 'Copied the block quotation, with its citation' : 'Copied the quotation, with its citation', quoteHTML(w.letters, block, cite));
   } else rnAddPassage(w.text, w.page, '', how === 'mine');
   // Put down, as a tap off it does (back to reading, if it was picked up
   // while reading).
@@ -6488,7 +6522,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
   const replaceWith = async (page, r, old, color, opacity) => {
     const idx = +page.dataset.pageNumber - 1, layer = V.ui.getLayer(idx);
     const boxes = layer ? toPdfBoxes(page, bars(r)) : [];
-    if (!boxes.length) return;
+    if (!boxes.length) return null;
     const quads = [];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const b of boxes) {
@@ -6499,10 +6533,17 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
       annotationType: V.lib.AnnotationEditorType.HIGHLIGHT, color: hexRgb(color || '#FFFF98'), opacity: opacity || 1,
       quadPoints: Float32Array.from(quads), boxes: null, pageIndex: idx, rect: [x0, y0, x1, y1], rotation: 0,
     });
-    if (!piece) return;
+    if (!piece) return null;
     const note = old.map(commentText).filter(Boolean).join('\n\n');
     old.forEach(o => o.remove());
     putMark(layer, piece);
+    // (Smaller ones under it, of other colours, on top for a press too, as
+    // they are to see: see hlGroup.)
+    const over = piece.div && piece.div.getBoundingClientRect();
+    if (over) for (const o of V.ui.getEditors(idx)) {
+      const b = o !== piece && o.div && o.div.isConnected && o.div.classList.contains('highlightEditor') ? o.div.getBoundingClientRect() : null;
+      if (b && b.width * b.height < over.width * over.height && b.right > over.left && b.left < over.right && b.bottom > over.top && b.top < over.bottom) o.div.style.zIndex = String((+piece.div.style.zIndex || 0) + 1);
+    }
     if (note) { try { piece.comment = note; } catch (err) { /* keeps the old ones on Undo */ } }
     V.ui.addCommands({
       cmd: () => { old.forEach(o => o.remove()); putMark(layer, piece, true); },
@@ -6513,6 +6554,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     refreshPins(idx + 1);
     // Shown, not selected (as with a new highlight).
     setTimeout(() => { if (V.ui) V.ui.unselectAll(); }, 0);
+    return piece;
   };
   const extend = (x, r) => replaceWith(x.page, r, [x.ed, ...touching(x.page, r, x.ed, x.ed.color)], x.ed.color, x.ends.opacity);
   // A new highlight over or next to others of its colour joins them.
@@ -6531,7 +6573,10 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
   };
   // A new highlight over a range, one per page it crosses (Linden Beta makes
   // it, rather than leaving a selection for PDF.js to highlight).
-  const makeNew = r => {
+  const makeNew = (r, colour) => {
+    const all = [];
+    TEXT_SKIP = textSkip(r);
+    try {
     for (const page of document.querySelectorAll('#vPages .page')) {
       if (!r.intersectsNode(page)) continue;
       const tl = page.querySelector('.textLayer');
@@ -6541,9 +6586,13 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
         if (r.comparePoint(tl, 0) === 0) sub.setStart(tl, 0);
         if (r.comparePoint(tl, tl.childNodes.length) === 0) sub.setEnd(tl, tl.childNodes.length);
       } catch (err) { continue; }
-      if (!sub.collapsed && sub.toString().trim()) replaceWith(page, sub, [], MARK.hlColor, 1).catch(err => console.warn(err));
+      if (!sub.collapsed && sub.toString().trim()) all.push(replaceWith(page, sub, [], colour || MARK.hlColor, 1).catch(err => { console.warn(err); return null; }));
     }
+    } finally { TEXT_SKIP = null; }
+    return all;
   };
+  // (For a passage selected while reading: the first page's mark.)
+  hlAcross = async (r, colour) => (await Promise.all(makeNew(r, colour))).find(Boolean) || null;
   sc.addEventListener('pointerdown', ev => {
     ext = null;
     if (V.tool !== 'highlight' || !V.ui) return;
@@ -6630,11 +6679,11 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     path.minX = Math.min(path.minX, ev.clientX); path.maxX = Math.max(path.maxX, ev.clientX);
     if ((ev.pointerType !== 'pen' && ev.pointerType !== 'touch') || !path.pen || LP.took) return;
     // The Pencil's selection: from where it first touched words to where
-    // it is now, on the same page. (Over a gap between words the browser
-    // can report a spot far off; those are skipped.)
+    // it is now, on that page or the next. (Over a gap between words the
+    // browser can report a spot far off; those are skipped.)
     if (!anchor) { anchor = textAt(ev.clientX, ev.clientY, path.page); return; }
-    const focus = textAt(ev.clientX, ev.clientY, pageOfNode(anchor.node));
-    if (!focus) return;
+    const focus = textAt(ev.clientX, ev.clientY), on = focus && pageOfNode(focus.node).getBoundingClientRect();
+    if (!focus || ev.clientY < on.top || ev.clientY > on.bottom) return;
     range = rangeTo(focus);
     schedule();
   }, true);
@@ -6668,7 +6717,11 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
       }
       if (made) {
         sel.removeAllRanges();
-        if (!mergeNew(made)) makeNew(made);
+        // (Over a page break, its pages' lines may still be being read.)
+        const over = pagesOver(made), clip = TEXT_CLIP;
+        if (over && !over.every(p => EDGES.doc === V.doc && EDGES.has(+p.dataset.pageNumber))) {
+          edgesReady(over).then(() => { TEXT_CLIP = clip; try { makeNew(made); } finally { TEXT_CLIP = null; } });
+        } else if (!mergeNew(made)) makeNew(made);
       } else if (dragging && active()) sel.removeAllRanges();
     } finally { TEXT_CLIP = null; }
     path = null;
@@ -6747,6 +6800,9 @@ async function quoteFonts(n) {
 // The selection as letters, each with its style (0 plain, 1 italic, 2
 // bold, 3 both), line ends as "\n"; then tidied as quoteText tidies.
 async function quoteLetters(range) {
+  const over = pagesOver(range);
+  if (over) await edgesReady(over);
+  const skip = over && textSkip(range);
   const pages = new Map(), spansOf = page => {
     if (!pages.has(page)) pages.set(page, [...page.querySelectorAll('.textLayer span')].filter(x => !x.classList.contains('markedContent') && !x.querySelector('span')));
     return pages.get(page);
@@ -6754,12 +6810,15 @@ async function quoteLetters(range) {
   const root = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentNode;
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   const out = [];
+  let was = null;
   for (let node = walk.currentNode; node; node = walk.nextNode()) {
     if (!range.intersectsNode(node)) continue;
     if (node.nodeType === 1) { if (node.tagName === 'BR') out.push({ c: '\n', s: 0 }); continue; }
     const span = node.parentElement && node.parentElement.closest('.textLayer span');
     const page = span && span.closest('.page');
-    if (!page || !page.closest('#vPages')) continue;
+    if (!page || !page.closest('#vPages') || (skip && skip.has(span))) continue;
+    if (was && was !== page) out.push({ c: '\n', s: 0 });
+    was = page;
     const from = node === range.startContainer ? range.startOffset : 0, to = node === range.endContainer ? range.endOffset : node.length;
     const fonts = await quoteFonts(+page.dataset.pageNumber), k = spansOf(page).indexOf(span), f = fonts && k >= 0 ? fonts[k] : null;
     const st = f ? (f.i ? 1 : 0) + (f.b ? 2 : 0) : 0;
@@ -6767,12 +6826,48 @@ async function quoteLetters(range) {
   }
   // (The text of the pages, to tell a hyphenated word from a broken one.)
   const pageText = norm([...pages.keys()].map(pg => (pg.querySelector('.textLayer') || {}).innerText || '').join('\n'));
+  return tidyLetters(out, pageText);
+}
+// The letters under a highlight, from its page as shown (null if it isn't
+// drawn), each with its style, tidied just as a passage selected is.
+async function markLetters(n, qp) {
+  const page = document.querySelector('#vPages .page[data-page-number="' + n + '"]'), pv = V.viewer && V.viewer.getPageView(n - 1);
+  const cw = page && page.querySelector('.canvasWrapper'), spans = page ? layerSpans(page) : [];
+  if (!pv || !cw || !spans.length) return null;
+  const fonts = await quoteFonts(n), o = cw.getBoundingClientRect(), boxes = [];
+  if (!o.width || !page.isConnected) return null;
+  for (let i = 0; i + 7 < qp.length; i += 8) {
+    const ps = [0, 2, 4, 6].map(k => pv.viewport.convertToViewportPoint(qp[i + k], qp[i + k + 1])), xs = ps.map(p => p[0] + o.left), ys = ps.map(p => p[1] + o.top);
+    boxes.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+  }
+  const all = [], rng = document.createRange();
+  let last = null;
+  spans.forEach((span, k) => {
+    const sr = span.getBoundingClientRect(), cy = sr.top + sr.height / 2, node = span.firstChild;
+    const on = boxes.filter(b => cy >= b[1] && cy <= b[3] && sr.right > b[0] && sr.left < b[2]);
+    if (!on.length || !node || node.nodeType !== 3) return;
+    const f = fonts && fonts[k], s = f ? (f.i ? 1 : 0) + (f.b ? 2 : 0) : 0;
+    // (On another line, or apart on this one: a space between.)
+    if (last && (Math.abs(last.cy - cy) > sr.height * 0.6 || sr.left < last.right - sr.height)) all.push({ c: '\n', s: 0, in: true });
+    else if (last && sr.left - last.right > sr.height * 0.2) all.push({ c: ' ', s: 0, in: true });
+    for (let i = 0; i < node.length; i++) {
+      rng.setStart(node, i); rng.setEnd(node, i + 1);
+      const b = rng.getBoundingClientRect(), x = b.left + b.width / 2;
+      all.push({ c: node.data[i], s, in: on.some(q => x >= q[0] && x <= q[2]) });
+    }
+    last = { cy, right: sr.right };
+  });
+  const L = tidyLetters(snapEnds(all).filter(x => x.in), norm((page.querySelector('.textLayer') || {}).innerText || ''));
+  return L.length ? L : null;
+}
+function tidyLetters(out, pageText) {
   // The tidying: soft hyphens out, ligatures spelled out, a word broken at
   // a line's end joined, spaces and line ends as single spaces, quotation
   // marks inside made single.
   let L = [];
-  out.forEach(x => {
-    if (x.c === '\u00ad') return;
+  out.forEach((x, i) => {
+    // (One at a line's end is a word broken there.)
+    if (x.c === '\u00ad') { if (/^\s*$/.test((out[i + 1] || {}).c || '') && out.slice(i + 1, i + 3).some(y => y.c === '\n')) L.push({ c: '-', s: x.s }); return; }
     const lig = LIGATURES[x.c];
     if (lig) [...lig].forEach(c => L.push({ c, s: x.s })); else L.push(x);
   });
@@ -6803,8 +6898,12 @@ async function quoteLetters(range) {
     if (/\s/.test(x.c)) { if (L.length && L[L.length - 1].c !== ' ') L.push({ c: ' ', s: L[L.length - 1].s }); return; }
     L.push(x);
   });
-  while (L.length && L[0].c === ' ') L.shift();
-  while (L.length && L[L.length - 1].c === ' ') L.pop();
+  // (No space before a comma or full stop; nothing left over at the start
+  // from the sentence before.)
+  L = L.filter((x, i) => !(x.c === ' ' && i && L[i + 1] && /[,.]/.test(L[i + 1].c) && /[\p{L}\p{N})\]\u2019\u201d]/u.test(L[i - 1].c) && !(L[i + 2] && /[.\d]/.test(L[i + 2].c))));
+  while (L.length > 1 && (/[\s,;:)\]]/.test(L[0].c) || (L[0].c === '.' && L[1].c === ' '))) L.shift();
+  while (L.length && /[\s(\[]/.test(L[L.length - 1].c)) L.pop();
+  L.plain = L.map(x => x.c).join('');
   let open = false;
   L.forEach(x => { if (x.c === '\u201c') x.c = '\u2018'; else if (x.c === '\u201d') x.c = '\u2019'; else if (x.c === '"') x.c = (open = !open) ? '\u2018' : '\u2019'; });
   return L;
@@ -6968,6 +7067,194 @@ async function quoteComment() {
   COMMENT_MARKS.add(ed);
   openComment(ed, true);
 }
+/* ---- a passage over a page break: what's between its pages left out */
+// The lines of a page that aren't its text: at its top and foot, a running
+// head, page number, or notice of copyright or downloading ('edge'), and
+// its footnotes ('note'). Known by coming again on the pages near it, by
+// their wording, or by being in a margin; or, for footnotes, by smaller type at the foot with a
+// note's number or sign. In doubt, a line is taken as text: one too many
+// is seen, one missing may not be. {edge, note}: the places of their runs
+// among the page's, as the text layer has them.
+const EDGE_NOTICE = /\u00a9|\(c\)\s*(?:19|20)\d\d|copyright|all rights reserved|downloaded (?:from|by|on)|content downloaded|https?:\/\/|\bdoi\b|\bissn\b|terms (?:and|of|&)|creative commons|open access article|published (?:online )?by\b|cambridge core|jstor/i;
+const EDGE_NUMBER = /^[\s\-\u2013\u2014|\[\]]*(?:p(?:age|\.)?\s*)?(?:\d{1,5}|[ivxlc]{1,7})(?:\s*(?:of|\/)\s*\d{1,5})?[\s\-\u2013\u2014|\[\]]*$/i;
+const NOTE_START = /^\s*(?:\(?\d{1,3}\)?|[*\u2020\u2021\u00a7\u00b6]+)[.\s]*[\p{Lu}\u2018\u201c'"(]/u;
+const edgeKey = t => t.toLowerCase().replace(/^[\d\s.,:;|\-\u2013\u2014]+|[\d\s.,:;|\-\u2013\u2014]+$/g, '').replace(/^[ivxlc]+\s+|\s+[ivxlc]+$/g, '').replace(/\s+/g, ' ').trim();
+async function edgeLines(doc, n) {
+  const cache = V.edgeLines || (V.edgeLines = new Map());
+  if (!cache.has(n)) cache.set(n, (async () => {
+    const page = await doc.getPage(n), [, y0, , y1] = page.view;
+    const items = (await page.getTextContent({ includeMarkedContent: true })).items.filter(it => it.str);
+    const rows = [], turned = [];
+    items.forEach((it, i) => {
+      if (!it.transform || !it.str.trim()) return;
+      const [a, b, c, d, x, y] = it.transform, size = Math.hypot(c, d);
+      if (Math.abs(b) > Math.abs(a) * 0.2 || a < 0) { turned.push(i); return; }
+      // (A note's number, small and raised, is on its note's line.)
+      let r = rows.find(q => Math.abs(q.y - y) < Math.max(q.size, size) * (Math.min(q.size, size) < Math.max(q.size, size) * 0.8 ? 0.7 : 0.45));
+      if (!r) rows.push(r = { y, size: 0, parts: [] });
+      if (size > r.size) { r.size = size; r.y = y; }
+      r.parts.push({ i, x, end: x + (it.width || 0), size, str: it.str });
+    });
+    // (Two columns: hardly a line crosses the middle.)
+    const all = rows.flatMap(r => r.parts), x0 = Math.min(...all.map(p => p.x)), x1 = Math.max(...all.map(p => p.end)), mid = (x0 + x1) / 2;
+    const n2 = p => p.str.length, sum = f => all.filter(f).reduce((k, p) => k + n2(p), 0);
+    const two = all.length > 20 && sum(p => p.x < mid - 8 && p.end > mid + 8) < sum(() => true) * 0.3 && sum(p => p.x >= mid - 8) > sum(() => true) * 0.25;
+    const finish = r => {
+      r.parts.sort((p, q) => p.x - q.x);
+      r.text = r.parts.map((p, k) => (k && p.x - r.parts[k - 1].end > r.size * 0.15 ? ' ' : '') + p.str).join('').replace(/\s+/g, ' ').trim();
+      // (Its type: that of most of its letters.)
+      const by = new Map();
+      r.parts.forEach(p => { const s = Math.round(p.size * 4) / 4; by.set(s, (by.get(s) || 0) + n2(p)); });
+      r.type = [...by].sort((p, q) => q[1] - p[1])[0][0];
+      return r;
+    };
+    rows.sort((p, q) => q.y - p.y).forEach(finish);
+    return { rows, two, mid, y0, y1, count: items.length, strs: items.map(it => it.str.normalize('NFKC')), turned: turned.length < items.length / 2 ? turned : [], finish };
+  })().catch(() => null));
+  return cache.get(n);
+}
+const EDGES = new Map();
+async function pageEdges(n) {
+  const doc = V.doc;
+  if (!doc || n < 1 || n > doc.numPages) return null;
+  if (EDGES.doc !== doc) { EDGES.clear(); EDGES.doc = doc; V.edgeLines = new Map(); }
+  if (EDGES.has(n)) return EDGES.get(n);
+  const near = [];
+  for (let k = Math.max(1, n - 4); k <= Math.min(doc.numPages, n + 4); k++) near.push(k);
+  const got = await Promise.all(near.map(k => edgeLines(doc, k)));
+  const at = k => got[near.indexOf(k)], me = at(n);
+  if (!me || !me.rows.length || V.doc !== doc) return null;
+  // (The text's type: the largest with a fair share of these pages.)
+  const by = new Map();
+  let chars = 0;
+  got.forEach(p => { if (p) p.rows.forEach(r => { by.set(r.type, (by.get(r.type) || 0) + r.text.length); chars += r.text.length; }); });
+  const body = Math.max(...[...by].filter(([, c]) => c >= chars * 0.2).map(([s]) => s), 0) || [...by].sort((p, q) => q[1] - p[1])[0][0];
+  const edge = new Set(me.turned), note = new Set(), H = me.y1 - me.y0;
+  const ends = (p, top) => (top ? p.rows.slice(0, 4) : p.rows.slice(-5));
+  const nums = t => [/^\D{0,3}(\d{1,5})\b/.exec(t), /\b(\d{1,5})\D{0,3}$/.exec(t)].filter(Boolean).map(m => +m[1]);
+  // (By its words alone, only if it's the outermost line, or set apart from
+  // the text: a reference can have a web address, a line be just a year.)
+  const steps = me.rows.slice(1).map((r, i) => me.rows[i].y - r.y).sort((p, q) => p - q), step = steps[steps.length >> 1] || 0;
+  const isEdge = (r, top) => {
+    const i = me.rows.indexOf(r), inner = me.rows[top ? i + 1 : i - 1], apart = !inner || Math.abs(inner.y - r.y) > step * 1.3;
+    const outer = top ? !i : i === me.rows.length - 1;
+    if ((outer || apart) && EDGE_NUMBER.test(r.text)) return true;
+    if (apart && EDGE_NOTICE.test(r.text)) return true;
+    const key = edgeKey(r.text), mine = nums(r.text);
+    for (const k of near) {
+      const p = k !== n && at(k);
+      if (!p) continue;
+      for (const q of ends(p, top)) {
+        if (Math.abs((q.y - p.y0) - (r.y - me.y0)) > H * 0.02) continue;
+        if (q.text === r.text && r.text.length < 90) return true;
+        if (key.length >= 4 && edgeKey(q.text) === key) return true;
+        if (apart && Math.abs(k - n) <= 2 && mine.length && r.text.length < 90 && nums(q.text).some(v => mine.includes(v - (k - n)))) return true;
+      }
+    }
+    return false;
+  };
+  const gone = new Set();
+  for (const top of [true, false]) {
+    const rows = top ? me.rows.slice(0, 5) : me.rows.slice(-7).reverse();
+    let upTo = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], far = top ? (me.y1 - r.y) / H : (r.y - me.y0) / H;
+      if (far > 0.16) break;
+      if (isEdge(r, top)) upTo = i;
+      // (A notice of several lines, in small type: up to its last known one.)
+      else if (r.type > body * 0.93) break;
+    }
+    rows.slice(0, upTo + 1).forEach(r => { gone.add(r); r.parts.forEach(p => edge.add(p.i)); });
+  }
+  // Small type wholly in a margin, beside the text (a journal's funding and
+  // dates, down the first page): where the text runs from and to is by most
+  // of its own letters.
+  const main = me.rows.flatMap(r => r.parts).filter(p => Math.abs(p.size - body) < body * 0.05), all = main.reduce((k, p) => k + p.str.length, 0);
+  if (all > 300) {
+    const from = q => { let k = 0; for (const p of main.slice().sort((a, b) => (q ? b.end - a.end : a.x - b.x))) { k += p.str.length; if (k > all * 0.04) return q ? p.end : p.x; } return 0; };
+    const left = from(false), right = from(true);
+    me.rows.forEach(r => r.parts.forEach(p => { if (p.size <= body * 0.93 && (p.end < left - 6 || p.x > right + 6)) edge.add(p.i); }));
+  }
+  // The footnotes, column by column: the small type at the foot.
+  for (const col of me.two ? [0, 1] : [0]) {
+    const lines = me.rows.filter(r => !gone.has(r)).map(r => {
+      const parts = r.parts.filter(p => !edge.has(p.i) && (!me.two || (p.x + p.end) / 2 < me.mid === (col === 0)));
+      return parts.length ? me.finish({ y: r.y, size: Math.max(...parts.map(p => p.size)), parts }) : null;
+    }).filter(Boolean);
+    let i = lines.length;
+    while (i > 0 && lines[i - 1].type <= body * 0.93) i--;
+    const block = lines.slice(i);
+    if (!i || !block.length) continue;
+    // (Small type without a note's number first, as a quotation set off:
+    // the notes are what's under the widest space, if there is one.)
+    let from = 0;
+    if (!NOTE_START.test(block[0].text)) {
+      const gaps = block.slice(1).map((r, k) => block[k].y - r.y), mid = gaps.slice().sort((p, q) => p - q)[gaps.length >> 1] || 0, wide = Math.max(...gaps, 0);
+      if (wide > mid * 1.35) from = gaps.indexOf(wide) + 1;
+    }
+    // (Or going on from the page before, with a note's own number further
+    // down: all of it, if set apart from the text; else from that note. A
+    // list of references in small type has no such numbers.)
+    let notes = block.slice(from);
+    const numbered = r => (r.parts.length > 1 && /^\s*(?:\d{1,3}|[*\u2020\u2021])\s*$/.test(r.parts[0].str) && r.parts[0].size < r.type * 0.85) || /^\s*\d{1,3}\.?\s+[\p{Lu}\u2018\u201c]/u.test(r.text);
+    if (!NOTE_START.test(notes[0].text)) {
+      const k = notes.findIndex(numbered), above = lines[i + from - 1].y - notes[0].y;
+      const gap = notes.slice(1).map((r, q) => notes[q].y - r.y).sort((p, q) => p - q)[(notes.length - 1) >> 1] || 0;
+      notes = k < 0 ? [] : above > gap * 1.35 ? notes : notes.slice(k);
+    }
+    notes.forEach(r => r.parts.forEach(p => note.add(p.i)));
+  }
+  // (The spaces beside them, each a run of its own in some PDFs, as either
+  // side of a title in italics.)
+  for (const set of [edge, note]) {
+    const near2 = (i, d) => { let k = i + d; while (me.strs[k] != null && !me.strs[k].trim()) k += d; return set.has(k); };
+    me.strs.map((s, i) => (!s.trim() && (near2(i, -1) || near2(i, 1)) ? i : -1)).filter(i => i >= 0).forEach(i => set.add(i));
+  }
+  const out = { edge, note, count: me.count, strs: me.strs };
+  EDGES.set(n, out);
+  return out;
+}
+const pageOfText = n => { const el = n && (n.nodeType === 3 ? n.parentElement : n); return el && el.closest ? el.closest('#vPages .page') : null; };
+const layerSpans = page => [...page.querySelectorAll('.textLayer span')].filter(x => !x.classList.contains('markedContent') && !x.querySelector('span'));
+// The pages a range runs over, if more than one; and those pages' lines
+// worked out, ready for textSkip.
+function pagesOver(r) {
+  const a = pageOfText(r.startContainer), b = pageOfText(r.endContainer);
+  if (!a || !b || a === b) return null;
+  const from = +a.dataset.pageNumber, to = +b.dataset.pageNumber;
+  return [...document.querySelectorAll('#vPages .page')].filter(p => +p.dataset.pageNumber >= from && +p.dataset.pageNumber <= to);
+}
+const edgesReady = pages => Promise.all(pages.map(p => pageEdges(+p.dataset.pageNumber).catch(() => null)));
+// The spans to leave out of a passage over a page break, or null. (One it
+// starts or ends in is meant, with its like on that page.)
+function textSkip(r) {
+  const pages = pagesOver(r);
+  if (!pages || EDGES.doc !== V.doc) return null;
+  const out = new Set(), spanAt = n => { const el = n.nodeType === 3 ? n.parentElement : n; return el.closest('.textLayer span'); };
+  for (const p of pages) {
+    const e = EDGES.get(+p.dataset.pageNumber);
+    if (!e) continue;
+    const spans = layerSpans(p);
+    if (spans.length !== e.count || spans.some((s, i) => s.textContent.normalize('NFKC') !== e.strs[i])) continue;
+    const held = [[0, r.startContainer], [pages.length - 1, r.endContainer]].filter(([k]) => pages[k] === p).map(([, c]) => spans.indexOf(spanAt(c)));
+    for (const set of [e.edge, e.note]) if (!held.some(i => set.has(i))) set.forEach(i => out.add(spans[i]));
+  }
+  return out.size ? out : null;
+}
+// (Got ready as a drag begins: the pages in view.)
+$('#vScroll').addEventListener('pointerdown', () => {
+  if (!V.doc) return;
+  const v = $('#vScroll').getBoundingClientRect();
+  setTimeout(() => edgesReady([...document.querySelectorAll('#vPages .page')].filter(p => { const b = p.getBoundingClientRect(); return b.bottom > v.top - 200 && b.top < v.bottom + 200; })), 0);
+}, true);
+// A copy (Cmd-C) of a passage over a page break: without what's between.
+document.addEventListener('copy', ev => {
+  const s = QUOTE.sel, now = s && s.letters && s.to !== s.from ? quoteSelection() : null;
+  if (!now || !ev.clipboardData || now.range.compareBoundaryPoints(s.range.START_TO_START, s.range) || now.range.compareBoundaryPoints(s.range.END_TO_END, s.range)) return;
+  ev.clipboardData.setData('text/plain', s.letters.plain);
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+}, true);
 // A passage running onto the next page (or pages): PDF.js highlights a
 // selection on its first page only, so it's highlighted a page at a time,
 // each page's part of it. (The mark returned: the first page's.)
@@ -7011,8 +7298,8 @@ window.addEventListener('pointerup', ev => {
 async function markRange(range, colour) {
   const parts = rangeByPage(range);
   if (!parts || parts.length < 2) return markRangeOn(range, colour).then(ed => { marksLiveSoon(); return ed; });
-  let first = null;
-  for (const r of parts) { const ed = await markRangeOn(r, colour); first = first || ed; }
+  await edgesReady(pagesOver(range) || []);
+  const first = await hlAcross(range, colour);
   marksLiveSoon();
   return first;
 }
@@ -7181,17 +7468,18 @@ function quoteWith(passage, pg) {
   const block = passage.split(/\s+/).length >= 40;
   return { cite, block, text: block ? passage + ' ' + cite : '\u201c' + passage.replace(/[.,;:]+$/, '') + '\u201d ' + cite };
 }
+function quoteHTML(letters, block, cite) {
+  if (!letters) return null;
+  const L = letters.slice();
+  if (!block) while (L.length && /[.,;:]/.test(L[L.length - 1].c)) L.pop();
+  return block ? '<p style="margin:0 0 0 0.5in">' + lettersHTML(L) + ' ' + esc(cite) + '</p>' : '\u201c' + lettersHTML(L) + '\u201d ' + esc(cite);
+}
 function quoteCopy() {
   const s = QUOTE.sel;
   if (!s || !V.entry) return;
   const { cite, block, text } = quoteWith(s.text, QUOTE.el.querySelector('input').value);
   // Formatted too: the passage's italics and bold (in black: see copy).
-  let html = null;
-  if (s.letters) {
-    const L = s.letters.slice();
-    if (!block) while (L.length && /[.,;:]/.test(L[L.length - 1].c)) L.pop();
-    html = block ? '<p style="margin:0 0 0 0.5in">' + lettersHTML(L) + ' ' + esc(cite) + '</p>' : '\u201c' + lettersHTML(L) + '\u201d ' + esc(cite);
-  }
+  const html = quoteHTML(s.letters, block, cite);
   QUOTE.copied = s.text;
   copy(text, block ? 'Copied the block quotation, with its citation' : 'Copied the quotation, with its citation', html);
   // (The button says so for a moment; then the bar and the selection go.)
@@ -8310,12 +8598,12 @@ async function collectMarks(doc, my, quiet) {
       let text = '';
       const note = a.subtype === 'Highlight' && isNoteOpacity(a.opacity), pk = proofKindOfAnnot(a);
       if (a.quadPoints && a.quadPoints.length && !note) {
-        items = items || (await page.getTextContent()).items;
+        items = items || await textItems(page);
         text = textInQuads(items, a.quadPoints);
       }
       // (A correction: what's to be done, its line and the words around.)
       let proof = null;
-      if (pk) { items = items || (await page.getTextContent()).items; proof = proofMarkInfo(a, items, page.view ? page.view[3] - page.view[1] : 792); }
+      if (pk) { items = items || await textItems(page); proof = proofMarkInfo(a, items, page.view ? page.view[3] - page.view[1] : 792); }
       const c = a.color;
       onPage.push({
         page: n, id: a.id, y: a.rect ? a.rect[3] : null, rect: a.rect || null, quads: a.quadPoints && a.quadPoints.length ? Array.from(a.quadPoints) : null,

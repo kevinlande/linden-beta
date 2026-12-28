@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-28.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-28.05';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -201,6 +201,7 @@ function onThemeSet(ev) {
   // (themeToSave), the account's older one not winning meanwhile.
   if (window.LIBLANDE_PAGES && !window.LIBLANDE_TRY && !(V.dirty || V.bmDirty || V.drawing || V.saving)) {
     store.set('themeToSave', b.dataset.themeSet);
+    loadAgain();
     location.reload();
     return;
   }
@@ -296,7 +297,7 @@ const builtText = d => typeof d.built === 'number'
 function init(data, again) {
   // (A paper sent from its web page, or one to open, once the library's
   // open: see addFromLink, openFromLink and groupFromLink.)
-  if (!again) requestAnimationFrame(() => { addFromLink(); openFromLink(); groupFromLink(); });
+  if (!again) requestAnimationFrame(() => { addFromLink(); openFromLink(); groupFromLink(); readerAgain(); });
   DATA = data;
   overlayOffline(data);
   ENTRIES = data.entries;

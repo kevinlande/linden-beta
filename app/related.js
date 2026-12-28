@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/related.js'] = '2026-12-28.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/related.js'] = '2026-12-28.05';
 /* ------------------------------------------------------------ a reference selected */
 // Words selected in a paper that look like a reference (a year, or a DOI,
 // with a name as "Fodor, J." or the like, pages or a journal's volume;
@@ -532,7 +532,7 @@ async function relPassageMark(hit) {
     try {
       const page = await V.doc.getPage(n), a = (await page.getAnnotations()).find(x => x.id === hit.id);
       if (a) {
-        if (a.quadPoints && a.quadPoints.length) text = textInQuads((await page.getTextContent()).items, a.quadPoints);
+        if (a.quadPoints && a.quadPoints.length) text = textInQuads(await textItems(page), a.quadPoints);
         text = [text, a.contentsObj && a.contentsObj.str].filter(Boolean).join(' ');
         if (a.color && a.color.length >= 3) colour = `rgb(${a.color[0]},${a.color[1]},${a.color[2]})`;
       }
