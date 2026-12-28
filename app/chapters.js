@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-28.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/chapters.js'] = '2026-12-28.04';
 /* ------------------------------------------------------------ link chapters */
 // A chapter is linked to its book by its crossref field (see findChapters).
 // Chapters added before that are linked here, after you've looked:
@@ -751,7 +751,7 @@ async function chFromCrossref(book) {
     // (By title: only those in this book.)
     .filter(w => isbn || (w['container-title'] || []).some(c => lcNorm(c) === t))
     .filter(w => (w.title || [])[0])
-    .map(w => ({ title: tsClean(w.title[0] + ((w.subtitle || [])[0] ? ': ' + w.subtitle[0] : '')), author: names(w.author).join(' and '),
+    .map(w => ({ title: tsJoin(tsClean(w.title[0]), tsClean((w.subtitle || [])[0])), author: names(w.author).join(' and '),
       pages: String(w.page || '').replace(/\s*[-\u2013]\s*/, '--'), doi: w.DOI || '' }));
 }
 // The printed page of a PDF page (its label, or by the numbers printed on
