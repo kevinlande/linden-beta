@@ -152,7 +152,7 @@
 :root[data-glass] .v-tabs { background: linear-gradient(to bottom, color-mix(in srgb, var(--panel) 80%, transparent), color-mix(in srgb, var(--panel) 55%, transparent)); }
 /* (The light rim along a glass top edge only on what floats: on the bars
    at the top of the screen it drew a thin line under the status bar.) */
-:root[data-glass] .v-palette, :root[data-glass] .vp-show, :root[data-glass] .menu-list, :root[data-glass] .quote-bar, :root[data-glass] .ref-card, :root[data-glass] .rel-card, :root[data-glass] .cc-card, :root[data-glass] #vPages .editToolbar, :root[data-glass] .listwrap > .pick-bar, :root[data-glass] .vp-panel, :root[data-glass] .v-comment, :root[data-glass] .np, :root[data-glass] .access-card, :root[data-glass] .v-ocr, :root[data-glass] .v-tone, :root[data-glass] .ci-list:not(.ci-strip), :root[data-glass] .ci-sel {
+:root[data-glass] .v-palette, :root[data-glass] .vp-show, :root[data-glass] .menu-list, :root[data-glass] .quote-bar, :root[data-glass] .v-region, :root[data-glass] .ref-card, :root[data-glass] .rel-card, :root[data-glass] .cc-card, :root[data-glass] #vPages .editToolbar, :root[data-glass] .listwrap > .pick-bar, :root[data-glass] .vp-panel, :root[data-glass] .v-comment, :root[data-glass] .np, :root[data-glass] .access-card, :root[data-glass] .v-ocr, :root[data-glass] .v-tone, :root[data-glass] .ci-list:not(.ci-strip), :root[data-glass] .ci-sel {
   background: color-mix(in srgb, var(--panel) 62%, transparent);
   -webkit-backdrop-filter: saturate(190%) blur(26px); backdrop-filter: saturate(190%) blur(26px);
   border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow);
@@ -2943,7 +2943,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 /* A drawing or text box picked up: a box of ours round it, in place of
    PDF.js's (a drawing's turned with it: inkFrameShow), its corners to size
    it. A fixed green, as it's on the page, not the app. */
-#vPages { --box: #2f7f6d; }
+#vPages, .v-marquee { --box: #2f7f6d; }
 .annotationEditorLayer > .inkEditor, .annotationEditorLayer > .inkEditor:hover, .annotationEditorLayer > .freeTextEditor.selectedEditor, .annotationEditorLayer > .freeTextEditor.selectedEditor:hover { border-color: transparent !important; outline: none !important; }
 .annotationEditorLayer > :is(.inkEditor, .freeTextEditor).selectedEditor::before { display: none !important; }
 .annotationEditorLayer > .inkEditor .resizers { display: none !important; }
@@ -3090,9 +3090,20 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .viewer.dark-pages .note-pin svg { stroke: color-mix(in srgb, var(--c, #ffd84a) 45%, #fff); }
 @media (pointer: coarse) { .note-pin::after { content: ""; position: absolute; inset: -10px -6px -10px -14px; } .note-pin.r::after { inset: -10px -14px -10px -6px; } .note-pin.c::after { inset: -8px; } .note-pin.close::after { top: -1px; bottom: -1px; } }
 @media (hover: hover) { .note-pin:hover { transform: scale(1.12); } }
-.v-region { position: fixed; z-index: 9; top: 0; left: 0; min-width: 160px; }
-.v-region button { display: flex; align-items: center; gap: 10px; }
-.v-region button .i { color: var(--muted); }
+.v-region { position: fixed; z-index: 9; top: 0; left: 0; display: flex; align-items: center; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow);
+  color: var(--text); font: 500 11px/1.15 var(--ui); -webkit-user-select: none; user-select: none; }
+.v-region button { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: 42px; min-width: 46px; padding: 0 6px; border: 0; border-radius: 11px; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.v-region button .i { width: 16px; height: 16px; }
+@media (hover: hover) { .v-region button:hover { background: var(--side-hover); } }
+.v-region .first, .v-region .last { position: relative; }
+.v-region .first { margin-right: 5px; }
+.v-region .last { margin-left: 5px; }
+.v-region .first::after, .v-region .last::after { content: ""; position: absolute; top: 10px; bottom: 10px; width: 1px; background: var(--line); }
+.v-region .first::after { right: -3px; }
+.v-region .last::after { left: -3px; }
+#vRegionFit { color: var(--accent); font-weight: 600; }
+#vRegionCap[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+@media (pointer: coarse) { .v-region button { height: 46px; min-width: 50px; } }
 /* A drawing in your notes: its picture (from the paper, while it's open)
    over its words and page; a tap on it goes there. */
 .ink-fig { display: inline-block; max-width: 100%; margin: 4px 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); vertical-align: top; cursor: pointer; -webkit-user-select: none; user-select: none; }
@@ -3101,7 +3112,26 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .ink-fig.no-pic { padding: 4px 8px; }
 .ink-fig.no-pic .ink-cap { margin: 0; }
 .ink-fig.rn-new { outline: 2px solid var(--accent); outline-offset: 2px; }
-.v-marquee { position: fixed; z-index: 7; pointer-events: none; border: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 3px; }
+/* (The select tool's box, in the fixed green of a mark's box, as it's on the
+   page. Its presses are found by the reader: the page still scrolls.) */
+.v-marquee { position: fixed; z-index: 7; pointer-events: none; border: 1.5px dashed var(--box); background: color-mix(in srgb, var(--box) 9%, transparent); border-radius: 2px; }
+.v-marquee.ready { border-style: solid; }
+.v-marquee.glide { transition: left .22s cubic-bezier(.2,.8,.2,1), top .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1), height .22s cubic-bezier(.2,.8,.2,1); }
+@media (prefers-reduced-motion: reduce) { .v-marquee.glide { transition: none; } }
+.v-marquee i { display: none; position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 1.5px solid var(--box); border-radius: 50%; background: #fff; }
+.v-marquee.ready i { display: block; }
+.v-marquee i:is([data-h="n"], [data-h="s"]) { left: 50%; width: 22px; height: 7px; margin: -3.5px 0 0 -11px; border-radius: 4px; }
+.v-marquee i:is([data-h="e"], [data-h="w"]) { top: 50%; width: 7px; height: 22px; margin: -11px 0 0 -3.5px; border-radius: 4px; }
+.v-marquee.small i:is([data-h="n"], [data-h="s"], [data-h="e"], [data-h="w"]) { display: none; }
+.v-marquee i[data-h*="w"] { left: 0; }
+.v-marquee i[data-h*="e"] { left: 100%; }
+.v-marquee i[data-h^="n"] { top: 0; }
+.v-marquee i[data-h^="s"] { top: 100%; }
+.viewer[data-grip="move"] .v-scroll * { cursor: move !important; }
+.viewer[data-grip="ns"] .v-scroll * { cursor: ns-resize !important; }
+.viewer[data-grip="ew"] .v-scroll * { cursor: ew-resize !important; }
+.viewer[data-grip="nwse"] .v-scroll * { cursor: nwse-resize !important; }
+.viewer[data-grip="nesw"] .v-scroll * { cursor: nesw-resize !important; }
 .v-comment { position: fixed; z-index: 8; display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .v-comment textarea { width: 100%; min-height: 90px; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); }
 .v-comment textarea:focus { border-color: var(--accent); outline: none; }
@@ -4793,6 +4823,8 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .ci-ft { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 0; padding: 6px 8px 3px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .ci-ft kbd { font: 600 11px var(--ui); color: var(--text); }
 @media (hover: hover) { .ci-it:hover { background: var(--side-hover); } .ci-it.cur:hover { background: var(--accent-soft); } }
+/* (Touch, with no full keyboard: a list with the comment or the line.) */
+.ci-touch:not(.ci-strip) .ci-it { min-height: 44px; align-items: center; }
 .ci-list.ci-strip { left: 0 !important; right: 0; width: auto; max-height: none; display: flex; gap: 6px; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--panel); box-shadow: none; }
 .ci-strip .ci-it { flex: none; width: auto; max-width: 70vw; min-height: 44px; align-items: center; padding: 0 14px; border-radius: 22px; background: var(--side-hover); }
 .ci-strip .ci-it.cur { background: var(--accent-soft); }
