@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.06';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -8929,16 +8929,14 @@ $('#vSide').addEventListener('click', ev => {
   }
   const del = ev.target.closest('[data-bm-del]');
   if (del) { toggleBookmark(+del.dataset.bmDel); return; }
-  // (While pages are being added, the numbers here are about to change.)
-  if (AP.busy && ev.target.closest('[data-rot], [data-rot-all], [data-split], [data-split-all], [data-add-pages]')) { toast('Still adding pages. Try again in a moment.', 3000); return; }
+  // (While pages are being added or moved, the numbers here are about to change.)
+  if (AP.busy && ev.target.closest('[data-rot], [data-split], [data-split-all], [data-add-pages]')) { toast('Still saving the last change. Try again in a moment.', 3000); return; }
   if (ev.target.closest('[data-add-pages]')) { openAddPages(); return; }
   const rot = ev.target.closest('[data-rot]');
   if (rot) { rotatePage(+rot.dataset.rotPage, +rot.dataset.rot); return; }
   const sp = ev.target.closest('[data-split]');
   if (sp) { splitStart(+sp.dataset.split, false); return; }
   if (ev.target.closest('[data-split-all]')) { splitStart(0, true); return; }
-  const rotAll = ev.target.closest('[data-rot-all]');
-  if (rotAll && V.doc) { rotatePages(Array.from({ length: V.doc.numPages }, (_, i) => i + 1), +rotAll.dataset.rotAll); return; }
   const pg = ev.target.closest('[data-page]');
   if (pg && V.doc) {
     const n = +pg.dataset.page, y = pg.dataset.y;
@@ -8972,10 +8970,9 @@ async function showThumbs() {
   const vp = first.getViewport({ scale: 1 }), ratio = vp.height / vp.width;
   const list = document.createElement('div');
   list.className = 'v-thumbs';
-  // Every page turned at once (a paper scanned sideways).
+  // (What's in it, and choosing pages: PK in addpages.js.)
   const head = document.createElement('div');
   head.className = 'v-thumbs-head';
-  head.innerHTML = `<span>All pages</span><button type="button" data-add-pages class="add" aria-label="Add pages" title="Add pages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" data-split-all aria-label="Split all wide pages in two" title="Split two-page scans"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M12 2.5v19" stroke-dasharray="2.2 2"/></svg></button><button type="button" data-rot-all="-90" aria-label="Rotate all pages left" title="Rotate all pages left"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5A8 8 0 1 1 6 16.5"/><path d="M4 4.5v5h5"/></svg></button><button type="button" data-rot-all="90" aria-label="Rotate all pages right" title="Rotate all pages right"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9.5A8 8 0 1 0 18 16.5"/><path d="M20 4.5v5h-5"/></svg></button>`;
   list.appendChild(head);
   for (let n = 1; n <= doc.numPages; n++) {
     const box = document.createElement('div');
@@ -8984,7 +8981,7 @@ async function showThumbs() {
     b.type = 'button';
     b.className = 'v-thumb';
     b.dataset.page = n;
-    b.innerHTML = `<span class="v-thumb-img" style="aspect-ratio:${(1 / ratio).toFixed(4)}"></span><span class="v-thumb-n">${n}</span>`;
+    b.innerHTML = `<span class="v-thumb-img" style="aspect-ratio:${(1 / ratio).toFixed(4)}"></span><span class="v-thumb-n">${n}</span><span class="v-tick" aria-hidden="true">${ICON.check}</span>`;
     // (Turning the page: shown on the page you're on, and on the one
     // under the pointer.)
     box.innerHTML = `<span class="v-thumb-rot"><button type="button" data-rot="-90" data-rot-page="${n}" aria-label="Rotate page ${n} left" title="Rotate left"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5A8 8 0 1 1 6 16.5"/><path d="M4 4.5v5h5"/></svg></button><button type="button" data-rot="90" data-rot-page="${n}" aria-label="Rotate page ${n} right" title="Rotate right"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9.5A8 8 0 1 0 18 16.5"/><path d="M20 4.5v5h-5"/></svg></button><button type="button" data-split="${n}" aria-label="Split page ${n} in two" title="Split in two (two book pages scanned side by side)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M12 2.5v19" stroke-dasharray="2.2 2"/></svg></button></span>`;
@@ -8994,6 +8991,7 @@ async function showThumbs() {
   }
   apMarkFresh(list);
   SIDE.list = list;
+  pkFresh();
   body.replaceChildren(list);
   SIDE.io = new IntersectionObserver(items => items.forEach(it => {
     if (it.isIntersecting) queueThumb(+it.target.dataset.page);

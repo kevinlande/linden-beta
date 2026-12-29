@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/trash.js'] = '2026-12-29.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/trash.js'] = '2026-12-29.06';
 /* ------------------------------------------------------------ the Trash */
 // Kept in Drive (LibLande/trash.json, the files in LibLande/Trash: see
 // pages/edits.js), the same on every device. A publication moved to the
@@ -14,6 +14,8 @@ const TRASH = { items: {}, kept: new Map(), cache: new Map(), loadedAt: 0 };
 const TR_PRE = 'tr:', TR_DAYS = 45;
 const trList = () => Object.values(TRASH.items).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
 const trLeft = x => Math.max(0, Math.ceil((x.deletedAt + TR_DAYS * 86400000 - Date.now()) / 86400000));
+// (Pages deleted from a PDF: a PDF of them, put back as another PDF.)
+const trKind = x => (x.pages ? (x.pages === 1 ? 'Deleted page' : 'Deleted pages') : TR_KINDS[x.kind] || '');
 const TR_KINDS = { pub: 'Publication', inbox: 'Inbox item', pdf: 'Replaced PDF', review: 'Manuscript (Reviews)' };
 function trSet(d) {
   if (!d || !d.items) return;
@@ -34,7 +36,7 @@ function trEntry(x) {
   if (was) return was;
   const who = String(x.who || '').split(/\s*(?:&|,| and )\s*/).filter(Boolean).map(n => [n.replace(/ et al\.?$/, ''), '']);
   const e = { k: TR_PRE + x.id, t: 'misc', trash: x, a: who, e: [], u: [],
-    f: { title: x.title || '(untitled)', year: x.year ? String(x.year) : '', journal: TR_KINDS[x.kind] || '', 'date-added': new Date(x.deletedAt || Date.now()).toISOString().replace('T', ' ').slice(0, 19) },
+    f: { title: x.title || '(untitled)', year: x.year ? String(x.year) : '', journal: trKind(x), 'date-added': new Date(x.deletedAt || Date.now()).toISOString().replace('T', ' ').slice(0, 19) },
     files: null };
   prep(e);
   TRASH.cache.set(x.id, e);
@@ -52,8 +54,8 @@ function trDetailHTML(e) {
     : x.kind === 'review' ? [files === 1 ? 'its PDF' : files ? files + ' PDFs (the manuscript and referees\u2019 reports)' : ''].filter(Boolean) : [];
   const when = new Date(x.deletedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const back = x.kind === 'pub' ? 'Back into your library' + (groups ? (x.rl ? ', its groups and reading list' : ', its group' + (groups > 1 ? 's' : '')) : x.rl ? ' and reading list' : '') + (files ? ', with its PDF' : '')
-    : x.kind === 'inbox' ? 'Back into your Inbox' : x.kind === 'review' ? 'Back with the draft in Reviews (archived), where it was' : 'Back with \u201c' + esc(shortTitle(x.title || '')) + '\u201d, as another PDF';
-  return `<div class="d-inner ib-page tr-page"><div class="ib-main"><div class="d-kicker"><span class="d-type">${esc(TR_KINDS[x.kind] || 'Deleted')}</span><span class="pill tr-pill">${ICON.trash}Trash</span></div>` +
+    : x.kind === 'inbox' ? 'Back into your Inbox' : x.kind === 'review' ? 'Back with the draft in Reviews (archived), where it was' : x.pages ? 'Back with its publication, as another PDF' : 'Back with \u201c' + esc(shortTitle(x.title || '')) + '\u201d, as another PDF';
+  return `<div class="d-inner ib-page tr-page"><div class="ib-main"><div class="d-kicker"><span class="d-type">${esc(trKind(x) || 'Deleted')}</span><span class="pill tr-pill">${ICON.trash}Trash</span></div>` +
     `<h1 class="d-title">${esc(x.title || '(untitled)')}</h1>` +
     ((x.who || x.year) ? `<p class="ib-people">${esc([x.who, x.year].filter(Boolean).join(' \u00b7 '))}</p>` : '') +
     `<div class="ib-from tr-when">${ICON.trash}<span>Deleted ${esc(when)}${x.dev ? ', on your ' + esc(x.dev) : ''}.` +

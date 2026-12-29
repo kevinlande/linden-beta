@@ -2571,6 +2571,38 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 @media (pointer: coarse) { .v-thumbs-head { gap: 0; } .v-thumbs-head button { padding: 8px 7px; } }
 .v-thumb.added .v-thumb-n::after { content: " \00b7  added"; color: var(--accent); font-weight: 600; }
 .v-thumbs { position: relative; }
+/* Pages moved and deleted: chosen ones ticked, the row at the foot, and
+   what's carried while dragging. */
+.v-thumbs-head .txt { color: var(--accent); font-weight: 600; font-size: 12.5px; padding: 5px 7px; min-height: 28px; align-items: center; }
+.v-thumbs.picking .v-thumbs-head { position: sticky; top: 0; z-index: 3; margin: -14px -8px 0; padding: 8px 8px 6px; background: var(--panel); color: var(--text); font-weight: 600; border-bottom: 1px solid var(--line); }
+.v-tick { display: none; position: absolute; top: -8px; left: calc(50% + clamp(96px, calc(var(--side-w, 200px) - 72px), 400px) / 2 - 17px); width: 26px; height: 26px; box-sizing: border-box; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--bg); color: var(--accent-ink); place-items: center; }
+.v-tick .i { width: 15px; height: 15px; stroke-width: 2.4; opacity: 0; }
+.v-thumbs.picking .v-tick { display: grid; }
+.v-thumbs.picking .v-thumb-rot { display: none; }
+.v-thumb.picked .v-tick { background: var(--accent); border-color: var(--accent); }
+.v-thumb.picked .v-tick .i { opacity: 1; }
+.v-thumb.picked .v-thumb-img { outline-color: var(--accent); }
+.v-thumbs.picking .v-thumb.current:not(.picked) .v-thumb-img { outline-color: transparent; }
+.v-thumbs-acts { grid-column: 1 / -1; justify-self: stretch; position: sticky; bottom: 0; z-index: 3; display: flex; margin: 0 -8px -28px; padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--panel); border-top: 1px solid var(--line); }
+.v-thumbs-acts button { flex: 1; min-width: 0; min-height: 52px; display: grid; gap: 2px; justify-items: center; align-content: center; border: 0; background: none; padding: 0; color: var(--text); font: 11.5px var(--ui); }
+.v-thumbs-acts .i { width: 19px; height: 19px; }
+.v-thumbs-acts .danger { color: var(--warn); }
+.v-thumbs-acts button:disabled { opacity: .4; }
+@media (hover: hover) { .v-thumbs-acts button:not(:disabled):hover { background: var(--side-hover); } }
+@media (pointer: coarse) { .v-thumbs-head .txt { min-height: 36px; } }
+.v-thumb, .v-thumb * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.v-thumb-box { transition: opacity .15s; }
+.v-thumb-box[hidden] { display: none; }
+.v-thumb-box.pk-held { opacity: .35; }
+.v-thumbs.pk-dragging, .v-thumbs.pk-dragging .v-thumb { cursor: grabbing; }
+.v-thumbs.pk-dragging .v-thumb-rot { display: none; }
+.v-thumbs.pk-saving .v-thumb-n { visibility: hidden; }
+.pk-ghost { position: fixed; z-index: 400; left: 0; top: 0; pointer-events: none; }
+.pk-ghost canvas { display: block; width: 100%; background: #fff; border-radius: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.pk-ghost canvas:not(:last-of-type) { position: absolute; inset: 0; height: 100%; transform: rotate(5deg) translate(6px, 3px); }
+.pk-ghost canvas:nth-of-type(2):not(:last-of-type) { transform: rotate(-4deg) translate(-5px, 3px); }
+.pk-ghost canvas:last-of-type { position: relative; box-shadow: var(--shadow); transform: rotate(-1.5deg) scale(1.03); }
+.pk-ghost b { position: absolute; top: -11px; right: -11px; min-width: 24px; height: 24px; box-sizing: border-box; padding: 0 6px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 600 12.5px var(--ui); }
 .ap-line { position: absolute; left: 10px; right: 10px; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 .ap-seg { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .sheet .setup-card:has(#apFile) { width: min(480px, 100%); }
@@ -2715,6 +2747,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
   .v-fside-grip { display: none; }
   .v-thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .v-thumb-img { width: 128px; }
+  .v-tick { left: calc(50% + 47px); }
 }
 .v-bar .tb-btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 .v-find { display: flex; align-items: center; gap: 4px; padding: 6px 8px; padding-left: calc(8px + env(safe-area-inset-left, 0px)); padding-right: calc(8px + env(safe-area-inset-right, 0px)); background: var(--panel); border-bottom: 1px solid var(--line); }
