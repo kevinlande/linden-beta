@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-29.08';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -104,7 +104,7 @@ const FEATURES = [
     ['Copy a citation', 'APA, APA in text, BibTeX or the cite key, for one publication or several.', 'Copy, in the details; \u2325A for APA, \u21e7\u2325A in text', 'ICON:quote', 'reference bibtex cite key'],
     ['Quote a passage', 'Select a passage and copy it as a quotation with its printed page and citation; a long one as a block quotation. Comment, beside it, highlights the passage and opens a comment on it.', 'Quote, beside the text you select; or \u2325C', 'ICON:quote', 'quotation'],
     ['Citation styles', 'Any of Zotero\u2019s 10,000 styles for Copy, Quote, the QR code, Share and Cite Check; APA by default. Kept for offline use, and with your account. The Copy menu\u2019s Style row changes it for one copy.', 'Settings \u203a Citing', 'ICON:quote', 'csl chicago mla harvard style'],
-    ['Your own citation style', 'Start from APA, Chicago, MLA, Harvard or IEEE and change it: drag the parts of a reference about, and set how each looks and the punctuation around it.', 'Settings \u203a Citing \u203a Make your own style', 'ICON:quote', 'custom csl make edit format reference bibliography chips'],
+    ['Your own citation style', 'Start from APA, Chicago, MLA, Harvard or IEEE and change it: drag the parts of a reference about, and set how each looks and the punctuation around it.', 'Settings \u203a Citing \u203a Make your own style', 'ICON:quote', 'custom csl make edit format reference bibliography chips numbered numbers superscript'],
     ['Linden Beta in Word', 'A panel in Word for Mac: search your library, insert citations, find and add works online, and keep a References list in APA, Chicago, MLA or Harvard.', 'Install once: Settings \u203a Extensions \u203a Word', '#settingsBtn', 'microsoft word add-in plugin cite while you write zotero online add book quote notes highlights typed citations'],
     ['Cite Check', 'Checks a manuscript (a Google Doc or a file) against your library: citations without references, references never cited, details that differ. Fixes the References in a Google Doc.', 'Tools \u203a Cite Check', 'ICON:citecheck', 'manuscript references bibliography check'],
     ['QR code of references', 'A QR code that shows the reference (or up to about 15) on a phone, to copy or open by DOI. Save it for a slide or handout.', 'Copy \u203a QR code\u2026', 'path:M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2', 'slides talk'],

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.08';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -960,6 +960,13 @@ async function openReader(entry, file, pos) {
   $('#vClose').focus();
   vStatus('Downloading the paper\u2026');
   try {
+    // (Left a moment ago, its marks still on their way: opened with them.)
+    if (LEFT.has(file.id)) {
+      vStatus('Saving your marks\u2026');
+      await LEFT.get(file.id);
+      if (my !== V.token) return;
+      vStatus('Downloading the paper\u2026');
+    }
     // (Drive's checksum asked for alongside, not first: offline, or Drive
     // slow, the copy kept on this device opens without waiting for it.)
     const md5P = gs && !isOffline() ? pdfMd5(file).catch(() => null) : Promise.resolve(null);
@@ -1328,12 +1335,14 @@ function renderPaperTabs() {
   if (PTABS.active < 0 && PTABS.list.length) PTABS.active = 0;
   const nav = $('#vTabs');
   closeTabsMenu();
-  nav.innerHTML = PTABS.list.map((t, i) => {
+  const strip = PTABS.list.map((t, i) => {
     const x = !t.blank && tabEntry(t), title = t.blank ? 'New tab' : x ? (x.e.review && !x.e.referee ? rvTabTitle(x.e.review) : x.e.f.title || x.f.n) : t.key;
     return `<div class="v-tab" role="tab" aria-selected="${i === PTABS.active}"><button type="button" class="v-tab-go" data-ptab="${i}" title="${esc(title)}">${x && x.e.review ? rvTabDot(x.e.review) : ''}${x && x.e.inbox ? '<span class="v-tab-ib">' + ICON.inbox + '<span>Inbox</span></span>' : ''}${esc(title)}</button>` +
       (x && x.e.review && !x.e.referee ? rvTabStep(x.e.review, i) : '') +
       `<button type="button" class="v-tab-x" data-ptab-x="${i}" aria-label="Close ${esc(title)}" title="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
   }).join('');
+  // (Drawn again only when changed: a tab pressed as it's replaced loses the press.)
+  if (nav._strip !== strip) { nav.innerHTML = strip; nav._strip = strip; }
   const n = PTABS.list.length;
   nav.classList.toggle('single', n < 2);
   $('#viewer').classList.toggle('multi', n >= 2);
@@ -1487,6 +1496,15 @@ function loadActiveTab() {
   // (No place in the tab: a paper just opened.)
   openReader(x.e, x.f, t.top != null || t.page ? t : latestPlace(t.fileId));
 }
+// The tab pressed looks chosen at once, or the one closed goes pale, while
+// the paper in front is seen to; the strip's drawn afresh after.
+function tabGoing(i, shut) {
+  const nav = $('#vTabs'), el = nav.children[i];
+  if (!el) return;
+  nav._strip = null;
+  if (shut) { el.classList.add('closing'); return; }
+  [...nav.children].forEach(x => x.setAttribute('aria-selected', String(x === el)));
+}
 async function switchPaperTab(i) {
   // (An empty tab in front, left for another: it goes.)
   const cur = PTABS.list[PTABS.active];
@@ -1497,11 +1515,17 @@ async function switchPaperTab(i) {
   }
   const t = PTABS.list[i];
   if (!t) return;
+  // (Another tab pressed meanwhile: the last one pressed is gone to.)
+  PTABS.want = t;
   if (V.doc && V.file && V.file.id === t.fileId) { PTABS.active = i; showViewer(); return; }
   if (V.doc) {
-    if (!keptNote(await saveNow())) return;
-    rememberTab();
-    unloadDoc();
+    tabGoing(i);
+    const ok = keptNote(await leaveNow());
+    if (PTABS.want !== t) return;
+    if (!ok) { PTABS.want = null; renderPaperTabs(); return; }
+    i = PTABS.list.indexOf(t);
+    if (i < 0) { renderPaperTabs(); return; }
+    if (V.doc) { rememberTab(); unloadDoc(); }
   }
   PTABS.active = i;
   loadActiveTab();
@@ -1519,10 +1543,21 @@ async function closePaperTab(i) {
     else renderPaperTabs();
     return;
   }
-  if (V.doc && V.file && V.file.id === t.fileId) {
-    if (!keptNote(await saveNow())) return;
-    shutReader();
-    return;
+  // (Or the one in front, still loading: not left to load under another's tab.)
+  const loaded = () => V.file && V.file.id === t.fileId && (V.doc || (!$('#viewer').hidden && PTABS.list[PTABS.active] === t));
+  if (loaded()) {
+    if (t.closing) return;
+    if (V.doc) {
+      t.closing = true;
+      tabGoing(i, true);
+      const ok = keptNote(await leaveNow());
+      t.closing = false;
+      if (!ok) { renderPaperTabs(); return; }
+    }
+    if (loaded()) { shutReader(); return; }
+    // (Another tab gone to meanwhile: just its tab, then.)
+    i = PTABS.list.indexOf(t);
+    if (i < 0) return;
   }
   PTABS.list.splice(i, 1);
   if (i < PTABS.active) PTABS.active--;
@@ -1544,7 +1579,7 @@ async function replacePaperTab(entry, file, at) {
   }
   const front = PTABS.active;
   if (V.doc) {
-    if (!keptNote(await saveNow())) return;
+    if (!keptNote(await leaveNow())) return;
     // (Another tab gone to while it saved: this one left as it is.)
     if (PTABS.active !== front) return;
     rememberTab();
@@ -1683,7 +1718,7 @@ $('#vNewTab').addEventListener('click', async () => {
   const front = PTABS.list[PTABS.active];
   if ((front && front.blank) || (!PTABS.list.length && $('#viewer').classList.contains('start'))) return;
   if (V.doc) {
-    if (!keptNote(await saveNow())) return;
+    if (!keptNote(await leaveNow())) return;
     rememberTab();
     unloadDoc();
   }
@@ -1710,13 +1745,27 @@ function rvTabRdClick(ev) {
   return true;
 }
 $('#vTitleRd').addEventListener('click', rvTabRdClick);
-$('#vTabs').addEventListener('click', ev => {
-  if (rvTabRdClick(ev)) return;
-  const x = ev.target.closest('[data-ptab-x]');
-  if (x) { closePaperTab(+x.dataset.ptabX); return; }
-  const g = ev.target.closest('[data-ptab]');
-  if (g && +g.dataset.ptab !== PTABS.active) switchPaperTab(+g.dataset.ptab);
-});
+// (A press anywhere on a tab counts, not only on its words; and one on a
+// tab drawn again before it was let go, which the browser then gives to
+// the strip, is still that paper's.)
+(() => {
+  const nav = $('#vTabs');
+  let press = null;
+  nav.addEventListener('pointerdown', ev => {
+    const el = ev.target.closest('.v-tab');
+    press = el ? { el, t: PTABS.list[[...nav.children].indexOf(el)], x: !!ev.target.closest('[data-ptab-x]'), at: Date.now() } : null;
+  }, true);
+  nav.addEventListener('click', ev => {
+    if (rvTabRdClick(ev)) return;
+    const p = press, el = ev.target.closest('.v-tab');
+    press = null;
+    const lost = !el && p && !p.el.isConnected && Date.now() - p.at < 1500;
+    const i = el ? [...nav.children].indexOf(el) : lost ? PTABS.list.indexOf(p.t) : -1;
+    if (i < 0) return;
+    if (el ? ev.target.closest('[data-ptab-x]') : p.x) closePaperTab(i);
+    else if (i !== PTABS.active || (PTABS.want && PTABS.want !== PTABS.list[i])) switchPaperTab(i);
+  });
+})();
 $('#readerBtn').addEventListener('click', ev => {
   // (Not after a long press, which listed them.)
   if (RB.long) { RB.long = false; return; }
@@ -1842,7 +1891,7 @@ async function closeFromList(i) {
   // (In the reader: as its tab's x does.)
   if (!$('#viewer').hidden) await closePaperTab(i);
   else if (V.doc && V.file && V.file.id === t.fileId) {
-    if (!keptNote(await saveNow())) return;
+    if (!keptNote(await leaveNow())) return;
     noteClosed(t.key, t.fileId);
     unloadDoc();
     PTABS.list.splice(i, 1);
@@ -2531,6 +2580,10 @@ function slideEnd(ev, drop) {
   SLIDE = null;
   s.b.classList.remove('held');
   if (!s.moved || drop) return;
+  // (Pulled out quickly and let go, nothing new under the finger, or before
+  // they've finished growing there: they stay.)
+  const since = s.pulled ? performance.now() - s.pulled : 1e4;
+  if (since < 250 || (since < 500 && (!to || to.classList.contains('on')))) return;
   if (to) chooseOption(to);
   // (Seen chosen, for an instant.)
   const box = $('#vpPanel');
@@ -2586,6 +2639,29 @@ $('#vPalette').addEventListener('touchmove', ev => { if (SLIDE && ev.cancelable)
     window.addEventListener('click', stop, { capture: true, once: true });
     ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, off, { capture: true, once: true }));
   };
+  // Or not held first: dragged from the tool, away from the edge the toolbar's
+  // at (or along it, after an instant), they come out at once, and the drag
+  // goes on as the slide. (Towards the edge, it's the flick that tucks it away.)
+  const letGo = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
+  const pulls = (dx, dy, ms) => {
+    const dock = paletteDock(), side = dock === 'left' || dock === 'right', pal = $('#vPalette');
+    const out = { left: -dx, right: dx, top: -dy, bottom: dy }[dock], along = Math.abs(side ? dy : dx);
+    if (-out >= along) return true;
+    return out < along * 0.8 && ms > 120 && (side ? pal.scrollHeight - pal.clientHeight : pal.scrollWidth - pal.clientWidth) < 2;
+  };
+  window.addEventListener('pointermove', ev => {
+    const h = hold;
+    if (!h || ev.pointerId !== h.id) return;
+    const dx = ev.clientX - h.x, dy = ev.clientY - h.y;
+    if (Math.hypot(dx, dy) <= 10) return;
+    letGo();
+    if (!h.pull || !pulls(dx, dy, performance.now() - h.at)) return;
+    h.pull();
+    if (!SLIDE || !panelOpen()) return;
+    SLIDE.moved = true; SLIDE.pulled = performance.now();
+    slideTo(slideOver(ev.clientX, ev.clientY));
+  }, true);
+  ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, letGo, true));
   makeWells();
   const tools = [...$('#vPalette').querySelectorAll('[data-tool]')].filter(b => hasOptions(b.dataset.tool)).flatMap(b => [b, wellOf(b)]);
   tools.forEach(b => b.addEventListener('keydown', ev => {
@@ -2596,15 +2672,14 @@ $('#vPalette').addEventListener('touchmove', ev => { if (SLIDE && ev.cancelable)
   tools.map(b => [b, () => options(b), true]).concat([[$('#vpUndo'), redo]]).forEach(([b, act, slides]) => {
     b.addEventListener('pointerdown', ev => {
       if (ev.button > 0) return;
-      clearTimeout(hold && hold.t);
-      hold = { x: ev.clientX, y: ev.clientY, t: setTimeout(() => {
-        hold = null; HELD_AT = performance.now(); stopClick();
+      letGo();
+      const go = () => {
+        letGo(); HELD_AT = performance.now(); stopClick();
         if (slides) slideStart(b, ev);
         run(act);
-      }, slides ? 350 : 450) };
+      };
+      hold = { x: ev.clientX, y: ev.clientY, id: ev.pointerId, at: performance.now(), pull: slides && go, t: setTimeout(go, slides ? 350 : 450) };
     });
-    b.addEventListener('pointermove', ev => { if (hold && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > 10) { clearTimeout(hold.t); hold = null; } });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, () => { if (hold) { clearTimeout(hold.t); hold = null; } }));
     // (A long press can also send a right-click: not a second switch.)
     b.addEventListener('contextmenu', ev => { ev.preventDefault(); if (Date.now() - swapped > 800) run(act); });
     b.addEventListener('selectstart', ev => ev.preventDefault());
@@ -7967,7 +8042,7 @@ async function showQuote() {
 function quoteWith(passage, pg) {
   pg = String(pg || '').trim().replace(/-+/g, '\u2013');
   // (In your citation style, the page its way: see cite.js.)
-  const cite = citeInText(V.entry, pg).text;
+  const cite = citeInText(V.entry, pg, citeWords()).text;
   const block = passage.split(/\s+/).length >= 40;
   return { cite, block, text: block ? passage + ' ' + cite : '\u201c' + passage.replace(/[.,;:]+$/, '') + '\u201d ' + cite };
 }
@@ -9572,6 +9647,8 @@ function peekViewer() {
   return viewer;
 }
 function peekForget() {
+  // (Put away with its paper: its button too.)
+  $('#vSplitBtn').setAttribute('aria-pressed', 'false');
   if (!PEEK.viewer || !PEEK.viewer.pdfDocument) return;
   PEEK.viewer.setDocument(null);
   PEEK.link.setDocument(null);

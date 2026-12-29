@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/cite.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/cite.js'] = '2026-12-29.08';
 /* ------------------------------------------------------------ citation styles */
 // Your citation style, chosen in Settings > Citing, kept with your account:
 // APA by default, which Linden Beta formats itself (apaCitation, apaInText:
@@ -21,13 +21,13 @@ const CSL_INDEX = 'https:\/\/www.zotero.org/styles-files/styles.json';
 // yours or among those used lately.)
 const CITE_RENAMED = { 'chicago-note-bibliography': 'chicago-notes-bibliography' };
 const citeIdNow = id => CITE_RENAMED[id] || id;
-const citeRecentNow = list => list.map(x => ({ id: citeIdNow(x.id), title: x.title })).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
+const citeRecentNow = list => list.filter(x => x && x.id).map(x => ({ id: citeIdNow(x.id), title: x.title })).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
 const CITE = {
   id: citeIdNow(store.get('citeStyle', 'apa')),
   // The styles chosen lately ({ id, title }), the newest first: offered in
   // the Copy menu and at the top of Settings' list.
   recent: citeRecentNow(store.get('citeRecent', [])),
-  engines: new Map(), loading: new Map(), items: new Map(), from: new Map(), locales: {},
+  engines: new Map(), loading: new Map(), items: new Map(), from: new Map(), numeric: new Map(), locales: {},
   lib: null, index: null, said: false,
 };
 // Offered in Settings before any search, by kind: each a style's id in the
@@ -147,6 +147,8 @@ function citeLoad(id = CITE.id) {
       if (isOwn(id)) {
         const own = ownFind(id) || OWN_BASES.apa, engine = await ownEngine(own, k => ownItem(own, CITE.items.get(k), CITE.from.get(k)));
         CITE.engines.set(id, engine);
+        // (A style of numbers: its author and date too, for notes: see citeWords.)
+        if (ownNumbered(own)) await citeLoad(id + '~').catch(() => {});
         return engine;
       }
       const [CSL, style] = await Promise.all([cslEngineLib(), cslStyle(id)]);
@@ -210,18 +212,31 @@ function citeInText(e, page, id = CITE.id) {
     const at = ', ' + (/\u2013/.test(page) ? 'pp. ' : 'p. ') + page + ')';
     return { text: base.text.slice(0, -1) + at, html: base.html.slice(0, -1) + esc(at) };
   }
-  return citeCluster([e], page, engine);
+  return citeCluster([e], page, engine, id);
 }
 // Several cited at once: (A 2012; B 2026).
 function citeInTextMany(list, id = CITE.id) {
   const engine = citeEngine(id);
   if (!engine) return list.length > 1 ? apaInTextMany(list) : apaInText(list[0]);
-  return citeCluster(list, '', engine);
+  return citeCluster(list, '', engine, id);
 }
-function citeCluster(list, page, engine) {
+function citeCluster(list, page, engine, id) {
   const items = list.map(e => Object.assign({ id: cslId(e) }, page ? { locator: page, label: 'page' } : {}));
   engine.updateItems(items.map(x => x.id));
-  return cslOut(ownTidy(engine.makeCitationCluster(items)));
+  return cslOut(isOwn(id) ? ownCite(ownFind(id), engine, items) : ownTidy(engine.makeCitationCluster(items)));
+}
+// The style to cite with among words that have no reference list (a note, a
+// comment, a quotation): a style of numbers has your own style's author and
+// date there (see ownDated), or APA's.
+function citeWords(id = CITE.id) {
+  if (isOwn(id)) return ownNumbered(ownFind(id)) ? id.replace(/~?$/, '~') : id;
+  if (id === 'apa') return id;
+  if (!CITE.numeric.has(id)) {
+    const kept = store.get('csl:' + citeIdNow(id), null);
+    if (!kept) return id;
+    CITE.numeric.set(id, /citation-format="numeric"/.test(kept.xml || ''));
+  }
+  return CITE.numeric.get(id) ? 'apa' : id;
 }
 // What a copy says it copied: "Copied the Chicago reference".
 const citeSaid = (what, n) => n > 1 ? 'Copied ' + n + ' ' + citeShort() + ' ' + what + 's' : 'Copied the ' + citeShort() + ' ' + what;

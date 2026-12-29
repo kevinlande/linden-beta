@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecheck.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecheck.js'] = '2026-12-29.08';
 /* ------------------------------------------------------------ manuscript check */
 // A manuscript's citations checked: a Google Doc, or a Word file from Google
 // Drive or this device, read (never changed). Each APA author-date citation
@@ -498,11 +498,11 @@ function showMsReport(rep) {
     where(w) + (w.lib ? full(w.lib.e) : `<div class="ms-dim">Not in your library either.</div>`),
     (w.lib ? libActs(w.lib.e) : findAct({ w }) + (gs ? ib(`data-ms-addw="${act({ w })}"`, ICON.plus, 'Add to your library') : '')) + hide('m:' + w.id)));
   const uncited = v.uncited.map(r => {
-    const e = r.lib && r.lib.e, intext = e ? citeInText(e).text : msInText(r.names, r.yk === 'forth' ? 'in press' : r.yk === 'nd' ? 'n.d.' : r.yk);
+    const e = r.lib && r.lib.e, intext = e ? citeInText(e, '', citeWords()).text : msInText(r.names, r.yk === 'forth' ? 'in press' : r.yk === 'nd' ? 'n.d.' : r.yk);
     return item('', full(e, r.raw), citeAct(intext) + (e ? libActs(e) : '') + hide('u:' + r.id));
   });
   const flags = v.flags.map(f => {
-    const e = f.pub || (f.w && f.w.lib && f.w.lib.e), fix = e && (f.short || f.pub) ? citeInText(e).text : '', said = fix && f.short ? f.short : f.msg;
+    const e = f.pub || (f.w && f.w.lib && f.w.lib.e), fix = e && (f.short || f.pub) ? citeInText(e, '', citeWords()).text : '', said = fix && f.short ? f.short : f.msg;
     return item(f.w ? cite(f.w) : '', (f.w ? where(f.w) : '') + `<div class="ms-msg">${esc(said.charAt(0).toUpperCase() + said.slice(1))}${fix && f.w ? `: <span class="ms-fix">${esc(fix)}</span>` : '.'}</div>` +
       (f.pub ? full(f.pub) : f.r ? full(f.r.lib && f.r.lib.e, f.r.raw) : ''),
       (fix ? citeAct(fix) : '') + (f.pub ? libActs(f.pub) : '') + hide(f.id));

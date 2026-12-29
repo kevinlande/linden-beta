@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-29.08';
 /* ---- saving markup */
 // A new mark isn't in the PDF's annotations until PDF.js commits it (on a
 // change of tool), so anything done with a tool counts as possibly
@@ -236,6 +236,60 @@ async function keepOnDevice() {
 }
 const KEPT_NOTE = 'You\u2019re offline: your marks are kept on this device, and go to ' + STORE_NAME() + ' when you\u2019re back online.';
 const keptNote = r => { if (r === 'kept') toast(KEPT_NOTE, 4500); return r; };
+// Leaving a paper, for another tab or as its tab's closed, doesn't wait for
+// the upload (a check, a backup and the whole PDF sent: seconds, with the
+// tab pressed seeming dead). Its marks are kept on this device, which is
+// quick, and go to Drive from there while you read on (leftUpload). If the
+// PDF was changed elsewhere, or they can't be kept, or a save's already
+// under way, it's saved first, as before. True once the paper can go.
+const LEFT = new Map(); // a paper's file: its upload, under way
+let leaving = null;
+function leaveNow() {
+  if (!leaving) leaving = leavePaper().finally(() => { leaving = null; });
+  return leaving;
+}
+async function leavePaper() {
+  commentCommit();
+  if (!(V.dirty || V.bmDirty || V.drawing) || V.saving || !gs || !V.md5 || isOffline() || AUTO.paused) return saveNow();
+  clearTimeout(AUTO.timer);
+  const doc = V.doc, file = V.file, title = V.entry && V.entry.f.title || file.n, base = V.md5, pages = doc.numPages;
+  await commitDrawing();
+  if (doc !== V.doc) return true;
+  V.drawing = false;
+  if (!V.dirty && !V.bmDirty) { saveUI(); return true; }
+  const seq = V.seq || 0;
+  // (Drive slow to say whether it's changed: it's asked again before the upload.)
+  const now = Promise.race([pdfMd5(file).catch(() => null), new Promise(r => setTimeout(r, 1500, null))]);
+  const [kept, md5] = await Promise.all([keepOnDevice(), now]);
+  if (doc !== V.doc) return true;
+  // (A mark made in that moment: the usual save has it.)
+  if (!kept || (md5 && md5 !== base) || (V.seq || 0) !== seq) return saveNow();
+  leftUpload(file, title, pages);
+  return true;
+}
+function leftUpload(file, title, pages) {
+  const id = file.id;
+  const up = (async () => {
+    const j = await JOURNAL.load(id);
+    if (!j || !j.bytes || !j.base) throw new Error('the copy on this device couldn\u2019t be read');
+    const md5 = await pdfMd5(file);
+    if (md5 && md5 !== j.base) throw new Error('the PDF was changed somewhere else');
+    const day = id + ' ' + new Date().toDateString();
+    if (AUTO.backedUp !== day) { await callServer('backupPdf', id); AUTO.backedUp = day; }
+    const bytes = await realLines(j.bm ? await withBookmarks(j.bytes, new Set(j.bm), true) : j.bytes, id);
+    const md5Now = await uploadMarked(file, bytes, pages);
+    recentPdfs.delete(id); recentPdfs.set(id, bytes); trimRecentPdfs();
+    if (md5Now) recentMd5.set(id, md5Now); else recentMd5.delete(id);
+    THUMBS.delete(id); NOTES.marks.delete(id);
+    await JOURNAL.drop(id).catch(() => {});
+  })().catch(err => {
+    // (They're on this device still: sent when Drive answers again, or as
+    // the paper's opened.)
+    if (netError(err)) toast(KEPT_NOTE, 4500);
+    else toast('Your marks on \u201c' + title + '\u201d aren\u2019t in ' + STORE_NAME() + ' yet (' + errText(err).replace(/\.$/, '') + '). They\u2019re kept on this device: open the paper to save them.', 0, null, false, 'problem');
+  }).finally(() => { if (LEFT.get(id) === up) LEFT.delete(id); });
+  LEFT.set(id, up);
+}
 // Combine: the PDF changed on Drive (another device, another app) while
 // marks were made here. The newer PDF is downloaded, and the marks made
 // here are written into it by PDF.js (out of sight), with the bookmarks
@@ -263,7 +317,7 @@ async function uploadKept(back) {
   const lead = back ? 'Back online: s' : 'S';
   try {
     const keys = ((await JOURNAL.run('readonly', st => st.getAllKeys()).catch(() => [])) || [])
-      .filter(id => typeof id === 'string' && !id.startsWith('open:'));
+      .filter(id => typeof id === 'string' && !id.startsWith('open:') && !LEFT.has(id));
     const showing = id => V.file && V.file.id === id && V.doc && !$('#viewer').hidden;
     others = keys.filter(id => !showing(id)).length;
     if (others) toast(lead + 'aving marks made offline to ' + STORE_NAME() + '\u2026', 0);

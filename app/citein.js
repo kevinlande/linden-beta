@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2026-12-29.08';
 // Where you can cite: a report's sections, a publication's notes (in the
 // details, beside the paper, popped out) and your notes on a draft.
 const CI_ED = '.notes-rich[data-rp-sec], .notes-rich[data-notes-key], .rv-nedit';
@@ -78,6 +78,7 @@ function ciNarr(t) {
 }
 // What goes in: one work (with a page) or several, in the style's order.
 function ciText(list, page, narr, st) {
+  st = citeWords(st);
   const t = list.length > 1 ? citeInTextMany(list, st).text : citeInText(list[0], page, st).text;
   return narr && list.length === 1 ? ciNarr(t) || t : t;
 }
@@ -92,8 +93,8 @@ function ciAround(ed, range) {
   b.selectNodeContents(ed); b.setStart(range.endContainer, range.endOffset);
   return { before: a.toString(), after: b.toString() };
 }
-const ciRecent = () => store.get('citeRecent', []);
-const ciKeep = keys => store.set('citeRecent', keys.concat(ciRecent().filter(k => !keys.includes(k))).slice(0, 8));
+const ciRecent = () => store.get('citeWorks', []);
+const ciKeep = keys => store.set('citeWorks', keys.concat(ciRecent().filter(k => !keys.includes(k))).slice(0, 8));
 
 // (Another work in the library with its first author and year; and a
 // work's address, to link to.)
@@ -317,7 +318,7 @@ function ciFind() {
 function ciDrawList(heads, typed) {
   const f = CI.f, c = ciCtx(f.ed);
   f.heads = heads;
-  const name = it => it.e ? citeInText(it.e, '', c.st).text.replace(/^\(|\)$/g, '') : [tsFamily((it.c.people || [])[0]) || '', it.c.year].filter(Boolean).join(', ');
+  const name = it => it.e ? citeInText(it.e, '', citeWords(c.st)).text.replace(/^\(|\)$/g, '') : [tsFamily((it.c.people || [])[0]) || '', it.c.year].filter(Boolean).join(', ');
   const title = it => String(it.e ? it.e.f.title || '' : it.c.title || '').replace(/[{}]/g, '');
   let h = '';
   f.items.forEach((it, i) => {

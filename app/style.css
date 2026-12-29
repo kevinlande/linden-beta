@@ -1839,6 +1839,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-tab { flex: 0 1 auto; display: inline-flex; align-items: center; min-width: 96px; max-width: 240px; border-radius: 7px; color: var(--muted); font: 600 12.5px var(--ui); }
 @media (hover: hover) { .v-tab:hover { background: var(--side-hover); color: var(--text); } }
 .v-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--text); }
+.v-tab.closing { opacity: .45; }
 /* Many papers open: the tabs narrow (to a point), then scroll; at an end
    with tabs out of sight, the strip fades and a button says how many are
    past it (a tap lists them, to go to one). */
@@ -4952,6 +4953,10 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .os-forms button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .os-seg.seg { width: auto; grid-template-columns: none; grid-auto-flow: column; }
 .os-seg button { padding-inline: 11px; }
+.os-seg.os-kind { width: max-content; max-width: 100%; margin: 8px 0 10px; }
+.os-ed + .hint { margin: 10px 0 0; }
+.os-ex button { font-family: var(--serif); font-size: 15px; }
+.os-ex sup { font-size: .72em; line-height: 0; }
 .os-foot { display: flex; flex-wrap: wrap; gap: 8px; }
 .os-stock { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
 .os-stock h4 { margin: 8px 0 7px; font: 600 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

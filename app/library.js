@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-29.08';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -2308,19 +2308,23 @@ function tabDrag(box, sel, moved) {
   const end = drop => {
     if (!d) return;
     clearTimeout(d.hold); cancelAnimationFrame(d.raf);
-    const { from, to, on } = d;
+    const { from, to, on, far, press } = d;
     d = null;
     tabs().forEach(t => { t.style.transform = ''; t.style.transition = ''; t.classList.remove('tab-held'); });
     box.classList.remove('tab-dragging');
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', cancel);
+    // (Held a moment, or slid a little, and let go where it was: a press,
+    // which the browser may not give as a click after that.)
+    if (on && drop && to === from && far < 24 && press.isConnected) { dropped = 0; press.click(); }
     if (on) dropped = Date.now();
     if (on && drop && to !== from) moved(from, to);
   };
   const move = ev => {
     if (!d || ev.pointerId !== d.id) return;
     d.x = ev.clientX;
+    d.far = Math.max(d.far, Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0));
     if (!d.on) {
       const ax = Math.abs(ev.clientX - d.x0), ay = Math.abs(ev.clientY - d.y0);
       if (ax < 6 && ay < 6) return;
@@ -2339,7 +2343,7 @@ function tabDrag(box, sel, moved) {
     if (d || !el || ev.button !== 0 || ev.target.closest('[data-close], [data-ptab-x], [data-home-dd]')) return;
     const all = tabs();
     if (all.length < 2) return;
-    d = { el, id: ev.pointerId, from: all.indexOf(el), x0: ev.clientX, y0: ev.clientY, x: ev.clientX, touch: ev.pointerType !== 'mouse' };
+    d = { el, id: ev.pointerId, from: all.indexOf(el), x0: ev.clientX, y0: ev.clientY, x: ev.clientX, far: 0, press: ev.target.closest('button') || el, touch: ev.pointerType !== 'mouse' };
     if (d.touch) d.hold = setTimeout(start, 350);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

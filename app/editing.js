@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-29.08';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -3043,7 +3043,7 @@ async function makeZip(name, files) {
 function shareSubject(list) {
   const g = state.group, keys = new Set(list.map(e => e.k));
   if (!['all', 'inbox', 'dups', 'recent'].includes(g) && !String(state.q || '').trim() && state.view.length === list.length && state.view.every(e => keys.has(e.k))) return groupName(g);
-  const cite = e => citeInText(e).text.replace(/^\((.*)\)$/, '$1');
+  const cite = e => citeInText(e, '', citeWords()).text.replace(/^\((.*)\)$/, '$1');
   const shown = list.slice(0, 3).map(cite).join('; '), more = list.length - 3;
   return 'Papers: ' + shown + (more > 0 ? ' and ' + more + ' more' : '');
 }

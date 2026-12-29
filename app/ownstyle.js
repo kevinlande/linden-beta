@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/ownstyle.js'] = '2026-12-29.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/ownstyle.js'] = '2026-12-29.08';
 /* ---- a style, as chips */
 // A style is { name, base, t: { cite, article, book... }, and the rest of
 // it, for every type (OWN_REST) }. A chip is { f, form, b, a, st, w }: the
@@ -32,6 +32,8 @@ const OWN_REST = {
   etalItalic: false,
   open: '(', close: ')', between: '; ', // around a citation, and between two
   each: false,            // each with its own: [1], [2]
+  sup: false,             // a number raised, as text1 (small) (see ownNumPick)
+  pageOut: false,         // a number's page after its brackets: [1] (p. 104)
   collapse: true,         // (Lee, 2020, 2021)
   citeSort: '',           // several cited at once: as you put them, or by 'author' or 'year'
   order: 'author',        // the list's order, or 'cited'
@@ -185,7 +187,7 @@ function ownCsl(style) {
     '<citation' + ownAt(numbered ? { collapse: S.collapse ? 'citation-number' : null } : { 'disambiguate-add-names': 'true', 'disambiguate-add-givenname': 'true', 'givenname-disambiguation-rule': 'primary-name-with-initials',
       'disambiguate-add-year-suffix': dated ? 'true' : null, collapse: S.collapse && dated ? 'year' : null }) + '>' +
     (numbered ? '<sort><key variable="citation-number"/></sort>' : citeSort) +
-    '<layout' + ownAt(S.each ? { delimiter: S.between } : { prefix: S.open, suffix: S.close, delimiter: S.between }) + '>' + (S.each ? '<group' + ownAt({ prefix: S.open, suffix: S.close }) + '>' + citeLine + '</group>' : citeLine) + '</layout></citation>' +
+    '<layout' + ownAt(S.each ? { delimiter: S.between } : { 'vertical-align': numbered && S.sup ? 'sup' : null, prefix: S.open, suffix: S.close, delimiter: S.between }) + '>' + (S.each ? '<group' + ownAt({ prefix: S.open, suffix: S.close }) + '>' + citeLine + '</group>' : citeLine) + '</layout></citation>' +
     '<bibliography' + ownAt({ 'hanging-indent': numbered ? null : 'true', 'second-field-align': numbered ? 'flush' : null, 'subsequent-author-substitute': S.dash }) + '>' + sort +
     '<layout>' + num + '<choose>' + branch + '</choose></layout></bibliography></style>';
 }
@@ -255,7 +257,9 @@ const OWN_BASES = (() => {
 // is "own:" and a few letters: used wherever a style's id is.
 const OWN = { list: store.get('ownStyles', []), s: null, type: 'article', at: -1, undo: [], drag: null, skip: 0, t: 0 };
 const isOwn = id => /^own:/.test(id || '');
-const ownFind = id => OWN.list.find(s => s.id === id);
+// (With ~ after it: cited by author and date, for a style of numbers.)
+const ownFind = id => { const s = OWN.list.find(x => x.id === String(id).replace(/~$/, '')); return s && /~$/.test(id) ? ownDated(s) : s; };
+const ownStale = id => { CITE.engines.delete(id); CITE.engines.delete(id + '~'); };
 function ownKeep(list) {
   OWN.list = list;
   store.set('ownStyles', list);
@@ -267,7 +271,7 @@ function ownMerge(prefs) {
   const was = new Map(OWN.list.map(s => [s.id, JSON.stringify(s)]));
   OWN.list = prefs.ownStyles.filter(s => s && isOwn(s.id) && s.t && s.t.cite);
   store.set('ownStyles', OWN.list);
-  OWN.list.forEach(s => { if (was.get(s.id) !== JSON.stringify(s)) CITE.engines.delete(s.id); });
+  OWN.list.forEach(s => { if (was.get(s.id) !== JSON.stringify(s)) ownStale(s.id); });
 }
 // A publication as one of your styles wants it: titles in sentence case,
 // where it asks for that, as APA has them here (names keep their capitals).
@@ -278,6 +282,58 @@ function ownItem(S, item, e) {
   if (form('title') === 's' && item.title) out.title = sentenceCase(item.title, rawOf(e, 'title'));
   if (form('container') === 's' && item['container-title']) out['container-title'] = sentenceCase(item['container-title'], rawOf(e, 'booktitle'));
   return out;
+}
+
+/* ---- numbers in the text */
+// Any style can cite by number instead of author and date: its in-text line
+// is then the number and the page, set by choices (ownNumPick) rather than
+// parts. What the line was is kept (S.dated), for going back to it, and
+// for your notes and comments, where a number means nothing without its
+// list: there it's cited as author and date (see citeWords).
+const OWN_DATED = ['open', 'close', 'between', 'each', 'collapse', 'citeSort', 'order', 'numOpen', 'numClose', 'sup', 'pageOut'];
+const ownNumbered = S => !!S && S.t.cite.some(c => c.f === 'num');
+const ownNumPage = (sup, out) => sup && !out ? { f: 'page', form: 'n', b: '(p', a: ')', st: '' } : { f: 'page', form: 'pp', b: ', ', a: '', st: '' };
+function ownDated(S) {
+  const apa = OWN_BASES.apa, was = S.dated;
+  const out = Object.assign({}, S, { t: Object.assign({}, S.t, { cite: was ? was.cite : apa.t.cite }) });
+  OWN_DATED.forEach(k => { const v = was ? was.rest[k] : apa[k]; if (v === undefined) delete out[k]; else out[k] = v; });
+  // (A style numbered from the start, as IEEE: APA's way with names too.)
+  if (!was) ['citeAnd', 'citeMax', 'citeShow'].forEach(k => { if (apa[k] === undefined) delete out[k]; else out[k] = apa[k]; });
+  delete out.dated;
+  return out;
+}
+function ownToNumber(S) {
+  const rest = {};
+  OWN_DATED.forEach(k => { if (S[k] !== undefined) rest[k] = S[k]; });
+  S.dated = { cite: S.t.cite, rest };
+  S.t.cite = [{ f: 'num', form: 'n', b: '', a: '', st: '' }, ownNumPage(false, false)];
+  Object.assign(S, { open: '[', close: ']', between: ', ', each: false, collapse: true, order: 'cited', numOpen: '[', numClose: ']', sup: false, pageOut: false });
+}
+// What's chosen now, and a choice made.
+function ownNumNow(S) {
+  S = Object.assign({}, OWN_REST, S);
+  return { wrap: S.sup ? 'sup' : S.open === '[' || S.open === '(' ? S.open : '', many: S.each ? 'each' : S.collapse ? 'range' : 'list', at: S.pageOut ? 'out' : 'in',
+    order: S.order, list: (S.numOpen == null ? S.open : S.numOpen) + (S.numClose == null ? S.close : S.numClose) };
+}
+function ownNumPick(S, k, v) {
+  const now = ownNumNow(S);
+  if (k === 'wrap') {
+    const plain = v === 'sup' || !v;
+    Object.assign(S, { sup: v === 'sup', open: plain ? '' : v, close: { '(': ')', '[': ']' }[v] || '', between: plain ? ',' : ', ' });
+    // (In the list, brackets with brackets; or else 1.)
+    Object.assign(S, v === '[' ? { numOpen: '[', numClose: ']' } : { numOpen: '', numClose: '.' });
+    if (plain && S.each) { S.each = false; S.collapse = false; }
+  } else if (k === 'many') { S.each = v === 'each'; S.collapse = v === 'range'; } else if (k === 'at') S.pageOut = v === 'out';
+  else if (k === 'order') S.order = v;
+  else if (k === 'list') Object.assign(S, { '[]': { numOpen: '[', numClose: ']' }, '.': { numOpen: '', numClose: '.' } }[v] || { numOpen: '', numClose: '' });
+  if (k === 'wrap' || k === 'at') S.t.cite = S.t.cite.map(c => c.f === 'page' ? ownNumPage(S.sup, S.pageOut) : c);
+  return now;
+}
+// A page after the brackets, which a CSL style can't say: put there here.
+function ownCite(S, engine, items) {
+  const at = ownNumbered(S) && S.pageOut && items.length === 1 && items[0].locator;
+  const h = ownTidy(engine.makeCitationCluster(at ? [Object.assign({}, items[0], { locator: undefined, label: undefined })] : items));
+  return at ? h + ' (' + (/[-\u2013,]/.test(at) ? 'pp. ' : 'p. ') + ownEsc(at) + ')' : h;
 }
 
 /* ---- the sheet */
@@ -299,7 +355,7 @@ Object.keys(OWN_WORKS).forEach(k => { OWN_WORKS[k].id = k; });
 const OWN_FIELDS = { author: 'Authors', editor: 'Editors', year: 'Year', title: 'Title', container: 'Journal or book', volume: 'Volume', issue: 'Issue', pages: 'Pages', page: 'Page cited', edition: 'Edition', publisher: 'Publisher', place: 'City', kind: 'Kind of thesis', number: 'Number', series: 'Series', doi: 'DOI', url: 'Web address', seen: 'Date looked at', num: 'Its number', words: 'Words' };
 const OWN_STOCK = [['Who', ['author', 'editor']], ['What', ['title', 'container', 'edition', 'kind', 'series']], ['When', ['year', 'seen']], ['Where in it', ['volume', 'issue', 'pages', 'number', 'page', 'num']], ['Published', ['publisher', 'place']], ['Links', ['doi', 'url']], ['Your own', ['words']]];
 // (Which fields a type can have; the rest aren't offered.)
-const OWN_HAS = { cite: ['author', 'title', 'year', 'page', 'num', 'words'],
+const OWN_HAS = { cite: ['author', 'title', 'year', 'page', 'words'],
   article: ['author', 'title', 'container', 'year', 'volume', 'issue', 'pages', 'doi', 'url', 'seen', 'words'],
   book: ['author', 'editor', 'title', 'edition', 'series', 'volume', 'year', 'publisher', 'place', 'doi', 'url', 'seen', 'words'],
   chapter: ['author', 'editor', 'title', 'container', 'edition', 'series', 'volume', 'year', 'pages', 'publisher', 'place', 'doi', 'url', 'seen', 'words'],
@@ -369,6 +425,7 @@ function ownLineDraw() {
   $('#osLine').innerHTML = end(S.open) + ownRow().map(ownChipHTML).join('') + end(S.close);
 }
 const ownSeg = (key, now, list) => '<div class="seg os-seg" role="radiogroup" data-os-rest="' + key + '">' + list.map(([v, name]) => '<button type="button" role="radio" aria-checked="' + (String(now) === String(v)) + '" data-v="' + esc(v) + '">' + esc(name) + '</button>').join('') + '</div>';
+const ownKind = num => '<div class="seg os-seg os-kind" role="radiogroup" aria-label="Cited by" data-os-kind>' + [['', 'Author and date'], ['num', 'Number']].map(([v, name]) => '<button type="button" role="radio" aria-checked="' + (!!v === num) + '" data-v="' + v + '">' + name + '</button>').join('') + '</div>';
 function ownDraw() {
   const S = Object.assign({}, OWN_REST, OWN.s), base = OWN_BASES[OWN.s.base], type = OWN.type;
   $('#osTypes').innerHTML = [...OWN_TYPES, ['all', 'Names and the list']].map(([k, name]) => {
@@ -387,9 +444,20 @@ function ownDraw() {
       r('Same author again', ownSeg('dash', S.dash, [['', 'Name'], ['\u2014\u2014\u2014', '\u2014\u2014\u2014']])) +
       r('Page ranges', ownSeg('ranges', S.ranges, [['expanded', '481\u2013503, 1124\u20131131'], ['minimal-two', '481\u2013503, 1124\u201331']])) +
       r('At the end', ownSeg('stop', S.stop, [['always', 'A full stop'], ['unless-link', 'None after a link']])) + '</div>';
+  } else if (type === 'cite' && ownNumbered(S)) {
+    const n = ownNumNow(S), r = (name, h) => '<div class="os-r"><b>' + name + '</b>' + h + '</div>', sup = s => '<sup>' + s + '</sup>';
+    const seg = (k, list) => '<div class="seg os-seg os-ex" role="radiogroup" data-os-num="' + k + '">' + list.map(([v, h, say]) => '<button type="button" role="radio" aria-checked="' + (n[k] === v) + '" data-v="' + v + '" aria-label="' + esc(say) + '">' + h + '</button>').join('') + '</div>';
+    const w = s => n.wrap === '[' ? '[' + s + ']' : n.wrap === '(' ? '(' + s + ')' : s, sp = n.wrap === 'sup' ? ',' : n.wrap ? ', ' : ',';
+    $('#osWork').innerHTML = '<h3>In-text citation</h3>' + ownKind(true) + '<div class="os-ed">' +
+      r('Number', seg('wrap', [['[', '[1]', 'In square brackets'], ['(', '(1)', 'In round brackets'], ['sup', 'text' + sup(1), 'Raised'], ['', '1', 'Plain']])) +
+      r('Several at once', seg('many', [['range', '1\u20133', 'As a range'], ['list', ['1', '2', '3'].join(sp), 'Each number']].concat(n.wrap === '[' || n.wrap === '(' ? [['each', w(1) + ', ' + w(2), 'Each in its own brackets']] : []))) +
+      r('With a page', seg('at', [['in', n.wrap === 'sup' ? 'text' + sup('1(p104)') : w('1, p. 104'), 'With the number'], ['out', n.wrap === 'sup' ? 'text' + sup(1) + ' (p. 104)' : w(1) + ' (p. 104)', 'After it, in brackets']])) +
+      '</div><div class="os-ed">' + r('Numbered', '<div class="seg os-seg" role="radiogroup" data-os-num="order">' + [['cited', 'As first cited'], ['author', 'By author, A to Z']].map(([v, h]) => '<button type="button" role="radio" aria-checked="' + (n.order === v) + '" data-v="' + v + '">' + h + '</button>').join('') + '</div>') +
+      r('In the list', seg('list', [['[]', '[1]', 'In square brackets'], ['.', '1.', 'With a full stop'], ['', '1', 'Plain']])) +
+      '</div><p class="hint">In your notes, comments and quotations, works are still cited by author and date: a number means nothing without its list.</p>';
   } else {
     const row = ownRow(), ch = row[OWN.at], used = new Set(row.map(c => c.f)), S0 = S;
-    $('#osWork').innerHTML = '<h3>' + OWN_TYPES.find(t => t[0] === type)[1] + '</h3><p class="hint">Drag to reorder, or off the line to remove. Click a part to change it. A part a work doesn\u2019t have is left out, with its punctuation.</p>' +
+    $('#osWork').innerHTML = '<h3>' + OWN_TYPES.find(t => t[0] === type)[1] + '</h3>' + (type === 'cite' ? ownKind(false) : '') + '<p class="hint">Drag to reorder, or off the line to remove. Click a part to change it. A part a work doesn\u2019t have is left out, with its punctuation.</p>' +
       '<div class="os-line" id="osLine" role="group" aria-label="The parts, in order"></div>' + (ch ? ownEdit(ch) : '') +
       (type === 'cite' ? '<div class="os-ed"><div class="os-r"><b>Around it</b>' + ownSeg('open', S0.open, [['(', '( )'], ['[', '[ ]'], ['', 'None']]) + '</div></div>' : '') +
       '<div class="os-stock" aria-label="Parts to add">' + OWN_STOCK.map(([name, fs]) => {
@@ -423,9 +491,11 @@ function ownPreview() {
       const engine = await ownEngine(OWN.s, k => OWN_WORKS[k]), ids = Object.keys(OWN_WORKS);
       engine.updateItems(ids);
       const [meta, list] = engine.makeBibliography();
-      const cite = cslOut(ownTidy(engine.makeCitationCluster([{ id: 'article', locator: '104', label: 'page' }]))), two = cslOut(ownTidy(engine.makeCitationCluster([{ id: 'book' }, { id: 'web' }])));
+      const num = ownNumbered(OWN.s), some = num ? meta.entry_ids.slice(0, 3).map(x => ({ id: x[0] })) : [{ id: 'book' }, { id: 'web' }];
+      const cite = cslOut(ownCite(OWN.s, engine, [{ id: 'article', locator: '104', label: 'page' }])), two = cslOut(ownTidy(engine.makeCitationCluster(some)));
+      const gap = num && OWN.s.sup ? '' : ' ';
       const row = (k, html) => '<button type="button" class="os-ref' + (k === 'cite' ? ' cite' : '') + '" data-os-type="' + k + '" aria-pressed="' + (k === OWN.type) + '">' + html + '</button>';
-      h = row('cite', 'Features are bound by attention ' + cite.html + '. Some disagree ' + two.html + '.') + list.map((x, i) => row(meta.entry_ids[i][0], cslOut(ownTidy(x)).html)).join('');
+      h = row('cite', 'Features are bound by attention' + gap + cite.html + '. Some disagree' + gap + two.html + '.') + list.map((x, i) => row(meta.entry_ids[i][0], cslOut(ownTidy(x)).html)).join('');
     } catch (err) { h = '<p class="hint">' + (isOffline() ? 'You\u2019re offline, and the citation formatter isn\u2019t on this device yet, so this can\u2019t be shown.' : 'This couldn\u2019t be shown: ' + esc(errText(err))) + '</p>'; }
     if ($('#osPrev') === box) box.innerHTML = '<h3>How it looks</h3>' + h;
   }, 60);
@@ -446,7 +516,7 @@ function ownSave() {
   const old = s.id && ownFind(s.id);
   if (!old) s.id = 'own:' + Math.random().toString(36).slice(2, 9);
   ownKeep(old ? OWN.list.map(x => x.id === s.id ? s : x) : [...OWN.list, s]);
-  CITE.engines.delete(s.id);
+  ownStale(s.id);
   closeSheet();
   citeChoose(s.id, name);
   citeSettings();
@@ -533,6 +603,17 @@ if ($('#sheetBody')) {
     if ((b = q('[data-os-type]'))) { OWN.type = b.dataset.osType; OWN.at = -1; ownDraw(); return; }
     if (q('#osUndo')) { s.name = $('#osName').value; OWN.s = Object.assign(JSON.parse(OWN.undo.pop()), { name: s.name }); OWN.at = -1; $('#osFrom').value = OWN.s.base; ownDraw(); $('#osUndo').disabled = !OWN.undo.length; return; }
     if (q('#osDelete')) { ownDelete(); return; }
+    if ((b = q('[data-os-kind] [data-v], [data-os-num] [data-v]'))) {
+      const kind = b.parentElement.dataset.osKind != null, k = b.parentElement.dataset.osNum, v = b.dataset.v;
+      if (b.getAttribute('aria-checked') === 'true') return;
+      ownMark();
+      if (!kind) ownNumPick(s, k, v); else if (v) ownToNumber(s); else { const d = ownDated(s); Object.keys(s).forEach(x => delete s[x]); Object.assign(s, d); }
+      OWN.at = -1;
+      ownDraw();
+      const f = $('#osWork').querySelector((kind ? '[data-os-kind]' : '[data-os-num="' + k + '"]') + ' [data-v="' + v + '"]');
+      if (f) f.focus({ preventScroll: true });
+      return;
+    }
     if ((b = q('[data-os-rest] [data-v]'))) {
       const k = b.parentElement.dataset.osRest, v = b.dataset.v;
       ownMark();
