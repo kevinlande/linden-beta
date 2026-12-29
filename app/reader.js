@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.09';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2476,9 +2476,9 @@ function panelHTML(t, pencil, col) {
   const sizes = (list, now, name, cls, inner) => `<div class="vpp-row">` + list.map((z, i) => { const n = name[i]; return `<button type="button" class="vp-size${cls}${z === now ? ' on' : ''}" ${inner(z, i, n)}</button>`; }).join('') + `</div>`;
   let h = '';
   if (MARKUP_TOOLS.has(t)) {
-    const pair = (label, kinds, now, words) => `<div class="vpp-row vpp-pair${words ? ' worded' : ''}" role="group" aria-label="${label}">` + kinds.map((k, i) => `<button type="button" data-kind="${k}" aria-pressed="${now === k}" title="${kindName(k)}" aria-label="${kindName(k)}">${KIND_ICONS[k]}${words ? `<span>${words[i]}</span>` : ''}</button>`).join('') + `</div>`;
+    const pair = (label, kinds, now) => `<div class="vpp-row vpp-pair" role="group" aria-label="${label}">` + kinds.map(k => `<button type="button" data-kind="${k}" aria-pressed="${now === k}" title="${kindName(k)}" aria-label="${kindName(k)}">${KIND_ICONS[k]}</button>`).join('') + `</div>`;
     h += t === 'highlight' ? sw(HL_COLORS, MARK.hlColor) : sw(PEN_COLORS, MARK.lineColor);
-    h += LINE_TOOLS.has(t) ? pair('Kind of line', ['underline', 'strike'], t, ['Underline', 'Strike']) : pair('Kind of highlighter', ['highlight', 'free'], MARK.markKind === 'free' ? 'free' : 'highlight', ['Text', 'Freehand']);
+    h += LINE_TOOLS.has(t) ? pair('Kind of line', ['underline', 'strike'], t) : pair('Kind of highlighter', ['highlight', 'free'], MARK.markKind === 'free' ? 'free' : 'highlight');
   } else if (t === 'pen') {
     h += sw(PEN_COLORS, MARK.penColor) + sizes(PEN_SIZES, MARK.penSize, ['Fine', 'Medium', 'Thick'], '', (z, i, n) => `data-size="${z}" title="${n}" aria-label="${n}"><i style="--d:${3 + z * 2}px"></i>`);
     // (The Pencil's pressure: only where it's used.)

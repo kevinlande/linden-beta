@@ -2915,8 +2915,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
    them by where they are. */
 .viewer[data-markup="eraser"] .annotationEditorLayer > [id], .viewer[data-markup="eraser"] .annotationEditorLayer > [id] * { pointer-events: none !important; }
 /* A tool's colours and sizes, beside it (#vpPanel). */
-.vp-sw::after { content: ''; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
-:root[data-theme="dark"] .vp-sw::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+.vp-sw::after { content: ''; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18), 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent); }
 .vp-sw.on:not(.named)::after { outline: 2px solid var(--accent); outline-offset: 2.5px; }
 .vp-sw::after { transition: scale .15s var(--glide); }
 .vp-sw.at::after { scale: 1.3; }
@@ -2928,7 +2927,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .vpp-row { display: flex; align-items: center; justify-content: center; gap: 2px; }
 .vp-panel > * + * { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px; }
 .vp-panel.col .vpp-row { flex-direction: column; align-items: stretch; }
-.vp-panel.col:not(:has(.worded, .named)) .vpp-row { align-items: center; }
+.vp-panel.col:not(:has(.named)) .vpp-row { align-items: center; }
 .vp-panel .vpp-name { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; height: 24px; padding: 0 8px; border-radius: 7px; color: var(--text); font: 12.5px var(--ui); }
 .vpp-now { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vpp-name .i { width: 12px; height: 12px; flex: none; }
@@ -2941,8 +2940,8 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 /* Text or freehand, underline or strike: a switch of two. */
 .vpp-pair > button { color: var(--muted); }
 .vp-panel .vpp-pair > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.vp-panel .worded > button { flex: 1 0 auto; width: auto; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px 0 8px; font: 13px var(--ui); }
-.vp-panel.col .worded > button { justify-content: flex-start; }
+/* (Beside named colours there's room for the two in a row.) */
+.vp-panel.col:has(.named) .vpp-pair { flex-direction: row; justify-content: center; }
 /* (The Pencil's pressure: a switch.) */
 .vp-panel button.vp-press { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: auto; padding: 0 6px; font: 600 12px var(--ui); }
 .vp-panel:not(.col) button.vp-press { width: 100%; padding: 0 10px; }
