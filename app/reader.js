@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.16';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.01';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2333,19 +2333,27 @@ function optionsShow() {
     if (has && b.getAttribute('aria-pressed') === 'true') b.setAttribute('aria-expanded', String(!box.hidden)); else b.removeAttribute('aria-expanded');
   });
 }
-// In the top row the toolbar stands in the middle, whichever tool's on.
+// In the top row the tools stand in the middle, whichever one's on, and the
+// grip is at the row's left end, the side of the screen.
 function palStart() {
-  const row = $('#vPalRow'), pal = $('#vPalette'), del = $('#vpDelete');
+  const row = $('#vPalRow'), pal = $('#vPalette'), del = $('#vpDelete'), grip = $('#vpGrip');
   if (row.hidden || !row.clientWidth || pal.parentNode !== row) return 0;
   // (Delete comes and goes at its end, and doesn't move it; nor does the
   // colour button move the tools before it.)
-  const { base, full } = palSize(), w = base - (del.hidden ? 0 : del.offsetWidth + 2);
-  const x = Math.round(Math.max(0, Math.min((row.clientWidth - w) / 2 - 4, row.clientWidth - full - 12)));
-  pal.style.marginLeft = x + 'px';
+  // (The toolbar's own width takes in the room after the grip.)
+  const gap = parseFloat(grip.style.marginRight) || 0, { base, full } = palSize(), g = grip.offsetWidth;
+  const w = base - gap - g - (del.hidden ? 0 : del.offsetWidth + 2);
+  const x = Math.round(Math.max(0, Math.min((row.clientWidth - w) / 2 - 4 - g, row.clientWidth - (full - gap) - 12)));
+  if (x !== gap) grip.style.marginRight = x + 'px';
   return x;
 }
 // (Its buttons can take their size a moment after it's put there.)
-new ResizeObserver(() => { if (paletteDock() === 'top') palStart(); }).observe($('#vPalette'));
+// (Its groups of buttons and the row watched, not the toolbar: that's made
+// wider by the room after its grip.)
+{
+  const ro = new ResizeObserver(() => { if (paletteDock() === 'top') palStart(); });
+  [...$('#vPalette').querySelectorAll('.vp-group'), $('#vPalRow')].forEach(el => ro.observe(el));
+}
 // (What's chosen first in it, as it opens, is lined up with the tool: which
 // one is kept, so it stays where it is as others are chosen.)
 let PANEL_AT = 0, PANEL_BY = null;
@@ -2623,9 +2631,9 @@ function applyToolPrefs(tools) {
   MARK.markKind = MARK.hlMode === 'free' ? 'free' : 'highlight';
   if (V.viewer) { paletteOptions(); applyMarkParams(); }
 }
-// (Delete comes only for a selection that lasts, and has no toolbar of its
-// own to delete it with, as several marks together: a new mark is selected
-// for an instant as it's made, and the toolbar would flicker.)
+// (Delete comes only for marks selected together, by a box drawn round them,
+// with no toolbar of their own to delete them with. Never for one just made:
+// PDF.js keeps a new drawing selected.)
 let DELETE_TIMER = 0;
 function paletteState() {
   // (Held, it's Redo: so there while either can be done.)
@@ -2635,7 +2643,7 @@ function paletteState() {
   u.classList.toggle('has-alt', !!V.canRedo);
   clearTimeout(DELETE_TIMER);
   const show = on => { if (del.hidden === on) { del.hidden = !on; placePalette(); } };
-  const want = () => !!V.selected && !document.querySelector('#vPages .bar-on, #vPages .ll-boxed');
+  const want = () => !!V.selected && REGION.picked.some(isPicked) && !document.querySelector('#vPages .bar-on, #vPages .ll-boxed');
   if (!want()) show(false);
   else if (del.hidden) DELETE_TIMER = setTimeout(() => show(want()), 250);
 }
@@ -2732,8 +2740,7 @@ function placePalette() {
   else if (!top && pal.parentNode !== body) body.insertBefore(pal, $('#vpPanel').parentNode === body ? $('#vpPanel') : $('#vpShow'));
   pal.classList.toggle('vertical', side);
   pal.classList.toggle('in-bar', top);
-  pal.style.marginLeft = '';
-  if (top) palStart();
+  if (top) palStart(); else $('#vpGrip').style.marginRight = '';
   show.classList.toggle('at-top', top);
   show.classList.toggle('placed', side);
   pal.dataset.dock = show.dataset.dock = dock;
@@ -2753,10 +2760,12 @@ function placePalette() {
 // Moved to an edge: it glides there from where it was.
 function dockTo(d, from) {
   const el = $('#vPalette').hidden ? $('#vpShow') : $('#vPalette');
-  from = from || el.getBoundingClientRect();
+  // (By its tools: at the top, the grip's apart from them.)
+  const by = el.querySelector('.vp-group') || el;
+  from = from || by.getBoundingClientRect();
   if (d !== store.get('paletteDock', null)) setDock(d);
   placePalette();
-  const to = el.getBoundingClientRect();
+  const to = by.getBoundingClientRect();
   if (to.width && from.width && !LESS_MOTION.matches) el.animate([{ translate: (from.left - to.left) + 'px ' + (from.top - to.top) + 'px' }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)' });
   if (!$('#vBack').hidden) showBack();
 }
@@ -2883,6 +2892,8 @@ function tuckPalette(open) {
 const DRAG = { on: false, stop: null };
 function dockNear(x, y, was) {
   const b = $('.v-body').getBoundingClientRect(), A = pageArea(), row = $('#vPalRow');
+  // (Still in the top bar's row: its grip is by the left edge there.)
+  if (was === 'top' && !row.hidden && y < row.getBoundingClientRect().bottom) return 'top';
   const far = { top: y - b.top - barsNow() + (row.hidden ? 0 : row.offsetHeight), bottom: b.top + A.H - y };
   if (!phoneMQ.matches) { far.left = x - b.left - A.L; far.right = b.left + A.W - A.R - x; }
   // (A little further to leave the edge it's at: no flicker between two.)
@@ -2926,7 +2937,7 @@ function dockNear(x, y, was) {
         row.style.height = row.hidden ? '' : row.offsetHeight + 'px';
         box.classList.remove('in-bar', 'placed', 'at-top');
         box.classList.add('dragging');
-        box.style.maxHeight = box.style.marginLeft = '';
+        box.style.maxHeight = $('#vpGrip').style.marginRight = '';
       }
       last = e;
       if (!frame) frame = requestAnimationFrame(follow);
@@ -2940,7 +2951,7 @@ function dockNear(x, y, was) {
       DRAG.stop = null;
       if (!DRAG.on) return;
       dragged = Date.now();
-      const from = box.getBoundingClientRect();
+      const from = (box.querySelector('.vp-group') || box).getBoundingClientRect();
       DRAG.on = false;
       land.hidden = true;
       row.classList.remove('landing');
@@ -5082,7 +5093,7 @@ $('#vCommentText').addEventListener('keydown', ev => {
 // The select tool's box, once drawn, offers: copy the text inside it, copy
 // a picture of it (drawn fresh from the PDF at twice screen resolution,
 // marks included), and select the marks it touches.
-const REGION = { rect: null, hits: [], png: null, blob: null };
+const REGION = { rect: null, hits: [], picked: [], png: null, blob: null };
 // Sharing a file needs the device's share sheet (iPad, iPhone, Mac Safari).
 const CAN_SHARE_IMAGE = (() => {
   try { return !!(navigator.canShare && navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })); } catch (err) { return false; }
@@ -5266,6 +5277,8 @@ $('#vRegionMarks').addEventListener('click', () => {
   hideRegionMenu();
   V.ui.unselectAll();
   hits.forEach((ed, i) => { if (i === 0) V.ui.setSelected(ed); else if (!isPicked(ed)) V.ui.toggleSelected(ed); });
+  REGION.picked = hits;
+  paletteState();
   // (Drawings picked up together show their boxes.)
   hits.forEach(ed => { if (isInk(ed)) { ed.div.classList.add('ll-boxed'); inkFrameShow(ed.div); } });
 });
