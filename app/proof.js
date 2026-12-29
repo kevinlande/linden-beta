@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, proof, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, pdfmatch, tour, zotero, retractions, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/proof.js'] = '2026-12-28.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/proof.js'] = '2026-12-28.15';
 /* ------------------------------------------------------------ proof corrections */
 // (docs/proof-plan.md.) The page's own text is never changed. While being
 // made, a correction is Linden Beta's own kind of mark, as underlines are: a
@@ -281,6 +281,7 @@ async function proofMake(p, kind, text) {
   return ed;
 }
 function proofWords(ed, text) {
+  commentGoes(ed);
   ed.comment = text || null;
   if (V.ui && V.ui.addToAnnotationStorage) V.ui.addToAnnotationStorage(ed);
   V.dirty = true;

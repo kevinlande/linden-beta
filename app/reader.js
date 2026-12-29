@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.15';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -772,7 +772,7 @@ function ensureViewer(lib, VL) {
     const d = params && params.destArray, kind = d && d[1] && d[1].name;
     if (kind === 'FitR') params = Object.assign({}, params, { destArray: [d[0], { name: 'XYZ' }, d[2], d[5], null] });
     else if (kind === 'XYZ' && d[4] && ['auto', 'page-width', 'page-fit'].includes(viewer.currentScaleValue)) params = Object.assign({}, params, { destArray: [d[0], d[1], d[2], d[3], null] });
-    const bars = $('#viewer').classList.contains('bars-hidden') ? 0 : topH(), loc = viewer._location, a = params && params.destArray;
+    const bars = barsNow(), loc = viewer._location, a = params && params.destArray;
     const same = !!(a && loc && params.allowNegativeOffset && a[1] && a[1].name === 'XYZ' && a[4] === null && params.pageNumber === loc.pageNumber && a[2] === loc.left && a[3] === loc.top);
     const resized = same && scaleWas && scaleWas !== viewer.currentScale;
     scrollTo(params);
@@ -2095,8 +2095,6 @@ function setTool(tool) {
   hideRegionMenu();
   if (!$('#vComment').hidden) closeComment(true);
   proofClose();
-  // (Its options are in the top bar with it: not a tool on, and they hidden.)
-  if (tool !== 'read' && !V.toolBack && paletteDock() === 'top' && $('#viewer').classList.contains('bars-hidden') && !$('#vPalette').hidden) barsHidden(false);
   $('#viewer').dataset.markup = tool;
   $('#viewer').dataset.hl = MARK.hlMode;
   // (Nothing stays picked up under the eraser: a mark just drawn with the
@@ -2173,10 +2171,10 @@ function applyMarkParams() {
   if (V.tool === 'text') { param(P.FREETEXT_COLOR, MARK.textColor); param(P.FREETEXT_SIZE, MARK.textSize); }
 }
 // (The toolbar's icons carry their tool's colour, --sw on the button: a part
-// filled with it (.ic-fill), or a line of it (.ic-ink) with a light edge in
-// the dark (.ic-halo). Hidden where an icon is used elsewhere.)
+// filled with it (.ic-fill: the highlighter's broad stroke), or a line of it
+// (.ic-ink) with a light edge in the dark (.ic-halo). Hidden where an icon is used elsewhere.)
 const KIND_ICONS = {
-  highlight: '<svg class="i" viewBox="0 0 24 24"><path class="ic-fill" d="M14.5 4.5l5 5-7.5 7.5H7v-5z"/><path d="M14.5 4.5l5 5-7.5 7.5H7v-5z"/><path d="M4 20.5h9"/><path class="ic-halo" d="M4 20.5h9"/><path class="ic-ink" d="M4 20.5h9"/><path d="M11 8l5 5"/></svg>',
+  highlight: '<svg class="i" viewBox="0 0 24 24"><path d="M14.5 2.8l5 5-7.5 7.5H7v-5z"/><path d="M11 6.3l5 5"/><path class="ic-plain" d="M4 20.5h9"/><path class="ic-fill" d="M5.4 17.8h15.6l-1.8 4.4H3.6z"/></svg>',
   free: '<svg class="i" viewBox="0 0 24 24"><path d="M4 16c3-6 5-6 7-2s4 4 9-4"/><path d="M4 20.5h16" opacity=".4"/><path class="ic-halo" d="M4 20.5h16"/><path class="ic-ink" d="M4 20.5h16"/></svg>',
   underline: '<svg class="i" viewBox="0 0 24 24"><path d="M7 4v6a5 5 0 0 0 10 0V4"/><path d="M5 20h14"/><path class="ic-halo" d="M5 20h14"/><path class="ic-ink" d="M5 20h14"/></svg>',
   strike: '<svg class="i" viewBox="0 0 24 24"><path d="M16.5 7.5C16 5.6 14.3 4.5 12 4.5c-2.8 0-4.5 1.5-4.5 3.4 0 4.2 9.4 2.6 9.4 7.4 0 2.2-2 3.7-4.9 3.7-2.6 0-4.6-1.3-5-3.3"/><path d="M4 12h16"/><path class="ic-halo" d="M4 12h16"/><path class="ic-ink" d="M4 12h16"/></svg>',
@@ -2723,7 +2721,13 @@ function placePalette() {
   if (DRAG.on) return;
   const pal = $('#vPalette'), show = $('#vpShow'), row = $('#vPalRow'), body = $('.v-body');
   const dock = paletteDock(), side = dock === 'left' || dock === 'right', top = dock === 'top';
+  const rowWas = !row.hidden;
   row.hidden = !top || pal.hidden || pal.classList.contains('leaving');
+  // (Gone from under hidden bars: they don't slide past where it was.)
+  const jump = rowWas && row.hidden && $('#viewer').classList.contains('bars-hidden');
+  if (jump) $('#vTop').style.transition = 'none';
+  barsKeep();
+  if (jump) { void $('#vTop').offsetWidth; $('#vTop').style.transition = ''; }
   if (top && pal.parentNode !== row) row.prepend(pal);
   else if (!top && pal.parentNode !== body) body.insertBefore(pal, $('#vpPanel').parentNode === body ? $('#vpPanel') : $('#vpShow'));
   pal.classList.toggle('vertical', side);
@@ -2744,6 +2748,7 @@ function placePalette() {
   });
   optionsShow();
   backSoon();
+  pinsFit();
 }
 // Moved to an edge: it glides there from where it was.
 function dockTo(d, from) {
@@ -2796,16 +2801,33 @@ function tuckPalette(open) {
   // bars back.)
   if (!open && V.tool && V.tool !== 'read') setTool('read');
   store.set('paletteOpen', open);
-  showPalette();
+  clearTimeout(BARS.going);
+  BARS.going = 0;
+  if (paletteDock() !== 'top') { showPalette(); return; }
+  // (At the top, with the bars hidden, it slides up after them first. And
+  // the row it takes or leaves doesn't move what's being read.)
+  const sc = $('#vScroll'), go = () => {
+    const h = topH();
+    BARS.going = 0;
+    showPalette();
+    const d = topH() - h;
+    if (!d) return;
+    $('#viewer').style.setProperty('--top-h', topH() + 'px');
+    if (sc.scrollTop > h) { BARS.quietTill = Date.now() + 120; sc.scrollTop += d; }
+  };
+  if (open || LESS_MOTION.matches || !$('#viewer').classList.contains('bars-hidden') || $('#vPalRow').hidden) { go(); return; }
+  BARS.going = setTimeout(go, 300);
+  barsKeep();
 }
 (() => {
   const FLICK = 40, QUICK = 400, EDGE = 28;
   const toward = (edge, dx, dy) => ({ left: -dx, right: dx, top: -dy, bottom: dy })[edge];
   const across = (edge, dx, dy) => (edge === 'left' || edge === 'right' ? Math.abs(dy) : Math.abs(dx));
   let f = null;
-  $('#vPalette').addEventListener('pointerdown', ev => {
+  // (At the top, from anywhere along its row.)
+  [$('#vPalette'), $('#vPalRow')].forEach(el => el.addEventListener('pointerdown', ev => {
     f = ev.target.closest('#vpGrip') ? null : { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
-  }, true);
+  }, true));
   // (A flick can start a little way out from it too, on the page: with a
   // finger, so a Pencil stroke near it isn't taken for one; not under the
   // top bar, where it would be a scroll.)
@@ -2840,16 +2862,18 @@ function tuckPalette(open) {
     e0 = null;
     if (!gs || !$('#vPalette').hidden || ev.pointerType === 'mouse') return;
     const r = $('#vScroll').getBoundingClientRect(), edge = paletteDock();
-    const d = { left: ev.clientX - r.left, right: r.right - ev.clientX, top: ev.clientY - Math.max(r.top, $('#vTop').getBoundingClientRect().bottom), bottom: r.bottom - ev.clientY }[edge];
+    const d = { left: ev.clientX - r.left, right: r.right - ev.clientX, top: ev.clientY - Math.max(r.top + capH(), $('#vTop').getBoundingClientRect().bottom), bottom: r.bottom - ev.clientY }[edge];
     if (d >= 0 && d <= EDGE) e0 = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId, edge };
   }, true);
-  window.addEventListener('pointermove', ev => {
-    if (!e0 || e0.id !== ev.pointerId) return;
-    const dx = ev.clientX - e0.x, dy = ev.clientY - e0.y, away = -toward(e0.edge, dx, dy);
+  const inward = (x, y) => {
+    const dx = x - e0.x, dy = y - e0.y, away = -toward(e0.edge, dx, dy);
     if (performance.now() - e0.t > 700) { e0 = null; return; }
     if (away >= FLICK && across(e0.edge, dx, dy) < away) { e0 = null; tuckPalette(true); }
-  }, true);
-  window.addEventListener('pointerup', () => { e0 = null; }, true);
+  };
+  window.addEventListener('pointermove', ev => { if (e0 && e0.id === ev.pointerId) inward(ev.clientX, ev.clientY); }, true);
+  // (Taken for a scroll, a finger's pointer events stop; its touches go on.)
+  $('#vScroll').addEventListener('touchmove', ev => { if (e0 && ev.touches.length === 1) inward(ev.touches[0].clientX, ev.touches[0].clientY); }, { passive: true });
+  ['pointerup', 'touchend', 'touchcancel'].forEach(n => window.addEventListener(n, () => { e0 = null; }, true));
 })();
 // Dragged by its grip (or the button it's tucked into), the toolbar follows
 // the pointer, turned the way it will lie along the nearest edge, which
@@ -2859,7 +2883,7 @@ function tuckPalette(open) {
 const DRAG = { on: false, stop: null };
 function dockNear(x, y, was) {
   const b = $('.v-body').getBoundingClientRect(), A = pageArea(), row = $('#vPalRow');
-  const far = { top: y - b.top - A.T + (row.hidden ? 0 : row.offsetHeight), bottom: b.top + A.H - y };
+  const far = { top: y - b.top - barsNow() + (row.hidden ? 0 : row.offsetHeight), bottom: b.top + A.H - y };
   if (!phoneMQ.matches) { far.left = x - b.left - A.L; far.right = b.left + A.W - A.R - x; }
   // (A little further to leave the edge it's at: no flicker between two.)
   if (was in far) far[was] -= 24;
@@ -2882,14 +2906,14 @@ function dockNear(x, y, was) {
       const op = box.offsetParent.getBoundingClientRect();
       const gx = whole ? h.offsetLeft + h.offsetWidth / 2 : h.offsetWidth / 2, gy = whole ? h.offsetTop + h.offsetHeight / 2 : h.offsetHeight / 2;
       // (Not under the top bar, unless it's from there.)
-      const low = box.parentNode === row ? -1e4 : A.T + 4;
+      const low = box.parentNode === row ? -1e4 : barsNow() + 4;
       box.style.left = last.clientX - op.left - gx + 'px';
       box.style.top = Math.max(low, last.clientY - op.top - gy) + 'px';
       const w = box.offsetWidth, hh = box.offsetHeight, bar = to === 'top' && whole;
       row.classList.toggle('landing', bar && !row.hidden);
       land.hidden = bar && !row.hidden;
       land.classList.toggle('bar', bar);
-      const p = bar ? { left: 0, top: A.T } : edgeSpot(to, w, hh, !whole);
+      const p = bar ? { left: 0, top: barsNow() } : edgeSpot(to, w, hh, !whole);
       Object.assign(land.style, { left: p.left + 'px', top: p.top + 'px', width: (bar ? A.W : w) + 'px', height: (bar ? h.offsetHeight + 9 : hh) + 'px', borderRadius: bar ? '0' : getComputedStyle(box).borderRadius });
     };
     const move = e => {
@@ -4701,7 +4725,19 @@ function commentClear() {
   const [from, to] = seenHeight(), at = box.getBoundingClientRect(), top = Math.max(from + 8, Math.min(at.top, to - at.height - 8));
   if (Math.abs(top - at.top) > 1) box.style.top = (parseFloat(box.style.top) || 0) + top - at.top + 'px';
 }
+// (A new mark's comment taken off again: PDF.js, drawing the page after,
+// puts the comment's pop-up away, then fails looking for its place, and
+// leaves the page's other marks undone. That one failure passed over.)
+function commentGoes(ed) {
+  const was = ed.updateFakeAnnotationElement;
+  if (ed._llGoes || typeof was !== 'function') return;
+  ed._llGoes = true;
+  ed.updateFakeAnnotationElement = function (layer) {
+    try { return was.call(this, layer); } catch (err) { if (this.deleted || commentText(this)) throw err; return undefined; }
+  };
+}
 function openComment(ed, isNew, anchor) {
+  commentGoes(ed);
   const box = $('#vComment'), ta = $('#vCommentText');
   // (Another being written: kept first; the tool stays, as this one needs it.)
   if (!box.hidden && box._ed && box._ed !== ed) { const back = V.toolBack; V.toolBack = null; closeComment(true); V.toolBack = back; }
@@ -5564,7 +5600,29 @@ function barColours() {
     if (g) { g.remove(); tb.querySelector('.ll-style').remove(); tb.classList.remove('ll-picking'); colourList(tb); }
   });
 }
+// Comment, on the toolbar of a mark that has one already: PDF.js takes its
+// button away then, so it's ours, and opens the comment to edit.
+function markCommentButton(tb) {
+  const div = tb.parentElement, ed = div && div.id && V.ui && V.ui.getEditor(div.id), row = tb.querySelector('.buttons') || tb;
+  const mine = row.querySelector('.ll-cm'), theirs = row.querySelector('button.comment:not(.ll-cm)');
+  const want = !!(ed && !ed.deleted && !theirs && commentText(ed) && !isNoteEd(ed) && !proofKindOfEd(ed));
+  if (!want) { if (mine) mine.remove(); return; }
+  if (mine) return;
+  const b = document.createElement('button'), del = row.querySelector('button.delete, .deleteButton');
+  b.type = 'button';
+  b.className = 'comment ll-cm';
+  b.title = 'Its comment, to read or change';
+  b.setAttribute('aria-label', 'Comment: read or change it');
+  b.addEventListener('click', ev => {
+    ev.stopPropagation();
+    openComment(ed, false, b.getBoundingClientRect());
+    commentEdit();
+  });
+  row.insertBefore(b, del && del.parentElement === row ? del : null);
+}
 function iconEditToolbar(root) {
+  root.querySelectorAll('.editToolbar').forEach(markCommentButton);
+  if (root.matches && root.matches('.editToolbar')) markCommentButton(root);
   root.querySelectorAll('.editToolbar').forEach(colourList);
   if (root.matches && root.matches('.editToolbar')) colourList(root);
   root.querySelectorAll('.editToolbar').forEach(markQuoteButtons);
@@ -6184,7 +6242,7 @@ function fitMarkBar(tb) {
   if (at.under) {
     // (Above it, clear of the knob that turns it; or, no room there either,
     // as low as it can be.)
-    const roof = $('#viewer').classList.contains('bars-hidden') ? 8 : topH() + 8, boxed = at.under > 10, reach = boxed ? boxReach(div) : [r.top, r.bottom];
+    const roof = barsNow() + 8, boxed = at.under > 10, reach = boxed ? boxReach(div) : [r.top, r.bottom];
     const up = reach[0] - 10 - b.height, low = Math.max(r.bottom + at.under, boxed ? reach[1] + 8 : 0);
     if (low + b.height > floor) tb.style.top = ((up >= roof ? up : floor - b.height) - r.top) / k + 'px';
     return;
@@ -6286,12 +6344,12 @@ function tapOnSelection(x, y) {
 
 
 /* ---- note icons for comments */
-// Every mark with a comment gets a note icon in the page's right margin,
-// level with the mark; tapping it opens the comment. Comments already in
+// Every mark with a comment gets a note icon in the margin beside its
+// column, level with the mark; tapping it opens the comment. Comments already in
 // the PDF (from any app) come from the page's annotations; marks added or
 // changed in this session come from PDF.js's editors, and take precedence.
 const PIN_TYPES = new Set(['Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Ink', 'Text', 'Square', 'Circle', 'Line', 'Polygon', 'PolyLine', 'Caret', 'Stamp']);
-const PINS = { annots: new Map(), timer: 0 };
+const PINS = { annots: new Map(), geo: new Map(), timer: 0, fit: '', none: {} };
 // (The comments beside the page, commentsview.js: what's in its margin
 // isn't the page, so a press there starts nothing on it; and the pages fit
 // the width it leaves them, which PDF.js takes from vScroll's clientWidth.)
@@ -6299,7 +6357,108 @@ const PINS = { annots: new Map(), timer: 0 };
   const sc = $('#vScroll');
   Object.defineProperty(sc, 'clientWidth', { configurable: true, get() { return Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth').get.call(sc) - cmTaken(); } });
 })();
-function pinsReset() { PINS.annots = new Map(); }
+function pinsReset() { PINS.annots = new Map(); PINS.geo = new Map(); PINS.none = {}; }
+// Where a page's words are, in parts of its width and height: its lines
+// (L), and its text's edges, less the odd thing outside them (a page
+// number, a stamp up the side). Kept, as zooming doesn't change it.
+function pinGeo(pv) {
+  const key = pv.id + '/' + pv.viewport.rotation;
+  if (!PINS.geo.has(key)) {
+    const g = { L: [], left: 0.08, right: 0.92, done: false };
+    PINS.geo.set(key, g);
+    g.wait = pv.pdfPage.getTextContent().then(tc => {
+      const vp = pv.pdfPage.getViewport({ scale: 1, rotation: pv.viewport.rotation }), W = vp.width, H = vp.height, bits = [];
+      for (const it of tc.items) {
+        const n = (it.str || '').trim().length, size = it.transform ? Math.hypot(it.transform[2], it.transform[3]) : 0;
+        if (!n || !size) continue;
+        const [a, b, , , x, y] = it.transform, k = Math.hypot(a, b) || 1;
+        const p = vp.convertToViewportPoint(x, y), q = vp.convertToViewportPoint(x + a / k * it.width, y + b / k * it.width);
+        if (Math.abs(q[1] - p[1]) > Math.abs(q[0] - p[0])) continue;
+        bits.push({ x0: Math.min(p[0], q[0]), x1: Math.max(p[0], q[0]), y: p[1], size, n });
+      }
+      // (Words of a line together; a gap wider than a letter's height
+      // is one between columns.)
+      bits.sort((a, b) => a.y - b.y || a.x0 - b.x0);
+      const rows = [];
+      for (const b of bits) { const w = rows[rows.length - 1]; if (w && Math.abs(w[0].y - b.y) < b.size * 0.3) w.push(b); else rows.push([b]); }
+      for (const w of rows) {
+        w.sort((a, b) => a.x0 - b.x0);
+        let l = null;
+        for (const b of w) {
+          if (l && b.x0 - l.x1 < Math.max(l.size, b.size) * 0.9) { l.x1 = Math.max(l.x1, b.x1); l.n += b.n; } else g.L.push(l = Object.assign({}, b));
+        }
+      }
+      g.L.forEach(l => { l.x0 /= W; l.x1 /= W; l.y /= H; });
+      const all = g.L.reduce((k, l) => k + l.n, 0), edge = (list, f) => { let k = 0; for (const l of list) { k += l.n; if (k > all * 0.03) return f(l); } return null; };
+      if (all > 40) {
+        g.left = edge(g.L.slice().sort((a, b) => a.x0 - b.x0), l => l.x0);
+        g.right = edge(g.L.slice().sort((a, b) => b.x1 - a.x1), l => l.x1);
+      }
+    }).catch(() => {}).then(() => { g.done = true; });
+  }
+  return PINS.geo.get(key);
+}
+// The side a mark's on (b: its box, in parts of the page): the left, if the
+// words near it are in two columns and it's within the left one.
+function pinSide(g, b) {
+  const near = g.L.filter(l => l.y > b.y0 - 0.1 && l.y < b.y1 + 0.1), all = near.reduce((k, l) => k + l.n, 0);
+  let at = 0, least = Infinity;
+  for (let x = 0.25; x <= 0.751; x += 0.01) {
+    let over = 0, before = 0;
+    for (const l of near) { if (l.x0 < x && l.x1 > x) over += l.n; else if (l.x1 <= x) before += l.n; }
+    if (over < least && before > all * 0.12 && all - before - over > all * 0.12) { least = over; at = x; }
+  }
+  return at && least < all * 0.2 && b.x1 < at + 0.015 ? 'l' : 'r';
+}
+// Where one can go: beside the words, clear of the scroll bar and of the
+// markup toolbar, at a side; at its mark's corner if neither margin has the
+// room. (Left out of a margin on one page, it is on all of them, till the
+// zoom or the toolbar changes.)
+const PIN_W = 22;
+const palBeside = () => { const p = $('#vPalette'), d = paletteDock(); return (d === 'left' || d === 'right') && !p.hidden && !p.classList.contains('leaving') ? d : ''; };
+function pinFit() {
+  const A = pageArea();
+  return [palBeside(), A.W, A.L, A.R, V.viewer ? Math.round(V.viewer.currentScale * 100) : 0].join();
+}
+function pinPlacer(page, g) {
+  const W = page.clientWidth, A = pageArea(), b = $('.v-body').getBoundingClientRect(), x = page.getBoundingClientRect().left + page.clientLeft - b.left;
+  let lo = 2, hi = W - 2;
+  // (Wider than the window, it's scrolled sideways: nothing to keep clear of.)
+  if (W <= A.W - A.L - A.R + 4) {
+    const p = $('#vPalette'), d = palBeside();
+    lo = Math.max(lo, (d === 'left' ? p.offsetLeft + p.offsetWidth + 2 : A.L) - x);
+    hi = Math.min(hi, (d === 'right' ? p.offsetLeft - 2 : A.W - A.R - (A.R ? 30 : 22) - 6) - x);
+  }
+  const l = Math.max(lo, g.left * W - PIN_W - 6), r = Math.min(hi - PIN_W, g.right * W + 6);
+  const fits = { l: l + PIN_W <= g.left * W + 3, r: r >= g.right * W - 3 };
+  return (side, m) => {
+    const other = side === 'l' ? 'r' : 'l';
+    if (!fits[side] && fits[other] && !PINS.none[side]) { PINS.none[side] = true; refreshAllPins(); }
+    const s = fits[side] && !PINS.none[side] ? side : fits[other] ? other : fits[side] ? side : 'c';
+    return { s, x: s === 'l' ? l : s === 'r' ? r : Math.max(lo, Math.min(hi - PIN_W, m.x1 * W - 8)) };
+  };
+}
+// (The toolbar moved, put away or brought back, or the page area changed.)
+function pinsFit() {
+  if (!V.doc || !V.viewer) return;
+  const f = pinFit();
+  if (f === PINS.fit) return;
+  PINS.fit = f; PINS.none = {};
+  if ($('#vPages .note-pins')) refreshAllPins();
+}
+// A mark's box, in parts of its page.
+function markBox(pv, ed, a) {
+  const vp = pv.viewport;
+  if (a) {
+    const p = vp.convertToViewportPoint(a.rect[0], a.rect[1]), q = vp.convertToViewportPoint(a.rect[2], a.rect[3]);
+    return { x0: Math.min(p[0], q[0]) / vp.width, x1: Math.max(p[0], q[0]) / vp.width, y0: Math.min(p[1], q[1]) / vp.height, y1: Math.max(p[1], q[1]) / vp.height };
+  }
+  if (vp.rotation && ed.div && ed.div.isConnected) {
+    const p = pv.div.getBoundingClientRect(), q = ed.div.getBoundingClientRect();
+    if (q.width) return { x0: (q.left - p.left) / p.width, x1: (q.right - p.left) / p.width, y0: (q.top - p.top) / p.height, y1: (q.bottom - p.top) / p.height };
+  }
+  return { x0: ed.x || 0, x1: (ed.x || 0) + (ed.width || 0), y0: ed.y || 0, y1: (ed.y || 0) + (ed.height || 0) };
+}
 async function pageComments(pv) {
   const n = pv.id;
   if (!PINS.annots.has(n)) {
@@ -6328,11 +6487,14 @@ async function refreshPins(n) {
   const h = page.clientHeight || page.getBoundingClientRect().height;
   for (const ed of eds) {
     if (ed.annotationElementId) taken.add(ed.annotationElementId);
+    // (A comment written or taken off: its toolbar's Comment with it.)
+    const bar = ed.div && ed.div.querySelector(':scope > .editToolbar');
+    if (bar) iconEditToolbar(bar);
     const text = commentText(ed);
     if (!text || ed.deleted || proofKindOfEd(ed)) continue;
     const note = isNoteEd(ed);
     cards.push({ key: cmKey(ed), frac: ed.y || 0, text, ed, note });
-    if (!note) pins.push({ top: (ed.y || 0) * h, text, ed });
+    if (!note) { const m = markBox(pv, ed); pins.push({ top: m.y0 * h, m, text, ed }); }
   }
   for (const a of await pageComments(pv)) {
     // (A correction's words are shown over it: see proof.js.)
@@ -6342,24 +6504,31 @@ async function refreshPins(n) {
     const top = pinTop(pv.viewport, a), note = a.subtype === 'Text';
     cards.push({ key: a.id, frac: top / (pv.viewport.height || h), text: a.contentsObj.str, annot: a, note });
     if (sec && note) continue;
-    pins.push({ top, text: a.contentsObj.str, annot: a });
+    pins.push({ top, m: markBox(pv, null, a), text: a.contentsObj.str, annot: a });
   }
   cmFound(n, cards);
   if (!pins.length) { if (box) box.remove(); return; }
+  const g = pinGeo(pv);
+  if (!g.done) await g.wait;
+  if (V.viewer !== v || !page.isConnected) return;
+  const put = pinPlacer(page, g), W = page.clientWidth || 1;
+  pins.forEach(p => Object.assign(p, put(pinSide(g, p.m), p.m)));
+  box = page.querySelector(':scope > .note-pins');
   if (!box) { box = document.createElement('div'); box.className = 'note-pins'; page.appendChild(box); }
-  // Pins that would overlap are nudged down.
+  // Pins that would overlap, on their side, are nudged down.
   pins.sort((p, q) => p.top - q.top);
-  let last = -Infinity;
+  const last = { l: -Infinity, r: -Infinity, c: -Infinity };
+  pins.forEach(p => { p.at = Math.max(2, Math.max(p.top - (p.s === 'c' ? 16 : 0), last[p.s] + 24) - 2); last[p.s] = p.at + 2; });
   box.replaceChildren(...pins.map(p => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'note-pin';
+    // (Its touch area taller, if the next isn't close.)
+    b.className = 'note-pin ' + p.s + (pins.some(q => q !== p && q.s === p.s && Math.abs(q.at - p.at) < 42) ? ' close' : '');
     b.title = p.text.length > 200 ? p.text.slice(0, 200) + '\u2026' : p.text;
     b.setAttribute('aria-label', 'Comment: ' + b.title);
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z"/></svg>';
-    const top = Math.max(p.top, last + 24);
-    last = top;
-    b.style.top = Math.max(2, top - 2) + 'px';
+    b.style.left = (p.x / W * 100) + '%';
+    b.style.top = (p.at / h * 100) + '%';
     b.style.setProperty('--c', cmColour(p));
     b._pin = p;
     return b;
@@ -9196,7 +9365,7 @@ const peekShare = () => store.get(peekKey(), peekKey() === 'notesH' ? 0.36 : 1 /
 function peekLimits() {
   const v = $('#viewer'), body = $('.v-body').clientHeight || window.innerHeight, up = v.classList.contains('kb-up');
   const H = body + (up ? KB.h : 0), room = H - (up || KB.soon ? KB.h : 0);
-  const bars = v.classList.contains('bars-hidden') || v.classList.contains('kb-tight') ? 0 : topH();
+  const bars = v.classList.contains('kb-tight') ? 0 : barsNow();
   return { H, min: 120, max: Math.max(120, room - bars - 80) };
 }
 function peekHeight(share) {
@@ -9402,6 +9571,12 @@ try { TOUCH_UI.addEventListener('change', railSoon); } catch (err) { /* older Sa
     const top = Math.max(0, Math.min(m.H - m.th, y - r.top - RAIL.drag.grab));
     m.sc.scrollTop = m.H > m.th ? top / (m.H - m.th) * m.max : 0;
   };
+  // (Beside a page's top corner, where a tap bookmarks it, a finger's tap
+  // on the bar is meant for that: only a drag scrolls from there.)
+  const cornerAt = ev => (ev.pointerType === 'mouse' ? null : [...document.querySelectorAll('#vPages .pg-mark')].find(b => {
+    const q = b.getBoundingClientRect();
+    return ev.clientY >= q.top && ev.clientY <= q.bottom && q.right > rail.getBoundingClientRect().left - 60;
+  }) || null);
   rail.addEventListener('pointerdown', ev => {
     if (ev.button > 0) return;
     ev.preventDefault();
@@ -9409,21 +9584,26 @@ try { TOUCH_UI.addEventListener('change', railSoon); } catch (err) { /* older Sa
     const tr = thumb.getBoundingClientRect();
     // On the thumb: hold it where it was grabbed. On the track: jump there.
     const grab = ev.clientY >= tr.top && ev.clientY <= tr.bottom ? ev.clientY - tr.top : tr.height / 2;
-    RAIL.drag = { id: ev.pointerId, grab, from: V.doc ? spot() : null };
+    RAIL.drag = { id: ev.pointerId, grab, from: V.doc ? spot() : null, corner: cornerAt(ev), y: ev.clientY };
     rail.classList.add('dragging');
     try { rail.setPointerCapture(ev.pointerId); } catch (err) { /* fine without */ }
-    moveTo(ev.clientY);
+    if (!RAIL.drag.corner) moveTo(ev.clientY);
   });
   rail.addEventListener('pointermove', ev => {
     if (!RAIL.drag || ev.pointerId !== RAIL.drag.id) return;
     ev.preventDefault();
+    if (RAIL.drag.corner) {
+      if (Math.abs(ev.clientY - RAIL.drag.y) < 8) return;
+      RAIL.drag.corner = null;
+    }
     moveTo(ev.clientY);
   });
   const end = ev => {
     if (!RAIL.drag || ev.pointerId !== RAIL.drag.id) return;
-    const from = RAIL.drag.from;
+    const { from, corner } = RAIL.drag;
     RAIL.drag = null;
     rail.classList.remove('dragging');
+    if (corner) { if (ev.type === 'pointerup') corner.click(); return; }
     // Dragged to another page: Back returns to where you were.
     if (from && V.doc && V.viewer.currentPageNumber !== from.page) pushBack(from);
   };
@@ -9538,12 +9718,19 @@ function showPagePill(n, total) {
   clearTimeout(RAIL.pillTimer);
   RAIL.pillTimer = setTimeout(() => pill.classList.remove('show'), 1200);
 }
-const BARS = { down: null, lastTap: null, tapTimer: 0, scrollAt: 0, active: new Set(), multiAt: 0, slid: null, quietTill: 0 };
+const BARS = { down: null, lastTap: null, tapTimer: 0, scrollAt: 0, active: new Set(), multiAt: 0, slid: null, quietTill: 0, going: 0 };
 const topH = () => $('#vTop').offsetHeight;
+// Hidden, the bars leave the markup toolbar, if it's their last row, at the
+// top of the window (below the status bar's strip): how much of them stays.
+const capH = () => { const c = $('.status-cap'); return c ? c.offsetHeight : 0; };
+const keptH = () => { const row = $('#vPalRow'); return row.hidden || BARS.going ? 0 : topH() - row.offsetTop + capH(); };
+const barsNow = () => ($('#viewer').classList.contains('bars-hidden') ? keptH() : topH());
+function barsKeep() { $('#viewer').style.setProperty('--bar-keep', keptH() + 'px'); }
 new ResizeObserver(() => { $('#viewer').style.setProperty('--top-h', topH() + 'px'); placePalette(); }).observe($('#vTop'));
 function barsHidden(on) {
   const v = $('#viewer');
   if (on === v.classList.contains('bars-hidden')) return;
+  barsKeep();
   v.classList.toggle('bars-hidden', on);
   topSlide(on);
   // (The scroll bar grows or shrinks with it: its thumb drawn again, as
@@ -9557,7 +9744,7 @@ function barsHidden(on) {
 // ever. (Scrolled at once, then the pages eased from where they were, as
 // the bars are: by translate, apart from the transform zooming uses.)
 function topSlide(hide) {
-  const sc = $('#vScroll'), pages = $('#vPages'), h = topH();
+  const sc = $('#vScroll'), pages = $('#vPages'), h = topH() - keptH();
   let d = 0;
   if (hide) {
     BARS.slid = null;
