@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.04';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2382,7 +2382,8 @@ function optionsShow() {
 // grip is at the row's left end, the side of the screen.
 function palStart() {
   const row = $('#vPalRow'), pal = $('#vPalette'), del = $('#vpDelete'), grip = $('#vpGrip');
-  if (row.hidden || !row.clientWidth || pal.parentNode !== row) return 0;
+  // (Not while it's dragged: that room would make the column as wide.)
+  if (DRAG.on || row.hidden || !row.clientWidth || pal.parentNode !== row) return 0;
   // (Delete comes and goes at its end, and doesn't move it; nor does the
   // colour button move the tools before it.)
   // (The toolbar's own width takes in the room after the grip.)
