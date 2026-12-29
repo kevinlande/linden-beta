@@ -2544,6 +2544,26 @@ a.ms-ib { text-decoration: none; }
 @media (pointer: coarse) { .v-thumb-rot button { padding: 8px; } }
 .v-thumb-n { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .v-thumb.current .v-thumb-n { color: var(--accent); font-weight: 600; }
+/* Add pages: the + in the row above; the pages just added; where a PDF
+   dropped here would go; its window. */
+.v-thumbs-head .add { color: var(--accent); }
+.v-thumbs-head span { white-space: nowrap; }
+@media (pointer: coarse) { .v-thumbs-head { gap: 0; } .v-thumbs-head button { padding: 8px 7px; } }
+.v-thumb.added .v-thumb-n::after { content: " \00b7  added"; color: var(--accent); font-weight: 600; }
+.v-thumbs { position: relative; }
+.ap-line { position: absolute; left: 10px; right: 10px; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.ap-seg { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.sheet .setup-card:has(#apFile) { width: min(480px, 100%); }
+#sheetBody:has(#apFile) .grp-fieldset, #apFile { margin-top: 10px; }
+#apHint { margin-top: 12px; }
+.ap-seg { margin-top: 6px; }
+#sheetBody #apRange { margin-top: 10px; }
+.ap-file { display: flex; align-items: center; gap: 10px; }
+.ap-file > div { flex: 1; min-width: 0; }
+.ap-file b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-file small { color: var(--muted); font-size: 12.5px; }
+.sheet.compact .setup-card #apRange input { width: 72px; text-align: center; }
+@media (pointer: coarse) { .ap-seg button { min-height: 40px; } .sheet.compact .setup-card #apRange input { height: 44px; font-size: 16px; } }
 .v-marks { padding: 2px 0 24px; }
 /* The annotations' Summary | For AI | To notes: one bar split in equal
    parts, as Related's Cited here | Related, so it fits a narrow sidebar. */

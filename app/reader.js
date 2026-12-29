@@ -1,8 +1,8 @@
 ﻿// Linden Beta: the PDF reader: pages, marks, tools, saving, the sidebar.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-28.16';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -7116,7 +7116,7 @@ async function printedPage(n) {
   let out = null;
   if (V.pageLabels === undefined) V.pageLabels = await doc.getPageLabels().catch(() => null);
   const L = V.pageLabels;
-  if (L && L.some((l, i) => l !== String(i + 1)) && /^(\d+|[ivxlcdm]+)$/i.test(L[n - 1] || '')) out = { page: L[n - 1], sure: true };
+  if (L && L.some((l, i) => l !== String(i + 1)) && /^(S?\d+|[ivxlcdm]+)$/i.test(L[n - 1] || '')) out = { page: L[n - 1], sure: true };
   const m = /^(\d+)\s*[-\u2013\u2014]+\s*(\d+)$/.exec(((V.entry && V.entry.f.pages) || '').trim());
   const start = m ? +m[1] : 0, count = m ? +m[2] - start + 1 : 0, N = doc.numPages;
   if (!out && m && N === count) out = { page: String(start + n - 1), sure: true };
@@ -8611,6 +8611,9 @@ $('#vSide').addEventListener('click', ev => {
   }
   const del = ev.target.closest('[data-bm-del]');
   if (del) { toggleBookmark(+del.dataset.bmDel); return; }
+  // (While pages are being added, the numbers here are about to change.)
+  if (AP.busy && ev.target.closest('[data-rot], [data-rot-all], [data-split], [data-split-all], [data-add-pages]')) { toast('Still adding pages. Try again in a moment.', 3000); return; }
+  if (ev.target.closest('[data-add-pages]')) { openAddPages(); return; }
   const rot = ev.target.closest('[data-rot]');
   if (rot) { rotatePage(+rot.dataset.rotPage, +rot.dataset.rot); return; }
   const sp = ev.target.closest('[data-split]');
@@ -8654,7 +8657,7 @@ async function showThumbs() {
   // Every page turned at once (a paper scanned sideways).
   const head = document.createElement('div');
   head.className = 'v-thumbs-head';
-  head.innerHTML = `<span>All pages</span><button type="button" data-split-all aria-label="Split all wide pages in two" title="Split two-page scans"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M12 2.5v19" stroke-dasharray="2.2 2"/></svg></button><button type="button" data-rot-all="-90" aria-label="Rotate all pages left" title="Rotate all pages left"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5A8 8 0 1 1 6 16.5"/><path d="M4 4.5v5h5"/></svg></button><button type="button" data-rot-all="90" aria-label="Rotate all pages right" title="Rotate all pages right"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9.5A8 8 0 1 0 18 16.5"/><path d="M20 4.5v5h-5"/></svg></button>`;
+  head.innerHTML = `<span>All pages</span><button type="button" data-add-pages class="add" aria-label="Add pages" title="Add pages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" data-split-all aria-label="Split all wide pages in two" title="Split two-page scans"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M12 2.5v19" stroke-dasharray="2.2 2"/></svg></button><button type="button" data-rot-all="-90" aria-label="Rotate all pages left" title="Rotate all pages left"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5A8 8 0 1 1 6 16.5"/><path d="M4 4.5v5h5"/></svg></button><button type="button" data-rot-all="90" aria-label="Rotate all pages right" title="Rotate all pages right"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9.5A8 8 0 1 0 18 16.5"/><path d="M20 4.5v5h-5"/></svg></button>`;
   list.appendChild(head);
   for (let n = 1; n <= doc.numPages; n++) {
     const box = document.createElement('div');
@@ -8671,6 +8674,7 @@ async function showThumbs() {
     list.appendChild(box);
     SIDE.thumbs.push({ el: b, done: false });
   }
+  apMarkFresh(list);
   SIDE.list = list;
   body.replaceChildren(list);
   SIDE.io = new IntersectionObserver(items => items.forEach(it => {
@@ -9723,7 +9727,10 @@ const topH = () => $('#vTop').offsetHeight;
 // Hidden, the bars leave the markup toolbar, if it's their last row, at the
 // top of the window (below the status bar's strip): how much of them stays.
 const capH = () => { const c = $('.status-cap'); return c ? c.offsetHeight : 0; };
-const keptH = () => { const row = $('#vPalRow'); return row.hidden || BARS.going ? 0 : topH() - row.offsetTop + capH(); };
+// (That strip is 6px even where the window starts below the status bar:
+// there it only gives Safari its colour, and the toolbar goes to the very
+// top, not leaving a sliver of the bar above it.)
+const keptH = () => { const row = $('#vPalRow'), cap = capH(); return row.hidden || BARS.going ? 0 : topH() - row.offsetTop + (cap > 6 ? cap : 0); };
 const barsNow = () => ($('#viewer').classList.contains('bars-hidden') ? keptH() : topH());
 function barsKeep() { $('#viewer').style.setProperty('--bar-keep', keptH() + 'px'); }
 new ResizeObserver(() => { $('#viewer').style.setProperty('--top-h', topH() + 'px'); placePalette(); }).observe($('#vTop'));
