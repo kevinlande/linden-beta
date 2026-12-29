@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.02';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -1742,7 +1742,21 @@ function closeOpenMenu() { RB.hov = false; clearTimeout(RB.hide); const m = $('#
 // on the Reader half of its switch.
 // In Reviews, under its own Reader thumb.)
 const openMenuAt = () => !$('#viewer').hidden ? $('#vReaderCt') : !$('#reviews').hidden ? $('#rvToReader') : $('#readerBtn');
-function openPapersMenu(focus) {
+// Whether a paper's here to read offline: the cloud with a tick, as in the
+// library's list; or, in words, that it isn't. (Not when trying Linden Beta
+// out, or before what's kept has been looked at.)
+function opKept(id) {
+  if (!gs || !SAVED_KNOWN || window.LIBLANDE_TRY) return '';
+  return SAVED.has(id) ? `<span class="op-kept" role="img" aria-label="Kept on this device" title="Kept on this device, to read offline">${KEPT_BADGE}</span>`
+    : PINNED.has(id) ? `<span class="op-kept" title="On a list kept offline: it downloads when Linden Beta is open">${WAIT_BADGE}Not downloaded yet</span>`
+    : '<span class="op-kept" title="Not kept on this device: it needs a connection">\u00b7 Online only</span>';
+}
+function opKeptShow() {
+  const m = $('#openMenu');
+  if (m) m.querySelectorAll('.op-row').forEach(r => { r.querySelector('.op-st').innerHTML = opKept(r.dataset.opFile); r.classList.toggle('kept', SAVED.has(r.dataset.opFile)); });
+}
+// keep: as the list was ({ q, top }), drawn again as one's closed from it.
+function openPapersMenu(focus, keep) {
   closeOpenMenu();
   const btn = openMenuAt();
   if (!PTABS.list.length || ($('#viewer').hidden ? btn.hidden : !btn.textContent || !btn.offsetWidth)) return;
@@ -1751,16 +1765,39 @@ function openPapersMenu(focus) {
   m.id = 'openMenu';
   m.setAttribute('role', 'menu');
   m.setAttribute('aria-label', 'Open papers');
-  m.innerHTML = `<div class="menu-head">Open paper${PTABS.list.length === 1 ? '' : 's'}</div>` + PTABS.list.map((t, i) => {
+  const rows = PTABS.list.map((t, i) => {
     const x = tabEntry(t);
     if (!x) return '';
     const e = x.e, sub = [e.authorsShort || '', e.f.year || '', t.page > 1 ? 'p. ' + t.page : ''].filter(Boolean).join(' \u00b7 ');
     const title = e.f.title || x.f.n;
-    return `<div class="op-row"><button type="button" role="menuitem" data-op="${i}"${i === PTABS.active ? ' aria-current="true"' : ''}>${opThumb(t.fileId)}` +
-      `<span class="op-text"><span class="rc-title">${esc(title)}</span>${sub ? `<span class="rc-sub">${esc(sub)}</span>` : ''}</span></button>` +
+    return `<div class="op-row${i === PTABS.active ? ' on' : ''}${SAVED.has(t.fileId) ? ' kept' : ''}" data-op-file="${esc(t.fileId)}" data-op-words="${esc(norm([title, e.f.author || e.authorsShort || '', e.f.year || ''].join(' ')))}"><button type="button" role="menuitem" data-op="${i}"${i === PTABS.active ? ' aria-current="true"' : ''}>${opThumb(t.fileId)}` +
+      `<span class="op-text"><span class="rc-title">${esc(title)}</span><span class="op-sub">${sub ? `<span class="rc-sub">${esc(sub)}</span>` : ''}<span class="op-st">${opKept(t.fileId)}</span></span></span></button>` +
       `<button type="button" class="op-x" data-op-x="${i}" aria-label="Close ${esc(title)}" title="Close">${ICON.x}</button></div>`;
-  }).join('');
+  }).filter(Boolean);
+  // (Enough of them to look through: a box to find one.)
+  const many = rows.length >= 8;
+  m.innerHTML = `<div class="menu-head">Open paper${PTABS.list.length === 1 ? '' : 's'}</div>` +
+    (many ? '<div class="cite-find op-find"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input type="search" placeholder="Find an open paper" aria-label="Find an open paper" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' : '') +
+    `<div class="op-rows">${rows.join('')}<p class="rc-none" hidden>No open paper matches.</p></div>`;
   document.body.appendChild(m);
+  const find = m.querySelector('.op-find input'), box = m.querySelector('.op-rows');
+  const sift = () => {
+    const words = norm(find.value).split(/\s+/).filter(Boolean);
+    let n = 0;
+    m.querySelectorAll('.op-row').forEach(r => { const yes = words.every(w => r.dataset.opWords.includes(w)); r.hidden = !yes; if (yes) n++; });
+    m.querySelector('.rc-none').hidden = n > 0;
+  };
+  if (find) {
+    // (It keeps its width as they go.)
+    m.style.width = m.offsetWidth + 'px';
+    if (keep && keep.q) { find.value = keep.q; sift(); }
+    find.addEventListener('input', () => { sift(); box.scrollTop = 0; });
+  }
+  // (Only the list scrolled, to the one in front: scrollIntoView moved the page.)
+  const front = m.querySelector('.op-row.on');
+  if (keep) box.scrollTop = keep.top;
+  else if (front) box.scrollTop = front.offsetTop - box.offsetTop + front.offsetHeight + 40 - box.clientHeight;
+  refreshSaved().then(opKeptShow);
   (btn === $('#readerBtn') ? $('#readerMore') : btn).setAttribute('aria-expanded', 'true');
   opThumbs(m);
   const r = btn.getBoundingClientRect();
@@ -1775,11 +1812,16 @@ function openPapersMenu(focus) {
     switchPaperTab(+b.dataset.op);
   });
   m.addEventListener('pointerenter', () => clearTimeout(RB.hide));
-  m.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') RB.hide = setTimeout(closeOpenMenu, 250); });
+  // (Not while one's being looked for.)
+  m.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && (!find || document.activeElement !== find)) RB.hide = setTimeout(closeOpenMenu, 250); });
   m.addEventListener('keydown', ev => {
-    const items = [...m.querySelectorAll('[data-op]')], i = items.indexOf(document.activeElement);
-    if (ev.key === 'ArrowDown') { ev.preventDefault(); items[Math.min(items.length - 1, i + 1)].focus(); }
-    else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (i <= 0) btn.focus(); else items[i - 1].focus(); }
+    const items = [...m.querySelectorAll('.op-row:not([hidden]) [data-op]')], i = items.indexOf(document.activeElement);
+    if (ev.target === find) {
+      if (ev.key === 'Enter' && !ev.isComposing && items[0]) { ev.preventDefault(); items[0].click(); return; }
+      if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+    }
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); if (items.length) items[Math.min(items.length - 1, i + 1)].focus(); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (i <= 0) (find && ev.target !== find ? find : btn).focus(); else items[i - 1].focus(); }
   });
   if (focus) { const first = m.querySelector('[aria-current]') || m.querySelector('[data-op]'); if (first) first.focus(); }
 }
@@ -1793,8 +1835,9 @@ coarseMQ.addEventListener('change', readerMoreShown);
 // saved first, as when its tab is closed; the list then drawn again, or
 // put away with none left. (Recently closed, in the reader, reopens it.)
 async function closeFromList(i) {
-  const t = PTABS.list[i];
+  const t = PTABS.list[i], m = $('#openMenu');
   if (!t) return;
+  const keep = m && { q: (m.querySelector('.op-find input') || {}).value || '', top: m.querySelector('.op-rows').scrollTop };
   // (In the reader: as its tab's x does.)
   if (!$('#viewer').hidden) await closePaperTab(i);
   else if (V.doc && V.file && V.file.id === t.fileId) {
@@ -1805,7 +1848,7 @@ async function closeFromList(i) {
     PTABS.active = PTABS.list.length ? Math.max(0, Math.min(i, PTABS.list.length - 1)) : -1;
     renderPaperTabs();
   } else await closePaperTab(i);
-  if (PTABS.list.length) openPapersMenu(); else { closeOpenMenu(); openMenuAt().focus(); }
+  if (PTABS.list.length) openPapersMenu(false, keep); else { closeOpenMenu(); openMenuAt().focus(); }
 }
 // (Pictures from Drive, as the details' thumbnails, kept with them.)
 const opThumb = id => `<span class="op-thumb" data-op-thumb="${esc(id)}">${THUMBS.get(id) ? `<img src="${esc(THUMBS.get(id))}" alt="">` : ICON.doc}</span>`;
@@ -1881,7 +1924,8 @@ document.addEventListener('keydown', ev => {
   closeOpenMenu();
   if (back) openMenuAt().focus();
 }, true);
-window.addEventListener('resize', closeOpenMenu);
+// (Not for a keyboard coming up to look for one.)
+window.addEventListener('resize', () => { if (!document.activeElement || !document.activeElement.closest('.op-find')) closeOpenMenu(); });
 $('#vTitleX').addEventListener('click', () => { if (PTABS.list.length) closePaperTab(PTABS.active >= 0 ? PTABS.active : 0); });
 // Recently viewed: pressed again, back to the list you were on.
 $('#recentBtn').addEventListener('click', () => {

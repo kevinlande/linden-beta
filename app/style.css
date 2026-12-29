@@ -1156,7 +1156,10 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
   .tb-reader .ct, .v-half-r .ct, .tb-reviews .ct, .rv-th .ct, .v-rv .ct { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 600 11px var(--ui); display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
   .tb-reader .ct:empty, .v-half-r .ct:empty, .tb-reviews .ct:empty, .rv-th .ct:empty, .v-rv .ct:empty { display: none; }
   .v-rv .ct { margin-left: 6px; }
-  /* (No \u25be: the count lists the open papers.) */
+  /* (Its count lists the open papers: a small arrow in it says so.) */
+  .tb-reader .ct, .v-half-r .ct, #rvToReader .ct { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 20px; padding: 0 7px 0 8px; border-radius: 10px; }
+  .tb-reader .ct::after, .v-half-r .ct::after, #rvToReader .ct::after { content: ""; flex: none; width: 4px; height: 4px; margin-top: -3px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); transition: transform var(--dur-q) var(--ease); }
+  .v-half-r .ct[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 2px; }
   .toolbar .tb-reader-pair .tb-btn.tb-reader-more { display: none; }
   .tb-reader .ct, #rvToReader .ct { cursor: pointer; transition: transform .1s, box-shadow .1s; }
   @media (hover: hover) { .tb-reader .ct:hover, #rvToReader .ct:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); } }
@@ -2351,15 +2354,32 @@ a.ms-ib { text-decoration: none; }
 .tb-add-pair:has(#addBtn[hidden]) { display: none; }
 .menu-list .op-row { display: flex; align-items: center; gap: 2px; }
 .menu-list .op-row > button:first-child { flex: 1; min-width: 0; }
-.menu-list.open-menu button[data-op] { grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.menu-list.open-menu button[data-op] { grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 11px; flex: 1; min-width: 0; }
 .menu-list button.op-x { display: grid; place-items: center; width: 30px; height: 30px; flex: none; padding: 0; border-radius: 50%; color: var(--faint); }
 @media (hover: hover) { .menu-list button.op-x:hover { color: var(--text); background: var(--side-hover); } }
 .menu-list button.op-x .i { width: 15px; height: 15px; }
 .open-menu .op-text { display: grid; gap: 1px; min-width: 0; }
-.open-menu .op-thumb { display: grid; place-items: center; width: 34px; height: 44px; overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--faint); }
+.open-menu .op-thumb { display: grid; place-items: center; width: 46px; height: 60px; overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--faint); }
 .open-menu .op-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .open-menu .op-thumb .i { width: 18px; height: 18px; }
-.open-menu [aria-current="true"] .rc-title::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; vertical-align: 2px; border-radius: 50%; background: var(--accent); }
+.menu-list.open-menu { display: flex; flex-direction: column; overflow: hidden; }
+.open-menu > .menu-head { flex: none; }
+.op-rows { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.menu-list .op-row[hidden] { display: none; }
+/* (The one in front: its row tinted, its picture outlined.) */
+.op-row { border-radius: 8px; }
+.op-row.on { background: var(--accent-soft); }
+.op-row.on .op-thumb { border-color: transparent; box-shadow: 0 0 0 2px var(--accent); }
+.op-row.on button.op-x { color: var(--muted); }
+@media (hover: hover) { .menu-list .op-row.on button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
+/* Its author and page, then whether it's kept on this device. */
+.op-sub { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.op-st, .op-kept { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.op-st:empty { display: none; }
+.op-kept .kept-badge { margin-left: 3px; width: 16px; height: 13.5px; --bf: transparent; }
+body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity: .45; }
+.menu-list .cite-find.op-find { flex: none; margin: 4px 4px 6px; }
+@media (pointer: coarse) { .menu-list .cite-find.op-find { height: 40px; } .op-find input { font-size: 16px; } }
 #readerBtn, #addBtn, .icon-menu button, .add-menu { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .menu-list.add-menu button.mi { display: flex; align-items: center; gap: 11px; }
 .add-menu .mi > .i { width: 20px; height: 20px; flex: none; }
@@ -3299,6 +3319,7 @@ a.ms-ib { text-decoration: none; }
      from one to the other.) */
   .v-halves { height: 30px; min-height: 30px; }
   .v-halves .v-half-r { height: auto; }
+  .v-half-r .ct::before { content: ''; position: absolute; inset: -12px -8px; }
   /* (Its other half a place to tap as tall as a finger needs, though it
      looks no taller: above and below it, behind its words.) */
   .v-halves .tb-btn.v-lib, .toolbar .tb-reader-pair .tb-btn.tb-reader, .toolbar .tb-reader-pair .tb-btn.tb-reviews, .rv-switch .tb-btn.rv-th { position: relative; z-index: 1; }
