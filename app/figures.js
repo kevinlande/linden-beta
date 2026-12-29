@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/figures.js'] = '2026-12-29.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/figures.js'] = '2026-12-29.05';
 /* -------------------------------------------- finding a page's figures */
 // For the select tool: a figure or table tapped is boxed, and a rough box
 // round one fits to it. PDFs don't say where their figures are, so the page
@@ -51,6 +51,36 @@ function figRuns(items, vp, lib) {
   }
   return runs;
 }
+// The page's running heads and feet marked (run.head): words at its top or
+// foot that a page near it has at the same height, but for the numbers; and
+// the page's number. (Compared by pairs of letters: a scan's words are read a
+// little differently each time.)
+async function figHeads(doc, n, runs, lib, turn) {
+  const pairs = s => { const w = s.toLowerCase().replace(/[^a-z\u00c0-\u024f]/g, ''), set = new Set(); for (let i = 0; i < w.length - 1; i++) set.add(w.slice(i, i + 2)); return set; };
+  const like = (a, b) => { if (!a.size || !b.size) return false; let k = 0; a.forEach(x => { if (b.has(x)) k++; }); return k / Math.max(a.size, b.size) > 0.7; };
+  const edge = (y, H) => y < H * 0.12 || y > H * 0.92;
+  const pages = [n - 2, n + 2, n - 1, n + 1].filter(m => m > 0 && m <= doc.numPages);
+  const near = (await Promise.all(pages.map(async m => {
+    try {
+      const page = await doc.getPage(m), one = page.getViewport({ scale: 1, rotation: turn });
+      const vp = page.getViewport({ scale: 960 / Math.max(one.width, one.height), rotation: turn });
+      return figRuns((await page.getTextContent()).items, vp, lib).filter(q => q.flat && edge(q.y, vp.height)).map(q => ({ y: q.y / vp.height, set: pairs(q.text) }));
+    } catch (err) { return []; }
+  }))).flat();
+  // (From the page's edge in: a head's outermost, or next to one that is.
+  // "Table 2" over a table, where a page near has "Table 1", isn't one.)
+  const outer = (o, q, H) => q.y < H / 2 ? o.y < q.y - q.h * 0.4 : o.y > q.y + q.h * 0.4;
+  return H => runs.filter(q => q.flat && q.text.length <= 140 && edge(q.y, H)).sort((a, b) => Math.min(a.y, H - a.y) - Math.min(b.y, H - b.y)).forEach(q => {
+    if (FIG_CAPTION.test(q.text)) return;
+    if (/^[\W_]*(\d{1,4}|[ivxl]{1,6})[\W_]*$/i.test(q.text)) {
+      // (A number by itself on its line, or with a head there; not an axis's.)
+      if (!runs.some(o => o !== q && o.flat && !o.head && outer(o, q, H))) q.maybe = true;
+      return;
+    }
+    const set = pairs(q.text);
+    if (set.size > 2 && !runs.some(o => o !== q && o.flat && !o.head && !o.maybe && outer(o, q, H)) && near.some(o => Math.abs(o.y - q.y / H) < 0.015 && like(set, o.set))) q.head = true;
+  });
+}
 async function findFigures(doc, n, turn) {
   const page = await doc.getPage(n), lib = V.lib, one = page.getViewport({ scale: 1, rotation: turn });
   const vp = page.getViewport({ scale: 960 / Math.max(one.width, one.height), rotation: turn });
@@ -63,6 +93,10 @@ async function findFigures(doc, n, turn) {
   const px = g.getImageData(0, 0, W, H).data;
   cv.width = cv.height = 0;
   const runs = figRuns(content.items, vp, lib);
+  (await figHeads(doc, n, runs, lib, turn))(H);
+  // (The page's number: on a head's line, or alone at the very edge.)
+  for (const q of runs.filter(x => x.maybe)) if (runs.some(o => o.head && Math.abs(o.y - q.y) < q.h) || !runs.some(o => o !== q && Math.abs(o.y - q.y) < q.h * 2.2)) q.head = true;
+  const heads = runs.filter(q => q.head);
 
   // Captions: a line that starts as one, with no line of the same text just
   // above it, and the lines under it.
@@ -71,23 +105,23 @@ async function findFigures(doc, n, turn) {
   for (const r of runs) {
     // (Letters set apart too: "F I G U R E 1".)
     const said = r.text.trim().replace(/\b([A-Z]) (?=[A-Z]( |$))/g, '$1');
-    if (!r.flat || r.cap || !FIG_CAPTION.test(said) || FIG_SAID.test(said)) continue;
+    if (!r.flat || r.cap || r.head || !FIG_CAPTION.test(said) || FIG_SAID.test(said)) continue;
     if (runs.some(q => q !== r && under(q, r) && q.text.length > 12 && Math.abs(q.box[0] - r.box[0]) < r.h * 3)) continue;
     const c = { box: r.box.slice(), table: /^tab/i.test(said) };
     r.cap = c;
     for (let grew = true; grew;) {
       grew = false;
-      for (const q of runs) if (!q.cap && runs.some(p => p.cap === c && (under(p, q) || (Math.abs(p.y - q.y) < p.h * 0.4 && figAlong(p.box, q.box, 0) > -p.h * 1.6)))) { q.cap = c; c.box = figUnion(c.box, q.box); grew = true; }
+      for (const q of runs) if (!q.cap && !q.head && runs.some(p => p.cap === c && (under(p, q) || (Math.abs(p.y - q.y) < p.h * 0.4 && figAlong(p.box, q.box, 0) > -p.h * 1.6)))) { q.cap = c; c.box = figUnion(c.box, q.box); grew = true; }
     }
     caps.push(c);
   }
   // Running text: long lines, one under another; then the short lines that
   // end its paragraphs.
-  const long = runs.filter(r => r.flat && !r.cap && r.text.length >= 24 && r.box[2] - r.box[0] > r.h * 10);
+  const long = runs.filter(r => r.flat && !r.cap && !r.head && r.text.length >= 24 && r.box[2] - r.box[0] > r.h * 10);
   for (const r of long) if (long.some(q => q !== r && (under(q, r) || under(r, q)) && figAlong(q.box, r.box, 0) > 0.55 * Math.min(q.box[2] - q.box[0], r.box[2] - r.box[0]))) r.prose = true;
   const prose = runs.filter(r => r.prose);
-  for (const r of runs) if (!r.prose && !r.cap && r.flat && prose.some(q => (under(q, r) || under(r, q)) && Math.abs(q.box[0] - r.box[0]) < r.h * 2)) r.prose = true;
-  const solid = runs.filter(r => r.prose || r.cap), labels = runs.filter(r => !r.prose && !r.cap);
+  for (const r of runs) if (!r.prose && !r.cap && !r.head && r.flat && prose.some(q => (under(q, r) || under(r, q)) && Math.abs(q.box[0] - r.box[0]) < r.h * 2)) r.prose = true;
+  const solid = runs.filter(r => r.prose || r.cap || r.head), labels = runs.filter(r => !r.prose && !r.cap && !r.head);
 
   // What's drawn, without the words: in squares of 4 pixels.
   const count = new Map();
@@ -98,7 +132,7 @@ async function findFigures(doc, n, turn) {
   const words = new Uint8Array(W * H);
   for (const r of runs) {
     // (Running text with room round it: a scan's isn't quite where its words are.)
-    const mx = r.prose || r.cap ? r.h * 0.6 : 2, my = r.prose || r.cap ? r.h * 0.3 : 1;
+    const mx = r.prose || r.cap || r.head ? r.h * 0.6 : 2, my = r.prose || r.cap || r.head ? r.h * 0.3 : 1;
     const x0 = Math.max(0, Math.floor(r.box[0] - mx)), x1 = Math.min(W, Math.ceil(r.box[2] + mx));
     for (let y = Math.max(0, Math.floor(r.box[1] - my)), y1 = Math.min(H, Math.ceil(r.box[3] + my)); y < y1; y++) words.fill(1, y * W + x0, Math.max(y * W + x0, y * W + x1));
   }
@@ -126,6 +160,26 @@ async function findFigures(doc, n, turn) {
     const box = [x0 * C, y0 * C, Math.min(W, (x1 + 1) * C), Math.min(H, (y1 + 1) * C)];
     if (box[2] - box[0] >= 16 || box[3] - box[1] >= 16) parts.push({ box, art: box.slice() }); else specks.push(box);
   }
+  // (A rule by a running head, or a mark in its line: the head's.)
+  const headed = b => heads.some(q => (b[3] - b[1] <= 8 && b[2] - b[0] > W * 0.2 && b[1] - q.box[3] < q.h * 1.6 && q.box[1] - b[3] < q.h * 1.6)
+    || (b[3] - b[1] < H * 0.06 && Math.min(b[3], q.box[3]) - Math.max(b[1], q.box[1]) > 0 && (b[3] < H * 0.12 || b[1] > H * 0.9)));
+  for (let i = parts.length - 1; i >= 0; i--) if (headed(parts[i].box)) parts.splice(i, 1);
+  // A stretch of the page set in columns that aren't the page's own: the
+  // rows of a long table, whose rules are only at its head (and its foot).
+  const rowsIn = (x0, x1, y0, y1) => {
+    const rows = [];
+    runs.filter(q => q.flat && !q.head && q.y > y0 + 2 && q.y <= y1 + 2 && q.box[0] > x0 - 14 && q.box[2] < x1 + 14).sort((a, b) => a.y - b.y).forEach(q => {
+      const last = rows[rows.length - 1];
+      if (last && q.y - last.y < q.h * 0.5) last.runs.push(q); else rows.push({ y: q.y, h: q.h, runs: [q] });
+    });
+    return rows;
+  };
+  const tabular = (rows, w) => {
+    const many = rows.filter(q => q.runs.length > 1);
+    if (rows.length < 5 || many.length < rows.length * 0.3) return false;
+    const halves = many.filter(q => q.runs.filter(o => o.box[2] - o.box[0] > w * 0.36).length > 1);
+    return halves.length < many.length * 0.4;
+  };
   // A table's rules, the same length one above another, with its caption
   // by them: one box, whatever's between (its cells can read as text).
   const wide = b => b[2] - b[0] > W * 0.2 && b[3] - b[1] <= 12;
@@ -139,11 +193,17 @@ async function findFigures(doc, n, turn) {
     for (const p of list) {
       if (Math.abs(p.box[0] - a[0]) > 10 || Math.abs(p.box[2] - a[2]) > 10) continue;
       const to = list === after ? p.box[1] : p.box[3];
-      if (Math.abs(to - end) > H * 0.45 || caps.some(o => o !== c && o.box[1] > Math.min(a[1], to) && o.box[3] < Math.max(a[3], to) && figAlong(o.box, a, 0) > 0)) break;
+      if ((Math.abs(to - end) > H * 0.45 && !tabular(rowsIn(a[0], a[2], Math.min(end, to), Math.max(end, to)), a[2] - a[0])) || caps.some(o => o !== c && o.box[1] > Math.min(a[1], to) && o.box[3] < Math.max(a[3], to) && figAlong(o.box, a, 0) > 0)) break;
       same.push(p); end = to;
     }
     if (same.length < 2) continue;
     const t = { box: same.map(p => p.box).reduce(figUnion), table: true };
+    // (Its rules only at its head, and rows on down the page: all of them.)
+    if (list === after && t.box[3] - t.box[1] < H * 0.12) {
+      const stop = Math.min(H, ...caps.filter(o => o !== c && o.box[1] > t.box[3]).map(o => o.box[1])), rows = [];
+      for (const q of rowsIn(a[0], a[2], t.box[3], stop)) { if (q.y - (rows.length ? rows[rows.length - 1].y : t.box[3]) > q.h * 4) break; rows.push(q); }
+      if (tabular(rows, a[2] - a[0])) t.box = rows.reduce((b, q) => q.runs.reduce((s, o) => figUnion(s, o.box), b), t.box);
+    }
     t.art = t.box.slice();
     parts.filter(p => figHit(p.box, t.box)).forEach(p => parts.splice(parts.indexOf(p), 1));
     parts.push(t);
@@ -194,10 +254,36 @@ async function findFigures(doc, n, turn) {
     }
     if (sum) grow(sum);
   }
+  // Labels further off, beside a figure or between it and its caption: its
+  // own, if they aren't in line with running text, or nearer something else.
+  const texty = q => solid.some(s => !s.cap && !s.head && ((Math.abs(s.box[0] - q.box[0]) < s.h * 2.2 && Math.min(Math.abs(s.box[1] - q.box[3]), Math.abs(q.box[1] - s.box[3])) < s.h * 3)
+    || (Math.abs(s.y - q.y) < s.h * 0.5 && -figAlong(s.box, q.box, 0) < s.h * 2)));
+  // (Nor a line at the top of the page that could be its running head.)
+  const first = Math.min(H * (heads.some(q => q.y < H / 2) ? 0.07 : 0.12), ...runs.filter(q => q.flat && !q.head).map(q => q.y)) + 12;
+  const apart = (a, b) => Math.hypot(Math.max(0, -figAlong(a, b, 0)), Math.max(0, -figAlong(a, b, 1)));
+  for (let round = 0, go = true; go && round < 4; round++) {
+    go = false;
+    for (const p of parts) {
+      if (p.table || p.art[2] - p.art[0] < 44 || p.art[3] - p.art[1] < 32) continue;
+      const cap = caps.filter(c => !c.table && apart(p.box, c.box) < 60).sort((a, b) => apart(p.box, a.box) - apart(p.box, b.box))[0];
+      if (!cap) continue;
+      for (const q of labels) {
+        const b = q.box, d = apart(p.box, b), beside = figAlong(p.box, b, 1) > (b[3] - b[1]) * 0.5, over = figAlong(p.box, b, 0) > (b[2] - b[0]) * 0.5;
+        if (d <= 0 || d > 34 || q.text.length > 40 || !(beside || over) || q.y <= first || texty(q)) continue;
+        // (Within its caption's width, or as far out as its own drawing.)
+        if (beside && (b[0] < Math.min(p.box[0], cap.box[0]) - 34 || b[2] > Math.max(p.box[2], cap.box[2]) + 34)) continue;
+        if (parts.some(o => o !== p && apart(o.box, b) < d) || caps.some(o => o !== cap && apart(o.box, b) < d)) continue;
+        const u = figUnion(p.box, b);
+        if (blocked(u, p.box)) continue;
+        p.box = u; go = true;
+      }
+      if (go) grow(p);
+    }
+  }
   const out = [];
   for (const p of parts) {
     const w = p.art[2] - p.art[0], h = p.art[3] - p.art[1];
-    if (w < 44 || h < 32 || (p.box[2] - p.box[0]) * (p.box[3] - p.box[1]) > W * H * (runs.length ? 0.8 : 0.5)) continue;
+    if (w < 44 || h < 32 || (p.box[2] - p.box[0]) * (p.box[3] - p.box[1]) > W * H * (p.table ? 0.95 : runs.length ? 0.8 : 0.5)) continue;
     // Its caption: the nearest, under it, over it or beside it.
     let cap = null, best = 60;
     for (const c of caps) {
@@ -217,6 +303,9 @@ async function findFigures(doc, n, turn) {
     if (cap && figAlong(p.box, cap.box, 0) > 0 && figAlong(p.box, cap.box, 1) > 0) {
       if (p.box[1] < cap.box[1]) p.box[3] = Math.min(p.box[3], cap.box[1] - 1); else p.box[1] = Math.max(p.box[1], cap.box[3] + 1);
     }
+    // (Nor a running head.)
+    for (const q of heads) if (figAlong(p.box, q.box, 0) > 0 && figAlong(p.box, q.box, 1) > 0) { if (q.y < H / 2) p.box[1] = Math.max(p.box[1], q.box[3] + 1); else p.box[3] = Math.min(p.box[3], q.box[1] - 1); }
+    if (p.box[3] - p.box[1] < 24) continue;
     const part = b => [b[0] / W, b[1] / H, b[2] / W, b[3] / H];
     out.push({ box: part(p.box), cap: cap ? part(cap.box) : null });
   }
