@@ -4242,6 +4242,7 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .cc-sp { flex: 1; }
 .cc-ib { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--accent); cursor: pointer; }
 .cc-wait { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.cc-nt + .cc-wait, .cc-nt + .cc-m { margin-top: 8px; }
 .cc-spin { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: cc-spin .8s linear infinite; flex: none; }
 @keyframes cc-spin { to { transform: rotate(360deg); } }
 .cc-lit { position: fixed; z-index: 61; pointer-events: none; border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, transparent); }

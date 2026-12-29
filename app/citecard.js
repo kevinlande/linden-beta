@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-29.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-29.07';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -175,7 +175,7 @@ function ccCiteList(text) {
     // (Its names, less words before them that aren't ("However, Smith"),
     // and not part of a longer word.)
     const names = w && !(w.index > 0 && /\p{L}/u.test(before[w.index - 1])) ? [...w[1].matchAll(new RegExp(CC_NAME, 'gu'))] : [];
-    while (names.length > 1 && ccStopName(names[0][0])) names.shift();
+    while (names.length > 1 && (ccStopName(names[0][0]) || /^\p{Lu}\p{Ll}{4,}ly$/u.test(names[0][0]))) names.shift();
     if (names.length && !ccStopName(names[0][0])) {
       const at = w.index + names[0].index;
       // (Not a running head's journal and volume, "Synthese (2015) 192:", or a notice, "\u00a9 Springer 2015".)
@@ -258,50 +258,222 @@ function ccListHead(layer) {
   (CC.heads = CC.heads || new WeakMap()).set(layer, { lines, head });
   return head;
 }
-// A line in the list: on a page after the one it starts on; on that one,
-// below its heading in its column, or in a column to its right.
-function ccInList(layer, L) {
-  const page = ccPageOf(layer);
-  if (!V.endPage || page < V.endPage) return false;
-  if (page > V.endPage) return true;
-  const h = ccListHead(layer);
+// Below the list's heading, on the page it starts on: in its column, or one
+// to its right. (With no heading there, or on a later page, anywhere.)
+function ccBelowHead(layer, L) {
+  const h = ccPageOf(layer) === V.endPage && ccListHead(layer);
   if (!h || !L) return true;
+  // (A short line beside a heading in the middle: of the column under it.)
+  if (L.t >= h.t && !ccSameCol(L, h) && ccLines(layer).some(M => M.t > h.t && ccSameCol(M, h) && M.r - M.l > (L.r - L.l) && ccSameCol(M, L))) return true;
   return (ccSameCol(L, h) && L.t >= h.t) || L.l > h.l + 30 && !ccSameCol(L, h) && L.l > h.r;
 }
-// The entry in the reference list under a point: its line, then up to
-// where the entry starts and down to where the next does (by the hanging
-// indent; with none, by "[12]" or "Name, I." starting a line after one
-// ending in a full stop).
+// A line in the list: part of one of its entries.
+const ccInList = (layer, L) => !!(V.endPage && ccPageOf(layer) >= V.endPage && ccEntries(layer).of.has(L));
+// (How an entry starts: "Smith, J.", "Smith JA,", "J. A. Smith", or a dash,
+// or a stop, for the same authors again.)
+const CC_FIRST = /^(?:(?:van|von|de|der|den|del|della|da|di|du|la|le)\s+)*(?:\p{Lu}[\p{L}'\u2019-]+(?:\s+\p{Lu}[\p{L}'\u2019-]+)?,?\s+(?:\p{Lu}\.|\p{Lu}{1,3}(?=[\s,.(]))|(?:\p{Lu}\.[\s-]*){1,3}\p{Lu}[\p{L}'\u2019-]+)/u;
+const CC_AGAIN = /^\s*(?:[\u2014\u2013_-]{2,}|[\u2014\u2013]|[.,](?=\s*(?:\(?(?:1[5-9]|20)\d\d|[\u201c"\u2018]|Forthcoming)))\s*[.,]?\s*/u;
+const CC_NUMBERED = /^\s*(?:\[(\d{1,3})\]\s*(?=\S)|(\d{1,3})(?:\.\s*(?=\S)|\s+(?=\p{Lu}\p{L}|\p{Lu}\.|(?:van|von|de|der|den|del|di|du|la|le)\s)))/u;
+const CC_YEARISH = /\b(?:1[5-9]|20)\d\d[a-z]?\b|\b(?:forthcoming|in press|n\.\s?d\.)/i;
+function ccEntryOk(text, numbered) {
+  const s = numbered ? text.replace(CC_NUMBERED, '') : text;
+  if (s.length < 20 || s.length > 1300 || !(CC_YEARISH.test(s) || /\b10\.\d{4,9}\/\S/.test(s))) return false;
+  const first = CC_FIRST.test(s) || CC_ENTRY_START.test(s);
+  if (first && ccStopName(s.split(/[\s,]/)[0])) return false;
+  return numbered ? first || s.length > 40 : first || CC_AGAIN.test(s) || refLike(s, 0);
+}
+// A page's part of the reference list, as its entries, in reading order:
+// its lines in columns (two, or three), and each column cut where an entry
+// starts: at its number ("[12]", "12."), by the hanging indent (or its
+// opposite, first lines set in), or else by the space above it or how it
+// begins. What isn't an entry (the text above the list, a figure's words,
+// what comes after it) is left out.
+function ccEntries(layer) {
+  const base = ccLines(layer), got = CC.ents && CC.ents.get(layer);
+  if (got && got.base === base && got.end === V.endPage) return got;
+  const res = { base, end: V.endPage, list: [], of: new Map(), lead: null };
+  (CC.ents = CC.ents || new WeakMap()).set(layer, res);
+  const H = layer.getBoundingClientRect().height;
+  let lines = base.filter(L => ccBelowHead(layer, L) && !CC_HEAD.test(L.text) && !CC_FOOT_JUNK.test(L.text) && L.b > H * 0.05 && L.t < H * 0.96).map(L => ({ l: L.l, r: L.r, t: L.t, b: L.b, text: L.text, src: [L] }));
+  // (A number set apart from its entry: one line with it.)
+  lines.filter(L => /^\[?\d{1,3}[\].]?$/.test(L.text)).forEach(n => {
+    const m = lines.filter(L => L !== n && Math.abs(L.t + L.b - n.t - n.b) < (n.b - n.t) * 1.2 && L.l >= n.r - 2 && L.l - n.r < 45).sort((a, b) => a.l - b.l)[0];
+    if (!m) return;
+    m.text = n.text.replace(/^(\d+)$/, '$1.') + ' ' + m.text; m.l = n.l; m.src.unshift(...n.src);
+    lines = lines.filter(L => L !== n);
+  });
+  // (Not a running head, set apart at the top.)
+  const tops = lines.slice().sort((a, b) => a.t - b.t), gapAt = tops.findIndex((L, i) => i && L.t - Math.max(...tops.slice(0, i).map(q => q.b)) > (L.b - L.t) * 0.9);
+  if (gapAt > 0 && gapAt < 5 && tops[gapAt - 1].b < H * 0.11) lines = tops.slice(gapAt);
+  if (!lines.length) return res;
+  const wide = lines.map(L => L.r - L.l).sort((a, b) => a - b)[Math.floor(lines.length * 0.7)];
+  const cols = [];
+  lines.filter(L => L.r - L.l < wide * 1.5 + 20).sort((a, b) => (b.r - b.l) - (a.r - a.l)).forEach(L => {
+    const c = cols.find(c => Math.min(c.r, L.r) - Math.max(c.l, L.l) > 0.6 * (L.r - L.l));
+    if (c) { c.lines.push(L); c.l = Math.min(c.l, L.l); c.r = Math.max(c.r, L.r); } else cols.push({ l: L.l, r: L.r, lines: [L] });
+  });
+  cols.sort((a, b) => a.l - b.l);
+  let last = null;
+  for (const c of cols) {
+    const col = c.lines.sort((a, b) => a.t - b.t), hs = col.map(L => L.b - L.t).sort((a, b) => a - b), h = hs[hs.length >> 1];
+    const minL = Math.min(...col.map(L => L.l)), edge = Math.max(3, h * 0.3), flush = L => L.l <= minL + edge, inset = L => !flush(L) && L.l < minL + 70;
+    // (Numbers that run on, each one more than the last.)
+    const nums = col.map(L => { const m = CC_NUMBERED.exec(L.text); return m ? +(m[1] || m[2]) : 0; }), run = new Set();
+    // (The longest such run: not the steps of a method above it, 1 and 2.)
+    nums.forEach((n, j) => {
+      if (!n || run.has(j)) return;
+      const go = [j];
+      let prev = n;
+      nums.forEach((q, k) => { if (k > j && q > prev && q <= prev + 2) { go.push(k); prev = q; } });
+      if (go.length > run.size) { run.clear(); go.forEach(k => run.add(k)); }
+    });
+    const numbered = run.size >= 3 || (run.size === 2 && col.length < 14);
+    const looks = L => (CC_FIRST.test(L.text) || CC_ENTRY_START.test(L.text)) && !ccStopName(L.text.split(/[\s,]/)[0]);
+    const fl = col.filter(flush), ins = col.filter(inset), hanging = ins.length >= Math.max(2, col.length * 0.2);
+    // (First lines set in, the rest flush.)
+    const turned = hanging && ins.length >= 3 && ins.filter(looks).length > ins.length * 0.6 && fl.filter(looks).length < fl.length * 0.4;
+    const gaps = col.slice(1).map((L, j) => L.t - col[j].b).filter(g => g > -h).sort((p, q) => p - q), g0 = gaps.length ? gaps[gaps.length >> 2] : 0;
+    const starts = j => {
+      const L = col[j];
+      if (numbered) return run.has(j);
+      if (turned) return inset(L) && looks(L);
+      if (hanging) return flush(L) || (CC_AGAIN.test(L.text) && /[.\d\])]\s*$/.test(col[j - 1].text));
+      return (j > 0 && /\.\s*$|\d$/.test(col[j - 1].text) && looks(L)) || (j === 0 && looks(L)) || (j > 0 && L.t - col[j - 1].b > g0 + h * 0.3);
+    };
+    const parts = [];
+    col.forEach((L, j) => {
+      const far = j > 0 && L.t - col[j - 1].b > Math.max(h * 1.6, g0 + h * 1.2), p = parts[parts.length - 1];
+      if (starts(j)) parts.push({ lines: [L], n: nums[j] && numbered ? nums[j] : 0 });
+      else if (!p || far || p.lines.length > 14) parts.push({ lines: [L], lead: !j });
+      else p.lines.push(L);
+    });
+    parts.forEach(p => { p.text = p.lines.map(L => L.text).join(' ').replace(/-\s+(?=\p{Ll})/gu, '').replace(/\s+/g, ' ').trim(); if (p.n) p.text = p.text.replace(/^(\d+)\s+/, '$1. '); p.ok = !p.lead && ccEntryOk(p.text, !!p.n); });
+    const ok = parts.filter(p => p.ok), rest = parts.filter(p => !p.ok && !p.lead);
+    if (!ok.length || (!numbered && ok.length < rest.length * 0.6)) { last = null; continue; }
+    // (Among entries set as they are, one that only begins otherwise -- a
+    // company's, say -- is one too.)
+    if (hanging || numbered) rest.filter(p => p.lines.length < 9 && /^[^\p{Ll}]/u.test(p.text) && /^.{4,220}?\b(?:1[5-9]|20)\d\d\b/.test(p.text) && p.text.length > 30).forEach(p => { p.ok = true; });
+    ok.splice(0, ok.length, ...parts.filter(p => p.ok));
+    // (Its last, cut off by the column's end before its year.)
+    const end = parts[parts.length - 1];
+    if (!end.ok && !end.lead && (end.n || looks(end.lines[0])) && end.lines.length < 6 && !CC_YEARISH.test(end.text)) { end.ok = end.cut = true; ok.push(end); }
+    // (What's above the column's first entry: the end of the one before.)
+    const lead = parts[0].lead && parts[0].lines.length < 9 ? parts[0] : null;
+    if (lead && last) { last.lines.push(...lead.lines); last.text = (last.text + ' ' + lead.text).replace(/-\s+(?=\p{Ll})/gu, ''); last.cut = false; }
+    else if (lead && !res.list.length) res.lead = lead;
+    for (const p of ok) {
+      // (The same authors again: their names, from the entry above.)
+      const again = CC_AGAIN.exec(p.text), up = res.list[res.list.length - 1];
+      p.who = again ? (up && up.who) || '' : (/^(.{3,300}?)[\s,.(]*(?=\(?(?:1[5-9]|20)\d\d|[\u201c"\u2018]|forthcoming)/iu.exec(p.text.replace(CC_NUMBERED, '')) || [])[1] || '';
+      p.again = again ? again[0].length : 0;
+      res.list.push(p);
+    }
+    last = ok[ok.length - 1] === parts[parts.length - 1] ? ok[ok.length - 1] : null;
+  }
+  res.open = !!last;
+  const put = p => p.lines.forEach(L => L.src.forEach(s => res.of.set(s, p)));
+  res.list.forEach(put);
+  if (res.lead) put(res.lead);
+  return res;
+}
+const ccLayerOf = (layer, n) => { const box = layer.closest('.pdfViewer'); return box && box.querySelector(`.page[data-page-number="${n}"] .textLayer`); };
+// The entry in the reference list under a point, whole: with its first or
+// last lines on the page before or after, if that's drawn.
 function ccEntryAt(hit, x, y) {
   const page = ccPageOf(hit.layer);
   if (!V.endPage || page < V.endPage) return null;
   const pr = hit.layer.getBoundingClientRect(), lines = ccLines(hit.layer), px = x - pr.left, py = y - pr.top;
-  const me = lines.find(L => py >= L.t - 1 && py <= L.b + 1 && px >= L.l - 2 && px <= L.r + 2);
-  if (!me || !ccInList(hit.layer, me)) return null;
-  // (Its column: the lines mostly over and under it, not the other
-  // column's, nor a line across both.)
-  const col = lines.filter(L => L === me || (ccSameCol(L, me) && L.r - L.l < (me.r - me.l) * 1.6 + 40 && ccInList(hit.layer, L) && !CC_HEAD.test(L.text))).sort((a, b) => a.t - b.t);
-  // (A hanging indent: a fair share of the lines set in, not one stray
-  // line. Without one, a space above a line wider than the lines' own
-  // spacing also starts an entry.)
-  const minL = Math.min(...col.map(L => L.l)), inset = col.filter(L => L.l > minL + 6 && L.l < minL + 60).length;
-  const hanging = inset >= Math.max(2, col.length * 0.2);
-  const gaps = col.slice(1).map((L, j) => L.t - col[j].b).filter(g => g > -2).sort((p, q) => p - q), g0 = gaps.length ? gaps[gaps.length >> 2] : 0;
-  const startsAt = j => {
-    const L = col[j];
-    if (hanging) return L.l <= minL + 3;
-    return /^\s*(\[\d+\]|\d+\.)\s/.test(L.text) || (j > 0 && /\.\s*$/.test(col[j - 1].text) && CC_ENTRY_START.test(L.text)) ||
-      (j > 0 && L.t - col[j - 1].b > g0 + (L.b - L.t) * 0.3);
-  };
-  let a = col.indexOf(me), b = a;
-  const near = j => col[j].t - col[j - 1].b < (col[j].b - col[j].t) * 1.5;
-  while (a > 0 && !startsAt(a) && near(a) && b - a < 8) a--;
-  while (b + 1 < col.length && !startsAt(b + 1) && b - a < 8 && near(b + 1)) b++;
-  const part = col.slice(a, b + 1);
-  const text = part.map(L => L.text).join(' ').replace(/-\s+(?=\p{Ll})/gu, '').replace(/\s+/g, ' ').trim();
-  if (!refLike(text, page)) return null;
-  return { kind: 'entry', key: 'E:' + page + ':' + Math.round(part[0].t), text, page,
-    rects: part.map(L => new DOMRect(pr.left + L.l, pr.top + L.t, L.r - L.l, L.b - L.t)) };
+  const me = (hit.node && lines.find(L => L.runs.some(u => u.node === hit.node))) || lines.find(L => py >= L.t - 1 && py <= L.b + 1 && px >= L.l - 2 && px <= L.r + 2);
+  // (Between two words or lines of an entry: on it.)
+  const E = ccEntries(hit.layer), on = q => py >= q.lines[0].t && q.lines.some((L, i) => px >= L.l - 2 && px <= L.r + 2 && py >= L.t - 1 && py <= Math.max(L.b, q.lines[i + 1] && q.lines[i + 1].t - L.b < L.b - L.t ? q.lines[i + 1].t : 0) + 1);
+  const p = me ? E.of.get(me) : E.list.find(on);
+  if (!p) return null;
+  let text = p.text, who = p.who, again = p.again;
+  const near = n => { const l = n >= V.endPage && ccLayerOf(hit.layer, n); return l && l.childElementCount ? ccEntries(l) : null; };
+  if (p === E.lead) {
+    const up = near(page - 1);
+    if (up && up.open && up.list.length) { const q = up.list[up.list.length - 1]; text = q.text + ' ' + text; who = q.who; again = q.again; }
+    else if (!refLike(text, page)) return null;
+  } else if (E.open && p === E.list[E.list.length - 1]) {
+    const down = near(page + 1);
+    if (down && down.lead) text += ' ' + down.lead.text;
+  }
+  text = text.replace(/-\s+(?=\p{Ll})/gu, '');
+  if (again && who) text = who + '. ' + text.slice(again);
+  if (p.cut && !CC_YEARISH.test(text)) return null;
+  return { kind: 'entry', key: 'E:' + page + ':' + Math.round(p.lines[0].t) + ':' + Math.round(p.lines[0].l), text, page,
+    rects: p.lines.map(L => new DOMRect(pr.left + L.l, pr.top + L.t, L.r - L.l, L.b - L.t)) };
+}
+// The reference list's entries by number, if it's a numbered one (read from
+// its pages' text, once): number -> { page, text }.
+function ccNums() {
+  const doc = V.doc;
+  if (!doc) return null;
+  const from = V.endPage || 0;
+  if (CC.nl && CC.nl.doc === doc && CC.nl.from === from) return CC.nl.map;
+  const nl = CC.nl = { doc, from, map: null };
+  if (from) ccRefPages().then(list => {
+    let whole = '';
+    const marks = list.map(({ n, text }) => { const at = whole.length; whole += text + ' '; return { n, at }; });
+    let best = [];
+    for (const mk of [n => '\\[' + n + '\\]\\s*(?=\\S)', n => '(?:^|[^\\d\\u2013-]\\s|[.)\\]\\d]\\s)' + n + '\\.\\s+(?=[\\p{L}\\u201c"])', n => '(?:^|[.)\\]\\d]\\s|\\p{L}\\s)' + n + '\\s+(?=\\p{Lu}[\\p{L}\'\\u2019-]+,?\\s+\\p{Lu})']) {
+      for (const one of [...whole.matchAll(new RegExp(mk(1), 'gu'))].slice(0, 12)) {
+        const run = [one];
+        for (let n = 2; n < 1000; n++) {
+          const re = new RegExp(mk(n), 'gu');
+          re.lastIndex = run[n - 2].index + run[n - 2][0].length + 15;
+          const m = re.exec(whole);
+          if (!m || m.index - run[n - 2].index > 1500) break;
+          run.push(m);
+        }
+        if (run.length > best.length) best = run;
+      }
+    }
+    if (best.length < 5) return;
+    const map = new Map();
+    best.forEach((m, i) => {
+      const at = m.index + m[0].length, text = ccUntag(whole.slice(at, i + 1 < best.length ? best[i + 1].index : at + 400)).replace(/-\s+(?=\p{Ll})/gu, '');
+      map.set(i + 1, { page: marks.reduce((a, q) => (q.at <= m.index ? q.n : a), marks[0].n), text });
+    });
+    // (A list of references, not numbered sections or notes.)
+    const good = [...map.values()].filter(v => ccEntryOk(v.text, true)).length;
+    if (good >= map.size * 0.6) nl.map = map;
+  }).catch(() => {});
+  return null;
+}
+// "3", "3, 5-7": the numbers, the one at a place in it first.
+function ccNumList(s, pos) {
+  const out = [];
+  let first = 0;
+  for (const m of s.matchAll(/(\d{1,3})(?:\s*[\u2013\u2014\u2010\u2011-]\s*(\d{1,3}))?/g)) {
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    if (pos >= m.index && pos <= m.index + m[0].length) first = m[2] && pos >= m.index + m[0].length - m[2].length ? b : a;
+    for (let n = a; n <= b && n - a < 12; n++) if (!out.includes(n)) out.push(n);
+  }
+  const i = Math.max(0, out.indexOf(first));
+  return out.slice(i).concat(out.slice(0, i)).slice(0, 12);
+}
+// A number that cites the list, under the pointer: "[12]", "[3, 5-7]", or
+// raised, with none of the paper's notes having it.
+function ccNumAt(hit) {
+  const map = ccNums();
+  if (!map) return null;
+  const page = ccPageOf(hit.layer), win = ccWindow(hit);
+  const mk = (nums, rects) => (nums.length && nums.every(n => map.has(n)) && rects.length ? { kind: 'num', nums, page, key: 'R:' + page + ':' + nums.slice().sort((a, b) => a - b).join() + ':' + Math.round(rects[0].top) + ':' + Math.round(rects[0].left), rects } : null);
+  if (win) for (const m of win.text.matchAll(/\[\s*\d{1,3}(?:\s*[,;\u2013\u2014\u2010\u2011-]\s*\d{1,3})*\s*\]/g)) {
+    if (win.pos >= m.index && win.pos < m.index + m[0].length) return mk(ccNumList(m[0], win.pos - m.index), ccRects(win, m.index, m.index + m[0].length));
+  }
+  const d = hit.node.data;
+  if (!/^\s*[,\u2013-]?\s*\d{1,3}(?:\s*[,\u2013\u2014-]\s*\d{1,3})*\s*,?\s*$/.test(d)) return null;
+  const line = ccLines(hit.layer).find(L => L.runs.some(u => u.node === hit.node)), i = line ? line.runs.findIndex(u => u.node === hit.node) : -1;
+  if (i < 1) return null;
+  const me = line.runs[i], pv = line.runs[i - 1], lh = line.b - line.t;
+  // (Raised, and not a power, a unit's or a statistic's: "cm2", "R2", "10-3".)
+  if (me.b - me.t > lh * 0.85 || me.b > line.b - lh * 0.12 || me.l - pv.r > lh * 0.6) return null;
+  if (/(?:^|[\s(])(?:[a-zA-Z\u0370-\u03ff]|mm|cm|km|deg|ms|Hz|cd)\s*$|\d\s*$/u.test(pv.node.data)) return null;
+  const r = document.createRange();
+  r.selectNodeContents(hit.node);
+  return mk(ccNumList(d, hit.off), [r.getBoundingClientRect()]);
 }
 // A citation in a footnote, in full ("Descartes, Philosophical Works, ed.
 // Haldane and Ross (New York: Dover, 1955), vol. 1, p. 8"): the footnote
@@ -689,6 +861,21 @@ function ccLinkDest(a) {
   if (s.startsWith('[')) { try { const d = JSON.parse(s); return Array.isArray(d) ? d : null; } catch (err) { return null; } }
   return s;
 }
+// The entry a link in the reference list is on, with its address on the web.
+function ccLinkEntry(a, x, y) {
+  if (!V.endPage || ccPageOf(a) < V.endPage) return null;
+  const layer = a.closest('.page').querySelector('.textLayer'), t = layer && layer.childElementCount ? ccEntryAt(ccSpanAt(x, y) || { layer, node: null }, x, y) : null;
+  if (!t) return null;
+  const h = a.getAttribute('href') || '';
+  if (/^https?:/i.test(h)) {
+    t.web = a.href;
+    // (A DOI's link finds it surest.)
+    let doi = '';
+    try { doi = (/\b(10\.\d{4,9}\/[^\s"<>?#&]+)/.exec(decodeURIComponent(h)) || [])[1] || ''; } catch (err) { /* none */ }
+    if (doi && !/\b10\.\d{4,9}\/\S/.test(t.text)) t.text += ' https://doi.org/' + doi;
+  }
+  return t;
+}
 // What's under the pointer: a link to the list, an entry in it, or a
 // citation in the text.
 function ccTargetAt(x, y) {
@@ -696,12 +883,19 @@ function ccTargetAt(x, y) {
   if (!top || !top.closest('#vPages, #vPeekPages')) return null;
   const a = top.closest('.annotationLayer a');
   if (a) {
+    // (A link in the reference list -- its DOI, or the whole entry -- is on
+    // the entry: its card, with the link in it.)
+    const t = ccLinkEntry(a, x, y);
+    if (t) return t;
     const dest = ccLinkDest(a);
     return dest ? { kind: 'link', key: 'L:' + a.getAttribute('href') + ':' + ccPageOf(a), dest, a, page: ccPageOf(a), rects: [...a.getClientRects()] } : null;
   }
   const hit = ccSpanAt(x, y);
-  if (!hit) return null;
-  const num = ccNoteNumAt(hit);
+  if (!hit) {
+    const layer = V.endPage && ccPageOf(top) >= V.endPage && top.closest('.page').querySelector('.textLayer');
+    return layer && layer.childElementCount ? ccEntryAt({ layer, node: null }, x, y) : null;
+  }
+  const num = ccNoteNumAt(hit) || (V.endPage && !ccInList(hit.layer, ccLines(hit.layer).find(L => L.runs.some(u => u.node === hit.node))) ? ccNumAt(hit) : null);
   if (num) return num;
   const entry = ccEntryAt(hit, x, y) || ccNoteAt(hit, x, y);
   if (entry) return entry;
@@ -717,14 +911,14 @@ function ccTargetAt(x, y) {
 
 /* ---- the works it could be */
 // The paper's reference list from OpenAlex (as Related has it): asked
-// once, waited for a while.
+// once, waited for a moment (the entry's own words are looked up instead).
 async function ccRefs() {
   const e = infoEntry();
   if (!e) return null;
   const st = relState(e);
   if (!st.refs && !st.errs.refs && !isOffline()) {
     if (!st.busy) relFetch(e, st).catch(() => {});
-    for (let i = 0; i < 60 && (st.busy || st.work === undefined) && !st.refs && !st.errs.work; i++) await ccSleep(250);
+    for (let i = 0; i < 10 && (st.busy || st.work === undefined) && !st.refs && !st.errs.work; i++) await ccSleep(250);
   }
   return st.refs || null;
 }
@@ -788,7 +982,7 @@ async function ccEntryFor(fam, year, near, ini, letter, who) {
   // entry is, with the initials cited, and the co-authors.)
   const look = (n, text, strict, pageAt) => {
     const fold = srchFold(text);
-    let best = null;
+    let best = null, second = null;
     const add = (f, names, starts) => {
       const given = (/^[^\s,]+\s*,?\s*([^,(&\d]{1,40})/.exec(names) || ['', ''])[1].replace(/\s+and\s.*$/, '');
       const fit = (starts ? 100 : 0) + (ini ? ccIniFit(ini, given) * 10 : 0) + ccWhoFit(who, names);
@@ -797,7 +991,17 @@ async function ccEntryFor(fam, year, near, ini, letter, who) {
     for (const m of fold.matchAll(re)) {
       const at = m.index + m[1].length;
       // (Not a co-author's name: "Jones, A., & Smith, B.")
-      if (/(&|\band|,)\s*$/.test(fold.slice(Math.max(0, at - 8), at))) continue;
+      if (/(&|\band|,)\s*$/.test(fold.slice(Math.max(0, at - 8), at))) {
+        // (But with no entry of its own, it may be a name whose first was cut
+        // off, "[Brey &] Shutts, 2015": the entry it's in.)
+        const ahead = text.slice(at, at + 160), y2 = /(?:^|\D)((?:1[5-9]|20)\d\d)/.exec(ahead);
+        if (strict || second || !y2 || y2[1] !== year) continue;
+        const from2 = Math.max(0, at - 220), nxs = [...text.slice(from2, at).matchAll(new RegExp(CC_NEXT_ENTRY.source, 'gu'))].pop();
+        if (!nxs) continue;
+        const s2 = from2 + nxs.index + nxs[0].length, whole = text.slice(s2, s2 + 1000), yAt = at - s2 + y2.index + y2[0].length, e2 = CC_NEXT_ENTRY.exec(whole.slice(yAt));
+        second = { page: pageAt ? pageAt(s2) : n, text: tidyWords(whole.slice(0, e2 ? yAt + e2.index + e2[0].length : yAt + 250)), first: true };
+        continue;
+      }
       // (Off the list's pages: only as an entry starts, "Zizzo, D. J.",
       // not a citation in the text, "Zizzo, 2010".)
       if (strict && !/^,\s*(?:\p{Lu}\.|\p{Lu}\p{Ll}+\s+(?!&|and\b))/u.test(text.slice(at + fam.length - 1).replace(/^[^,\s]*/, ''))) continue;
@@ -826,7 +1030,7 @@ async function ccEntryFor(fam, year, near, ini, letter, who) {
         add({ page: pageAt ? pageAt(at + from + open) : n, text: tidyWords(names + ' ' + part.slice(open, Math.min(end, open + 400))), bare: part.slice(open, open + 24).trim() }, names, starts);
       }
     }
-    return best;
+    return best || second;
   };
   const list = await ccRefPages();
   // (The list as one text: an entry, or the works of one name, can run
@@ -1063,6 +1267,7 @@ const ccIcon = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${CC_
 const ccBtn = (act, icon, label, primary) => `<button type="button" class="btn${primary ? ' primary' : ''}" data-cc="${act}">${ccIcon(icon)}<span>${label}</span></button>`;
 // Where the work is cited from, as the card's buttons go there.
 function ccGoButtons(t) {
+  if (t.web) return ccBtn('web', 'go', 'Open link');
   if (ccHeadText(t)) return '';
   if (t.kind === 'link' && t.where) return ccBtn('go', 'go', 'Go to reference') + (handheld() ? '' : ccBtn('peek', 'peek', 'Show in split screen'));
   if (t.kind === 'cite' && t.entry) return ccBtn('ref', 'go', 'Go to reference') + (handheld() ? '' : ccBtn('refpeek', 'peek', 'Show in split screen'));
@@ -1070,13 +1275,17 @@ function ccGoButtons(t) {
   if (t.kind === 'note' && t.notePage !== t.page) return ccBtn('note', 'go', 'Go to note');
   return '';
 }
+// The entry as printed, for a card with no work to show (yet, or at all).
+const ccPrinted = t => { const s = t.kind === 'note' ? '' : t.entry ? t.entry.text : t.text; return s ? `<p class="cc-nt">${esc(s.length > 420 ? s.slice(0, 420) + '\u2026' : s)}</p>` : ''; };
 // The note (or the reference list's entry) shown above the work's card:
 // its words, or none.
-const ccHeadText = t => (t.note ? t.note.text : t.kind === 'link' && ccIsRef(t.where) && t.text ? t.text : '');
+const ccNumEnt = t => (t.kind === 'num' && CC.list[CC.at] && CC.list[CC.at].num ? CC.list[CC.at] : null);
+const ccHeadText = t => (t.note ? t.note.text : t.kind === 'num' ? (ccNumEnt(t) || { ent: { text: '' } }).ent.text : t.kind === 'link' && ccIsRef(t.where) && t.text ? t.text : '');
 function ccHead(t, c) {
   const text = ccHeadText(t);
   if (!text) return '';
-  const note = t.note, n = note ? note.n : ccLinkNum(t), page = note ? note.page : t.where.page;
+  const note = t.note, num = ccNumEnt(t), n = note ? note.n : num ? num.num : ccLinkNum(t), page = note ? note.page : num ? num.ent.page : t.where.page;
+  const pager = num && CC.list.length > 1 ? ccPager() : '';
   const label = note ? 'Note ' + n : 'Reference' + (n ? ' ' + n : '');
   const where = page === t.page ? 'this page' : (note && note.end ? 'Notes, page ' : 'page ') + page;
   // (The part citing the work shown below, underlined.)
@@ -1084,12 +1293,13 @@ function ccHead(t, c) {
   const words = at < 0 ? esc(text) : esc(text.slice(0, at)) + '<mark>' + esc(c.citedAs) + '</mark>' + esc(text.slice(at + c.citedAs.length));
   const long = text.length > 300;
   const what = note ? 'note' : 'reference';
-  return `<div class="cc-bd"><p class="cc-nh">${ccIcon(note ? 'note' : 'list')}<b>${esc(label)}</b> \u00b7 ${esc(where)}</p>` +
+  return `<div class="cc-bd"><p class="cc-nh">${ccIcon(note ? 'note' : 'list')}<b>${esc(label)}</b> \u00b7 ${esc(where)}${pager}</p>` +
     `<p class="cc-nt${long ? (CC.noteOpen ? ' open' : ' clamp') : ''}">${note ? `<span class="cc-nn">${n}</span>` : ''}${words}</p>` +
     (long ? `<button type="button" class="cc-more" data-cc="nall" aria-expanded="${!!CC.noteOpen}">${CC.noteOpen ? 'Less' + ccIcon('up') : 'Show all' + ccIcon('down')}</button>` : '') + `</div>` +
     `<div class="cc-acts">${ccBtn('ngo', 'go', 'Go to ' + what)}${handheld() ? '' : ccBtn('npeek', 'peek', 'Show in split screen')}<span class="cc-sp"></span>` +
     `<button type="button" class="cc-ib" data-cc="ncopy" title="Copy the ${what}" aria-label="Copy the ${what}">${ICON.copy}</button></div>`;
 }
+const ccPager = () => `<span class="cc-pager"><button type="button" data-cc="prev" aria-label="Previous">${ccIcon('l')}</button>${CC.at + 1} of ${CC.list.length}<button type="button" data-cc="next" aria-label="Next">${ccIcon('r')}</button></span>`;
 function ccDraw() {
   const t = CC.t;
   if (!CC.el || !t) return;
@@ -1100,16 +1310,16 @@ function ccDraw() {
   let html;
   if (head && t.note && !ccNoteCount(t.note)) html = '';
   else if (head && CC.list.loading) html = `<div class="cc-bd"><p class="cc-wait"><span class="cc-spin"></span>Looking up the work${t.note && ccNoteCount(t.note) > 1 ? 's' : ''} cited\u2026</p></div>`;
-  else if (CC.list.loading) {
-    html = `<div class="cc-bd"><p class="cc-wait"><span class="cc-spin"></span>Looking up${t.fam ? ' ' + esc(t.who) + ' (' + esc(t.year) + ')' : ''}\u2026</p></div>`;
-  } else if (!c) {
+  else if (CC.list.loading || (c && c.pend)) {
+    html = `<div class="cc-bd">${head ? '' : ccPrinted(t)}<p class="cc-wait"><span class="cc-spin"></span>Looking up${t.fam ? ' ' + esc(t.who) + ' (' + esc(t.year) + ')' : ''}\u2026</p></div>`;
+  } else if (!c || c.none) {
     const why = isOffline() ? 'Offline, and not in your library.' : t.kind === 'cite' ? (t.entry ? 'In the paper\u2019s reference list, but not found in your library or online.' : 'Not in your library or the paper\u2019s reference list.') : 'Not in your library or online.';
-    const text = t.entry ? t.entry.text : t.text;
-    html = `<div class="cc-bd"><p class="cc-kind">Not found</p><p class="cc-m">${why}</p></div>` +
+    const text = c && c.ent ? c.ent.text : t.entry ? t.entry.text : t.text;
+    html = `<div class="cc-bd">${head ? '' : ccPrinted(t)}<p class="cc-m">${why}</p></div>` +
       `<div class="cc-acts">${ccGoButtons(t)}${text ? ccBtn('search', 'search', 'Find\u2026') : ''}</div>`;
   } else {
     const e = c.e;
-    const pager = CC.list.length > 1 ? `<span class="cc-pager"><button type="button" data-cc="prev" aria-label="Previous">${ccIcon('l')}</button>${CC.at + 1} of ${CC.list.length}<button type="button" data-cc="next" aria-label="Next">${ccIcon('r')}</button></span>` : '';
+    const pager = CC.list.length > 1 && t.kind !== 'num' ? ccPager() : '';
     const stars = e ? Math.max(0, Math.min(5, e.rating || 0)) : 0;
     const inIb = !e && ibHas(c), passed = !e && !inIb && ibPassed(c);
     const kind = e ? `<span class="cc-dot"></span>In your library${stars ? ` <span class="cc-stars" aria-label="${stars} stars">${'\u2605'.repeat(stars)}${'\u2606'.repeat(5 - stars)}</span>` : ''}${e.f.read === '1' ? ' \u00b7 Read' : ''}`
@@ -1184,6 +1394,13 @@ async function ccShow(t, pinned) {
     }
     if (!ccIsRef(t.where) && !t.note) { if (CC.el) ccClose(); return; }
   }
+  // (Rested on, not asked for: a word that only looks like a citation, "Press,
+  // 2003", neither in the list nor a work of yours, brings no card.)
+  if (!pinned && t.kind === 'cite' && V.endPage && !t.ini && !/\s/.test(t.who || t.fam) && !ccMine(t.fam, t.year).length && !(ccRefsNow() || []).some(c => c.year === t.year && c.people[0] && ccFam(tsFamily(c.people[0])) === t.fam)) {
+    t.entry = t.entry || await ccEntryFor(t.fam, t.year, t.page, t.ini, t.letter, t.who).catch(() => null);
+    if (my !== CC.seq) return;
+    if (!t.entry) { if (CC.el) ccClose(); return; }
+  }
   CC.t = t; CC.key = t.key; CC.pinned = !!pinned; CC.at = 0; CC.doc = V.doc; CC.noteOpen = false;
   // (Asked for, with a click or tap: its first button takes the focus, given
   // back on closing.)
@@ -1200,6 +1417,14 @@ async function ccShow(t, pinned) {
     CC.el.addEventListener('click', ccClick);
   }
   ccLight(t.rects);
+  if (t.kind === 'num') {
+    // (Each looked up as it's come to.)
+    const map = ccNums();
+    CC.list = t.nums.filter(n => map && map.has(n)).map(n => ({ num: n, ent: map.get(n), pend: true }));
+    if (!CC.list.length) { ccClose(); return; }
+    await ccShowAt(0, my);
+    return;
+  }
   CC.list = []; CC.list.loading = true;
   ccDraw();
   let list = [];
@@ -1231,8 +1456,8 @@ async function ccShow(t, pinned) {
       list = ccDedupe(list);
     }
     else {
-      list = await ccForCite(t);
       if (!t.entry) ccEntryFor(t.fam, t.year, t.page, t.ini, t.letter, t.who).then(en => { if (en && my === CC.seq && CC.t === t) { t.entry = en; ccDraw(); } }).catch(() => {});
+      list = await ccForCite(t);
     }
   } catch (err) { console.warn('A citation\u2019s card:', err); }
   if (my !== CC.seq || !CC.el) return;
@@ -1241,7 +1466,16 @@ async function ccShow(t, pinned) {
 }
 async function ccShowAt(i, my) {
   CC.at = i;
+  if (CC.list[i] && CC.list[i].pend) {
+    const p = CC.list[i], list = CC.list;
+    ccDraw();
+    const got = (await ccForText(p.ent.text).catch(() => []))[0];
+    if (my !== CC.seq || CC.list !== list) return;
+    list[i] = got ? Object.assign({}, got, { num: p.num, ent: p.ent }) : { num: p.num, ent: p.ent, none: true };
+    if (CC.at !== i) return;
+  }
   const c = CC.list[i];
+  if (c && c.none) { ccDraw(); return; }
   // (Your entry's own abstract at once; one looked up after.)
   if (c && c.absText === undefined && c.e && c.e.f.abstract) c.absText = await ccAbstract(c);
   ccDraw();
@@ -1283,6 +1517,9 @@ function ccClick(ev) {
   if (act === 'prev' || act === 'next') { ccShowAt((CC.at + (act === 'next' ? 1 : -1) + CC.list.length) % CC.list.length, CC.seq); return; }
   ccClose();
   if (act === 'ngo' && t.dest) { closePeek(); pushBack(); V.link.goTo(t.dest); }
+  else if (act === 'web' && t.web) window.open(t.web, '_blank', 'noopener');
+  else if (act === 'ngo' && c && c.num) { pushBack(); ccGoToNum(c); }
+  else if (act === 'npeek' && c && c.num) showPeek(null, { page: c.ent.page, top: null }).then(() => { if (PEEK.viewer) ccGoToNum(c, true); });
   else if (act === 'ngo' && t.note) { pushBack(); ccGoToNote(t.note); }
   else if (act === 'npeek' && t.dest) showPeek(t.dest, t.where);
   else if (act === 'npeek' && t.note) ccPeekNote(t.note);
@@ -1299,7 +1536,7 @@ function ccClick(ev) {
   else if (act === 'ib' && c) ibAdd(Object.assign({}, c.from || c, { absText: c.absText || (c.from || c).absText }));
   else if (act === 'ibshow' && c) { const x = ibHas(c); if (x) ibShow(x.id); }
   else if (act === 'ibread' && c) { const x = ibHas(c), ie = x && ibByKey(IB_PRE + x.id); if (ie && ie.files) openPaper(ie, ie.files[0]); }
-  else if (act === 'search') relAddFrom({ search: refQuery(t.entry ? t.entry.text : t.text || '') });
+  else if (act === 'search') relAddFrom({ search: refQuery(c && c.ent ? c.ent.text : t.entry ? t.entry.text : t.text || '') });
 }
 // To a citation's entry: its page, then the entry's first words there,
 // once the page is drawn, scrolled to and lit for a moment.
@@ -1308,6 +1545,11 @@ async function ccGoToEntry(t, peek) {
   const bare = t.entry.bare && t.entry.bare.replace(/\s+/g, ' ').slice(0, 14);
   const has = (lines, j, re) => re.test(srchFold(lines[j].text)) && (lines[j].text + ' ' + ((lines[j + 1] || {}).text || '')).includes(t.year);
   return ccToLine(t.entry.page, peek, lines => (bare && lines.find(L => L.text.replace(/\s+/g, ' ').startsWith(bare))) || lines.find((x, j) => has(lines, j, first)) || lines.find((x, j) => has(lines, j, any)));
+}
+// To a numbered entry: the line its number starts.
+function ccGoToNum(c, peek) {
+  const re = new RegExp('^\\W{0,2}' + c.num + '\\s?(?:[\\].]|$)'), head = srchFold(c.ent.text).replace(/[^a-z]/g, '').slice(0, 8);
+  return ccToLine(c.ent.page, peek, lines => lines.find(L => re.test(L.text) && srchFold(L.text).replace(/[^a-z]/g, '').startsWith(head)) || lines.find(L => srchFold(L.text).replace(/[^a-z]/g, '').startsWith(head)) || lines.find(L => re.test(L.text)));
 }
 // To a note: the line it starts on (its number, then its first words), lit.
 function ccGoToNote(note, peek) {
@@ -1469,6 +1711,17 @@ function ccTapAt(x, y) {
     setTimeout(() => { if (getSelection().isCollapsed) ccTapAt(x, y); }, 0);
   });
 })();
+// A web link in the reference list, clicked or tapped: its entry's card, with
+// Open link in it. (With a key held, or the cards off: the link.)
+document.addEventListener('click', ev => {
+  const a = ev.target.closest && ev.target.closest('#vPages .annotationLayer a, #vPeekPages .annotationLayer a');
+  if (!a || !ev.detail || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || !ccOn() || !V.doc || !ccToolOk() || !/^https?:/i.test(a.getAttribute('href') || '')) return;
+  let t = null;
+  try { t = ccLinkEntry(a, ev.clientX, ev.clientY); } catch (err) { t = null; }
+  if (!t) return;
+  ev.preventDefault(); ev.stopPropagation();
+  ccShow(t, true);
+}, true);
 // A link to the reference list, clicked or tapped: its card, pinned, with
 // the link's choices in it (see linkChoice).
 // A note's number, the same: its note (else the menu, as for other links).

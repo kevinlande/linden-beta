@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-29.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-29.07';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -584,10 +584,22 @@ const refHeading = line => {
   if (/^(?:[A-Z] )+[A-Z]$/.test(t)) t = t.replace(/ /g, '');
   return t.length < 40 && REF_HEAD.test(t);
 };
+// A list with no heading (Nature's, say): lines numbered on, each starting
+// with an author, or many that start as an entry does, and years about.
+function refsBare(lines) {
+  const who = /^(?:\p{Lu}[\p{L}'\u2019-]+,?\s+\p{Lu}(?:\.|\p{Lu}?[,\s])|(?:\p{Lu}\.\s*)+\p{Lu}\p{Ll})/u;
+  let run = 0, last = 0, plain = 0;
+  lines.forEach(l => {
+    const m = /^\s*(?:\[(\d{1,3})\]|(\d{1,3})\.)\s*(.*)$/.exec(l), k = m ? +(m[1] || m[2]) : 0;
+    if (m && who.test(m[3]) && (!last || (k > last && k <= last + 2))) { run++; last = k; }
+    else if (/^\p{Lu}[\p{L}'\u2019-]+,\s*(?:\p{Lu}\.\s*)+/u.test(l)) plain++;
+  });
+  return (run >= 5 || plain >= 8) && lines.filter(l => /\b(?:1[89]|20)\d\d\b/.test(l)).length >= 5;
+}
 const END_PAGES = store.get('endPages', {});
 async function findEndPage(doc) {
   const n = doc.numPages;
-  if (n < 3) return 0;
+  if (n < 2) return 0;
   // The outline, if the PDF has one.
   try {
     const flat = [], walk = list => (list || []).forEach(it => { flat.push(it); walk(it.items); });
@@ -602,17 +614,21 @@ async function findEndPage(doc) {
       }
     }
   } catch (err) { /* the text, then */ }
+  let bare = 0;
   for (let i = Math.max(2, Math.floor(n / 2) + 1); i <= n; i++) {
     let items;
     try { items = (await (await doc.getPage(i)).getTextContent()).items; } catch (err) { continue; }
     let line = '';
+    const lines = [];
     for (const it of items) {
       line += it.str || '';
-      if (it.hasEOL) { if (refHeading(line)) return i; line = ''; }
+      if (it.hasEOL) { if (refHeading(line)) return i; lines.push(line); line = ''; }
     }
     if (refHeading(line)) return i;
+    lines.push(line);
+    if (!bare && refsBare(lines)) bare = i;
   }
-  return 0;
+  return bare;
 }
 // Once the paper is open: its end page (remembered for each PDF), then the
 // page you're on counted again against it.
@@ -620,20 +636,21 @@ async function endPageFor(doc, file) {
   if (!file || !file.id) return;
   notePdfPages(file.id, doc.numPages);
   let at = END_PAGES[file.id];
-  if (at == null) {
+  // (0: none found by an older version, which knew only a heading; -1: none.)
+  if (!at) {
     // (After the pages are drawn: the reading comes first.)
-    await new Promise(r => setTimeout(r, 2500));
+    await new Promise(r => setTimeout(r, 800));
     if (doc !== V.doc) return;
     at = await findEndPage(doc);
     // (Closed meanwhile: looked for again next time.)
     if (doc !== V.doc) return;
     const keys = Object.keys(END_PAGES);
     if (keys.length > 800) keys.slice(0, keys.length - 800).forEach(k => delete END_PAGES[k]);
-    END_PAGES[file.id] = at;
+    END_PAGES[file.id] = at || -1;
     store.set('endPages', END_PAGES);
   }
   if (doc !== V.doc) return;
-  V.endPage = at || 0;
+  V.endPage = Math.max(0, at || 0);
   if (V.viewer) noteProgress(V.viewer.currentPageNumber, V.viewer.pagesCount);
 }
 function saveProgress() {

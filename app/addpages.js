@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/addpages.js'] = '2026-12-29.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/addpages.js'] = '2026-12-29.07';
 /* ------------------------------------------------------------ add pages */
 // From the + in the Pages tab's "All pages" row (a window: what, which of
 // its pages, where), or PDFs dropped among the thumbnails (put in where the
@@ -184,7 +184,7 @@ async function insertPagesPdf(bytes, parts, at, names) {
 // (c: a change, as apChange has it.)
 function apMoveKept(id, k, c) {
   const was = { end: END_PAGES[id], pos: POS[id], prog: PROGRESS[k] };
-  if (END_PAGES[id]) END_PAGES[id] = c.end(END_PAGES[id]);
+  if (END_PAGES[id] > 0) END_PAGES[id] = c.end(END_PAGES[id]);
   if (POS[id]) POS[id] = Object.assign({}, POS[id], { page: c.near(POS[id].page) });
   const x = PROGRESS[k];
   // (Never less read than it was, for having more pages.)
