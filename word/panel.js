@@ -591,9 +591,87 @@
     };
   }
 
+  // The References list as Office Open XML: its content control round whole
+  // paragraphs, each with its hanging indent, titles in italics; in the font
+  // and spacing (at) of the text before it.
+  function refsXml(refs, at = {}) {
+    const x = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const name = at.name ? `<w:rFonts w:ascii="${x(at.name)}" w:hAnsi="${x(at.name)}" w:cs="${x(at.name)}"/>` : '', size = at.size ? `<w:sz w:val="${Math.round(at.size * 2)}"/><w:szCs w:val="${Math.round(at.size * 2)}"/>` : '';
+    const twips = v => Math.max(0, Math.round(v * 20));
+    const gap = at.line ? `<w:spacing w:before="${twips(at.above || 0)}" w:after="${twips(at.below || 0)}" w:line="${twips(at.line)}" w:lineRule="auto"/>` : '';
+    const run = q => `<w:r><w:rPr>${name}${q.i ? '<w:i/>' : ''}${size}</w:rPr><w:t xml:space="preserve">${x(q.t)}</w:t></w:r>`;
+    const paras = refsParts(refs).map(parts => `<w:p><w:pPr>${gap}<w:ind w:left="720" w:hanging="720"/></w:pPr>${parts.map(run).join('')}</w:p>`).join('');
+    return '<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml"><pkg:xmlData><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships></pkg:xmlData></pkg:part>' +
+      '<pkg:part pkg:name="/word/document.xml" pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"><pkg:xmlData><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+      '<w:sdt><w:sdtPr><w:alias w:val="Linden Beta References"/><w:tag w:val="LL:refs"/></w:sdtPr><w:sdtContent>' + paras + '</w:sdtContent></w:sdt></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>';
+  }
+  // (Each entry's runs of text, its spaces single, none at either end.)
+  const refsParts = refs => (refs.length ? refs : [{ parts: [{ t: NO_REFS }] }]).map(r => {
+    const parts = r.parts.map(p => ({ t: p.t.replace(/\s+/g, ' '), i: p.i }));
+    if (parts.length) { parts[0].t = parts[0].t.replace(/^ /, ''); parts[parts.length - 1].t = parts[parts.length - 1].t.replace(/ $/, ''); }
+    return parts.filter(p => p.t);
+  });
   // Word's: content controls tagged "LL:<id>" (and "LL:refs"), the
   // settings in the document's own.
   function wordDoc() {
+    // Word on the web: a control's text changed piece by piece loses its
+    // paragraphs and indents there (seen 2026-12-28), so the list goes in
+    // whole, control and all, in place of the paragraph (target) or of the
+    // list there; then what Word kept is looked at.
+    const onWeb = (() => { try { return Office.context.platform === Office.PlatformType.OfficeOnline; } catch (e) { return false; } })();
+    async function webRefs(refs, find) {
+      let step = 'reading the document';
+      const flat = s => String(s || '').replace(/\s+/g, ' ').trim();
+      try {
+        await Word.run(async ctx => {
+          const body = ctx.document.body, all = body.paragraphs;
+          all.load('items/text');
+          const spot = await find(ctx);
+          const like = 'text,spaceBefore,spaceAfter,lineSpacing,font/name,font/size';
+          const before = spot.first.getPreviousOrNullObject(), top = body.paragraphs.getFirst();
+          before.load(like); top.load(like);
+          await ctx.sync();
+          const m = !before.isNullObject && before.font.name ? before : top;
+          step = 'putting the list in';
+          spot.range.insertOoxml(refsXml(refs, { name: m.font.name, size: m.font.size, above: m.spaceBefore, below: m.spaceAfter, line: m.lineSpacing }), 'Replace');
+          await ctx.sync();
+          step = 'checking the list';
+          const made = ctx.document.contentControls.getByTag('LL:refs'), now = body.paragraphs;
+          made.load('items/text'); now.load('items/text');
+          await ctx.sync();
+          if (!made.items.length) throw new Error('Word didn\u2019t keep the list\u2019s place.');
+          const got = made.items[0].paragraphs;
+          got.load('items/text');
+          await ctx.sync();
+          const want = refsParts(refs).map(ps => flat(ps.map(q => q.t).join(''))), has = got.items.map(q => flat(q.text)).filter(Boolean);
+          if (made.items.length > 1 || has.length !== want.length || has.some((s, i) => s !== want[i])) throw new Error('Word kept ' + has.length + ' of ' + want.length + ' entries, in ' + made.items.length + ' list' + (made.items.length === 1 ? '' : 's') + '.');
+          // (An empty paragraph Word adds after it: taken out.)
+          if (now.items.length > all.items.length - spot.count + want.length) {
+            step = 'tidying after the list';
+            const extra = got.items[got.items.length - 1].getNextOrNullObject();
+            extra.load('text');
+            await ctx.sync();
+            if (!extra.isNullObject && !extra.text.trim()) { extra.delete(); await ctx.sync(); }
+          }
+        });
+      } catch (e) {
+        const at = e && e.debugInfo && e.debugInfo.errorLocation;
+        throw new Error('while ' + step + ': ' + ((e && e.message) || e) + (at ? ' (' + at + ')' : ''));
+      }
+    }
+    // (The list there: its whole paragraphs, unless something else is in them.)
+    const listSpot = async ctx => {
+      const cc = ctx.document.contentControls.getByTag('LL:refs').getFirst(), ps = cc.paragraphs;
+      cc.load('text'); ps.load('items/text');
+      await ctx.sync();
+      const first = ps.items[0], last = ps.items[ps.items.length - 1];
+      const whole = first.getRange('Whole').expandTo(last.getRange('Whole'));
+      whole.load('text');
+      await ctx.sync();
+      const same = s => String(s || '').replace(/\s+/g, '');
+      const alone = same(whole.text) === same(cc.text);
+      return { first, range: alone ? whole : cc.getRange('Whole'), count: alone ? ps.items.length : 0 };
+    };
     // The References list written into its content control as text, in the
     // document's own font (as typed there), titles in italics, each entry
     // with APA's half-inch hanging indent.
@@ -624,6 +702,71 @@
       paras.items.forEach(p => { p.leftIndent = 36; p.firstLineIndent = -36; });
       await ctx.sync();
     }
+    // (On the web: the same, each citation found again by its own number once
+    // others have changed; one refresh at a time, as two would each find the
+    // other's list gone.)
+    let webLast = Promise.resolve();
+    function webRefresh(render, force) {
+      const go = async () => {
+        let out = null, list = null, step = 'reading the citations';
+        try {
+          await Word.run(async ctx => {
+            const ccs = ctx.document.contentControls;
+            ccs.load('items/id,items/tag,items/text');
+            await ctx.sync();
+            const mine = ccs.items.filter(c => /^LL:/.test(c.tag)).map(c => ({ id: c.id, tag: c.tag, text: c.text }));
+            out = render(mine.map(c => c.tag.slice(3)).filter(id => id !== 'refs'));
+            list = mine.find(c => c.tag === 'LL:refs');
+            step = 'changing the citations';
+            for (const c of mine) {
+              const want = c !== list && out.texts[c.tag.slice(3)];
+              if (!want || c.text === want) continue;
+              const cc = ctx.document.contentControls.getByIdOrNullObject(c.id);
+              cc.load('id');
+              await ctx.sync();
+              if (cc.isNullObject) continue;
+              cc.insertText(want, 'Replace');
+              await ctx.sync();
+            }
+          });
+        } catch (e) {
+          const at = e && e.debugInfo && e.debugInfo.errorLocation;
+          throw new Error('while ' + step + ': ' + ((e && e.message) || e) + (at ? ' (' + at + ')' : ''));
+        }
+        const same = s => String(s || '').replace(/\s+/g, '');
+        // (Compared entry by entry: two run together is a list to put right.)
+        if (list) {
+          const has = String(list.text || '').split(/[\r\n]+/).map(same).filter(Boolean), want = refsParts(out.refs).map(ps => same(ps.map(q => q.t).join('')));
+          if (force || has.length !== want.length || has.some((s, i) => s !== want[i])) await webRefs(out.refs, listSpot);
+        }
+        return { hasRefs: !!list };
+      };
+      const p = webLast.then(go, go);
+      webLast = p.catch(() => {});
+      return p;
+    }
+    // (Made in its own paragraph: the cursor's, if empty, or one after it.)
+    async function webInsertRefs(refsOf) {
+      const went = await Word.run(async ctx => {
+        const ccs = ctx.document.contentControls.getByTag('LL:refs');
+        ccs.load('items');
+        await ctx.sync();
+        if (!ccs.items.length) return false;
+        ccs.items[0].select('Start');
+        await ctx.sync();
+        return true;
+      });
+      if (went) return 'went';
+      await webRefs(refsOf(), async ctx => {
+        const para = ctx.document.getSelection().paragraphs.getFirst();
+        para.load('text');
+        await ctx.sync();
+        const empty = !para.text.trim(), first = empty ? para : para.insertParagraph('', 'After');
+        await ctx.sync();
+        return { first, range: first.getRange('Whole'), count: empty ? 1 : 0 };
+      });
+      return 'made';
+    }
     let selTimer = 0;
     return {
       readState: async () => Office.context.document.settings.get(SETTINGS),
@@ -633,7 +776,7 @@
           Office.context.document.settings.saveAsync(() => ok());
         } catch (e) { ok(); }
       }),
-      refresh: (render, force) => Word.run(async ctx => {
+      refresh: (render, force) => (onWeb ? webRefresh(render, force) : Word.run(async ctx => {
         const ccs = ctx.document.contentControls;
         ccs.load('items/tag,items/text');
         await ctx.sync();
@@ -652,7 +795,7 @@
         await ctx.sync();
         if (list && (force || flat(list.text) !== flat(out.refs.length ? out.refs.map(r => r.text).join(' ') : NO_REFS))) await writeRefs(ctx, list, out.refs);
         return { hasRefs: !!list };
-      }),
+      })),
       after: true,
       insert: (id, text, after) => Word.run(async ctx => {
         const sel = ctx.document.getSelection();
@@ -698,7 +841,7 @@
         ccs.items.forEach(cc => { if (restore) { cc.insertText(restore, 'Replace'); cc.delete(true); } else cc.delete(false); });
         await ctx.sync();
       }),
-      insertRefs: refsOf => Word.run(async ctx => {
+      insertRefs: refsOf => (onWeb ? webInsertRefs(refsOf) : Word.run(async ctx => {
         const ccs = ctx.document.contentControls.getByTag('LL:refs');
         ccs.load('items');
         await ctx.sync();
@@ -716,7 +859,7 @@
         await ctx.sync();
         await writeRefs(ctx, cc, refsOf());
         return 'made';
-      }),
+      })),
       scanTyped: async look => {
         let found = [];
         await Word.run(async ctx => {
@@ -2619,5 +2762,5 @@
     });
   } else start();
   // (For testing in a browser.)
-  window.LLPanel = { S, useLibrary, search, toggle, paintChosen, view, zoteroCite, zoteroMatcher, swapFields, enterEdit, leaveEdit, currentCite, renderAll, styleEngine, LINK, paintLink, paintRefs, unwrapControls, openNotes, readMarks, quoteMark, paintLists, addGroupTab, listKeys, noticeSelection };
+  window.LLPanel = { S, useLibrary, search, toggle, paintChosen, view, zoteroCite, zoteroMatcher, swapFields, enterEdit, leaveEdit, currentCite, renderAll, styleEngine, LINK, paintLink, paintRefs, unwrapControls, openNotes, readMarks, quoteMark, paintLists, addGroupTab, listKeys, noticeSelection, refsXml };
 })();
