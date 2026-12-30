@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-30.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-30.09';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -3345,7 +3345,7 @@ document.addEventListener('keydown', ev => {
 // What a reader shortcut does.
 function runPdfKey(id) {
   const tog = t => { if (gs) setTool(V.tool === t ? 'read' : t); };
-  if (id === 'quote') showQuote().then(sel => { if (sel) quoteCopy(); else toast('Select a passage to quote first', 1800); });
+  if (id === 'quote') showQuote().then(sel => { if (sel) quoteCopy(false, true); else toast('Select a passage to quote first', 1800); });
   else if (id === 'closeTab') { if (PTABS.active >= 0) closePaperTab(PTABS.active); }
   else if (id === 'notesView') toggleReaderNotes();
   else if (id === 'notesPop') { const e = V.entry && BYKEY.get(V.entry.k); if (e && gs) openNotesPop(e); }

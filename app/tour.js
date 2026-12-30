@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-30.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-30.09';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -266,7 +266,7 @@ const TOUR_STEPS = [
   { sel: '#vPalette', title: 'Marking up', text: 'Highlight (H), underline (U), draw or write by hand (P), text box (T), comment (N), eraser (E). Proof (R) marks corrections: words to replace, delete or insert. With a passage selected, the highlighter marks it at once. All saved into the PDF.' },
   { sel: '#vSide', title: 'Annotations', text: 'Every highlight and note in the paper, by colour: go to one. Summary copies them with the citation, For AI as a prompt for Claude, To notes adds them to your notes.', before: () => readerSide('marks') },
   { sel: '#vSide', title: 'Your notes', text: 'Your notes on the paper, beside it (\u2325N), the same as in its details. Add to notes puts a passage or a comment here with its page; Cite (\u2303\u2318C) cites a work where you\u2019re typing.', before: () => readerSide('notes') },
-  { sel: '#vSide', title: 'Quote and cite', text: 'Select a passage: Quote (\u2325C) copies it with its page and citation; a colour highlights it; Add to notes quotes it in your notes; Comment opens a comment on it. The Citation tab copies the paper\u2019s citation.', before: () => readerSide('info') },
+  { sel: '#vSide', title: 'Quote and cite', text: 'Select a passage: Quote (\u2325C) copies it with its page and citation; Colour highlights it; Notes quotes it in your notes; Comment opens a comment on it. The Citation tab copies the paper\u2019s citation.', before: () => readerSide('info') },
   { sel: '#vSide', title: 'Cited here and related', text: 'Every work the paper cites, yours marked, the others to add with +; and works like it, in your library and not. Rest the pointer on a citation for its card.', before: () => readerSide('related') },
   { sel: '#vTools, .v-tools', title: 'Reading view', text: 'Search (\u2318F): the paper\u2019s text, highlights and your notes, in a panel on the right, with \u2039 \u203a to step through them. Page tone, split screen, and Page and zoom: go to a page, or fit it.' },
   { sel: '#vSide', title: 'Outline, pages and bookmarks', text: 'Jump by chapter; edit the outline, or make one from the Contents. Pages turns or splits pages; Bookmarks lists pages you\u2019ve marked.', before: () => readerSide('outline') },

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-30.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-30.09';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -1165,15 +1165,16 @@ function rnBottomOff() {
   if (RN.where === 'bottom') RN.ed = null;
   setTimeout(rnPressed, 0);
 }
-// Add to notes: the passage selected, as a quotation with its page (the
-// one in the Quote bar), at the caret in your notes (opened if need be);
+// Add to notes: the passage selected, as a quotation with its page, at the caret in your notes (opened if need be);
 // and highlighted in the paper, so the two go together. On a phone, where
 // the notes would cover the paper, at the end of them, unopened: you read
 // on.
-function rnAddQuote(mine) {
+function rnAddQuote(mine, ask) {
   const s = QUOTE.sel;
   if (!s || !V.entry || !gs || !notesEntry()) return;
-  const pg = String(QUOTE.el.querySelector('input').value || '');
+  // (Its page only a guess, or held to change it: asked first.)
+  if (ask || !s.sure) { pageAsk(QUOTE.el.querySelector(mine ? '.quote-mine' : '.quote-note:not(.quote-mine)'), s, 'Add', page => { s.page = page; s.sure = true; QUOTE.sel = s; rnAddQuote(mine); }); return; }
+  const pg = String(s.page || '');
   rnHighlight(s.range);
   hideQuote();
   rnAddPassage(s.text, pg, '', mine === true);

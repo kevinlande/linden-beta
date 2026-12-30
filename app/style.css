@@ -2211,25 +2211,25 @@ body.is-offline .fileicon:not(.saved), body.is-offline .pdf:not(.saved) { opacit
 .set-sync { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .set-sync:last-child { border-bottom: 0; }
 /* Quote: the bar by a passage selected while reading. */
-.quote-bar { position: fixed; z-index: 62; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px;
-  background: var(--panel); box-shadow: var(--shadow); font: 500 13.5px var(--ui); color: var(--text); }
-.quote-bar[hidden] { display: none; }
-.quote-go { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; padding: 6px 10px; cursor: pointer; }
-@media (hover: hover) { .quote-go:hover { background: var(--side-hover); } }
-.quote-go .i { width: 16px; height: 16px; color: var(--accent); }
+.quote-bar { position: fixed; z-index: 62; display: flex; flex-wrap: wrap; align-items: center; gap: 0; width: max-content; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); box-shadow: var(--shadow); font: 500 11px/1 var(--ui); color: var(--text); -webkit-user-select: none; user-select: none; }
+.quote-bar[hidden], .quote-bar > [hidden] { display: none !important; }
+/* (As a mark's toolbar: icons with small words under them, no lines.) */
+.quote-bar > button { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: 42px; min-width: 46px; padding: 0 6px; border: 0; border-radius: 11px;
+  background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.quote-bar > button > span { max-width: 88px; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+.quote-bar > button svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+@media (hover: hover) { .quote-bar > button:hover { background: var(--side-hover); } }
 .quote-go.done { color: var(--accent); }
-.quote-pg { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 0 8px; border-left: 1px solid var(--line); color: var(--muted); }
-.quote-pg input { width: auto; min-width: 2.2em; border: 1px solid var(--line); border-radius: 5px; background: none; color: var(--text); font: inherit; padding: 3px 4px; text-align: center; }
-.quote-pg input:focus { border-color: var(--accent); outline: none; }
-.quote-bar.unsure .quote-pg input { border-color: #b8860b; }
-.quote-bar.unsure .quote-pg::after { content: '?'; color: #b8860b; font-weight: 700; }
-/* (Quote, Add to notes and Add to library as tall as the toolbar's buttons.) */
-.quote-go, .quote-note, .quote-cmt, .quote-add { min-height: 32px; padding-top: 0; padding-bottom: 0; }
-@media (pointer: coarse) { .quote-pg input { font-size: 16px; } .quote-go, .quote-note, .quote-cmt, .quote-add { min-height: 44px; padding: 0 12px; } }
-/* The Quote bar's colours: the passage highlighted in one. (The swatches
-   as on a mark's toolbar: see .ll-sws.) */
-.quote-hl { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border-left: 1px solid var(--line); }
-.quote-hl[hidden] { display: none; }
+@media (pointer: coarse) { .quote-bar > button { height: 46px; min-width: 50px; } }
+/* The page to check, out of Quote or Notes when it's a guess (pageAsk). */
+.page-ask { position: fixed; z-index: 63; display: flex; align-items: center; gap: 7px; margin: 0; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); color: var(--text); font: 13.5px var(--ui); }
+.page-ask label { padding-left: 10px; color: var(--muted); }
+.page-ask input { width: 62px; height: 32px; margin: 0; padding: 0 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 600 14px var(--ui); text-align: center; }
+.page-ask input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.page-ask button { height: 34px; margin: 4px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font: 600 13.5px var(--ui); cursor: pointer; }
+.quote-bar > button.asking, #vPages .editToolbar .buttons > button.has-icon.asking { background: var(--accent-soft); }
+@media (pointer: coarse) { .page-ask input { height: 38px; font-size: 16px; } .page-ask button { height: 38px; } }
 .ms-group { display: grid; gap: 4px; margin: 4px 0 8px; }
 .ms-gh { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 4px 0 2px; }
 .ms-gh .i { width: 14px; height: 14px; }
@@ -2970,8 +2970,8 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .vp-panel.col .vpp-edit { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 9px; font: 12.5px var(--ui); white-space: nowrap; }
 /* Pulled out of its tool (pullDraw): what's behind them opens from the
    chosen one, so it's drawn apart from the panel till it's all out. */
-:is(.vp-panel, .ll-sws).pulling { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-:is(.vp-panel, .ll-sws).pulling::before { content: ''; position: absolute; z-index: -1; top: calc(var(--pt) - 1px); right: calc(var(--pr) - 1px); bottom: calc(var(--pb) - 1px); left: calc(var(--pl) - 1px); opacity: var(--po); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+:is(.vp-panel, .ll-sws, .page-ask).pulling { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:is(.vp-panel, .ll-sws, .page-ask).pulling::before { content: ''; position: absolute; z-index: -1; top: calc(var(--pt) - 1px); right: calc(var(--pr) - 1px); bottom: calc(var(--pb) - 1px); left: calc(var(--pl) - 1px); opacity: var(--po); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
 :root[data-glass] .vp-panel.pulling::before { border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow); }
 .vp-panel.pulling:not(.most) > * + * { border-top-color: transparent; }
 .vp-panel.pulling:not(.most) .vp-sw.named.on { background: none; }
@@ -3080,26 +3080,25 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 @media (hover: hover) { #vPages .editToolbar .buttons > button.deleteButton:hover svg { color: var(--warn); } }
 /* Its colour, as a button; its colours and sizes come out of it, beside the
    toolbar (colourList). */
-#vPages .editToolbar .ll-style { touch-action: none; -webkit-touch-callout: none; }
-#vPages .editToolbar .ll-dot { width: 18px; height: 18px; margin: -1px 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent); pointer-events: none; }
-#vPages .editToolbar > .ll-sws { display: none; position: absolute; z-index: 2; align-items: center; width: max-content; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
-#vPages .editToolbar.ll-picking > .ll-sws { display: flex; }
-#vPages .editToolbar.ll-picking .buttons > button.ll-style { background: var(--accent-soft); }
-.editToolbar .ll-sws button { flex: 0 1 38px; height: 42px; border-radius: 11px; color: var(--text); }
-.editToolbar .ll-sws button.over { background: var(--accent-soft); }
-.editToolbar .ll-sws button.over::before { transform: scale(1.2); }
+#vPages .editToolbar .ll-style, .quote-bar .quote-hc { touch-action: none; -webkit-touch-callout: none; }
+#vPages .editToolbar .ll-dot, .quote-hc .ll-dot { width: 18px; height: 18px; margin: -1px 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent); pointer-events: none; }
+#vPages .editToolbar > .ll-sws, .quote-bar > .ll-sws { display: none; position: absolute; z-index: 2; align-items: center; width: max-content; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+#vPages .editToolbar.ll-picking > .ll-sws, .quote-bar.ll-picking > .ll-sws { display: flex; }
+#vPages .editToolbar.ll-picking .buttons > button.ll-style, .quote-bar.ll-picking > .quote-hc { background: var(--accent-soft); }
+:is(.editToolbar, .quote-bar) .ll-sws button { flex: 0 1 38px; height: 42px; border-radius: 11px; color: var(--text); }
+:is(.editToolbar, .quote-bar) .ll-sws button.over { background: var(--accent-soft); }
+:is(.editToolbar, .quote-bar) .ll-sws button.over::before { transform: scale(1.2); }
 .editToolbar .ll-sws .ll-size::before { display: none; }
 .editToolbar .ll-sws .ll-size.first { margin-left: 9px; position: relative; }
 .editToolbar .ll-sws .ll-size.first::after { content: ""; position: absolute; left: -5px; top: 10px; bottom: 10px; width: 1px; background: var(--line); }
 .editToolbar .ll-sws .ll-size[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .editToolbar .ll-size i { width: 18px; border-radius: 4px; background: currentColor; }
 .editToolbar .ll-size b { font: 600 14px/1 var(--serif); }
-/* The colours, here and on the Quote bar: round swatches, the mark's own
-   ringed. */
-.ll-sws button, .quote-hl button { width: 28px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; display: grid; place-items: center; }
-.ll-sws button::before, .quote-hl button::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent); transition: transform .1s; }
-@media (hover: hover) { .ll-sws button:hover, .quote-hl button:hover { background: var(--side-hover); } }
-@media (hover: hover) { .ll-sws button:hover::before, .quote-hl button:hover::before { transform: scale(1.12); } }
+/* The colours: round swatches, the mark's own ringed. */
+.ll-sws button { width: 28px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; display: grid; place-items: center; }
+.ll-sws button::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent); transition: transform .1s; }
+@media (hover: hover) { .ll-sws button:hover { background: var(--side-hover); } }
+@media (hover: hover) { .ll-sws button:hover::before { transform: scale(1.12); } }
 .ll-sws button[aria-pressed="true"]::before { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 /* The pen held still at the end of a stroke: the shape it becomes, over
    it (with a soft halo, so it reads over the stroke and the page). */
@@ -3112,12 +3111,12 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 /* (On a touch screen: every button 44 points tall, as Apple advises.) */
 @media (pointer: coarse) {
   #vPages .editToolbar .buttons > button.has-icon { height: 46px; min-width: 50px; }
-  .ll-sws button, .quote-hl button { width: 40px; height: 44px; }
-  .editToolbar .ll-sws button { flex-basis: 44px; height: 46px; }
-  #vPages .editToolbar .ll-dot { width: 20px; height: 20px; }
-  .editToolbar .ll-sws button::before { width: 22px; height: 22px; }
+  .ll-sws button { width: 40px; height: 44px; }
+  :is(.editToolbar, .quote-bar) .ll-sws button { flex-basis: 44px; height: 46px; }
+  #vPages .editToolbar .ll-dot, .quote-hc .ll-dot { width: 20px; height: 20px; }
+  :is(.editToolbar, .quote-bar) .ll-sws button::before { width: 22px; height: 22px; }
   .ll-oh { width: 13px; height: 13px; margin: -7px; }
-  .ll-sws button::before, .quote-hl button::before { width: 20px; height: 20px; }
+  .ll-sws button::before { width: 20px; height: 20px; }
 }
 /* With the Pencil, room to write by hand in a text box being typed in (the
    iPad turns handwriting into text there). Only while it's being edited:
@@ -3790,19 +3789,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .v-peek-notes[hidden] { display: none; }
 .v-peek-notes > .rn { flex: 1; min-height: 0; }
 .v-peek.notes .v-peek-body, .v-peek.notes #vPeekGo { display: none; }
-/* The Quote bar's Add to notes. */
-.quote-note, .quote-cmt { display: inline-flex; align-items: center; gap: 6px; border: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; background: none; color: inherit; font: inherit; padding: 6px 10px; cursor: pointer; }
-@media (hover: hover) { .quote-note:hover, .quote-cmt:hover { background: var(--side-hover); } }
-.quote-note .i, .quote-cmt .i { width: 16px; height: 16px; color: var(--accent); }
-.quote-note[hidden], .quote-cmt[hidden] { display: none; }
-.quote-note:has(~ :is(.quote-mine, .quote-cmt):not([hidden])), .quote-cmt:has(+ .quote-add:not([hidden])) { border-radius: 0; }
-/* The Quote bar's Add to library, for a reference selected (see
-   related.js), and the card with what was found. */
-.quote-add { display: inline-flex; align-items: center; gap: 6px; border: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; background: none; color: inherit; font: inherit; padding: 6px 10px; cursor: pointer; }
-@media (hover: hover) { .quote-add:hover { background: var(--side-hover); } }
-.quote-add .i { width: 16px; height: 16px; color: var(--accent); }
-.quote-add[hidden] { display: none; }
-.quote-note:has(~ .quote-add:not([hidden])) { border-radius: 0; }
+/* The card with what was found for a reference selected (related.js). */
 .ref-card { position: fixed; z-index: 63; width: min(340px, calc(100vw - 16px)); padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
   box-shadow: var(--shadow); font: 13px/1.4 var(--ui); color: var(--text); }
 .ref-card p { margin: 0; }

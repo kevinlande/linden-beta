@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.08';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.09';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2485,7 +2485,7 @@ function openPanel(by, still) {
   PANEL_AT = -1;
   PANEL_BY = by || $('#vPalette [data-tool][aria-pressed="true"]');
   optionsShow();
-  if (!still && !LESS_MOTION.matches) box.animate([{ opacity: 0, transform: 'scale(.25)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, 1.2, .4, 1)' });
+  if (!still) pullPlay();
 }
 function panelHTML(t, pencil, col) {
   // (A row has the chosen colour's name under it; a column, at the sides, the
@@ -2600,6 +2600,15 @@ function pullTo(x, y) {
   PULL.seen = PULL.seen.filter(([t]) => now - t < 100).concat([[now, PULL.out]]);
   pullGo();
 }
+// Tapped or held, not pulled: the same, at a speed of its own.
+const PULL_MS = 340;
+function pullPlay(of) {
+  pullStart(0, 0, 0, of);
+  if (!PULL) return;
+  PULL.end = PULL.want = 1;
+  PULL.play = performance.now();
+  pullGo();
+}
 // Let go: out, or back in.
 function pullEnd() {
   const now = performance.now(), [t, out] = PULL.seen.find(([t]) => now - t < 100) || [now, PULL.out], fast = (PULL.out - out) / Math.max(16, now - t);
@@ -2614,7 +2623,8 @@ function pullGo() {
     if (!PULL) return;
     PULL.raf = 0;
     const d = PULL.want - PULL.at;
-    PULL.at = Math.abs(d) < 0.01 ? PULL.want : PULL.at + d * (1 - Math.exp(-Math.max(8, now - PULL.last) / (PULL.end === null ? 22 : 45)));
+    if (PULL.play) PULL.at = part(now - PULL.play, 0, PULL_MS);
+    else PULL.at = Math.abs(d) < 0.01 ? PULL.want : PULL.at + d * (1 - Math.exp(-Math.max(8, now - PULL.last) / (PULL.end === null ? 22 : 45)));
     PULL.last = now;
     if (PULL.at === PULL.want && PULL.end !== null) { if (PULL.end) pullDone(); else PULL.of.shut(); return; }
     pullDraw();
@@ -2642,7 +2652,7 @@ function pullMeasure() {
   const x = m.left - B.left + (named ? 17 : m.width / 2), y = m.top - B.top + m.height / 2, half = m.height / 2 + 4;
   const far = Math.max(x, B.width - x, y, B.height - y);
   Object.assign(PULL, { main, cx: x, cy: y, half, far, w: B.width, h: B.height, tx: T.left + T.width / 2 - B.left - x, ty: T.top + T.height / 2 - B.top - y, name: named ? 17 : 0 });
-  PULL.items = [...box.querySelectorAll('button, .vpp-name')].filter(el => !el.parentElement.closest('button, .vpp-name')).map(el => {
+  PULL.items = [...box.querySelectorAll('button, .vpp-name, .ll-pull')].filter(el => !el.parentElement.closest('button, .vpp-name')).map(el => {
     const r = el.getBoundingClientRect(), d = Math.max(Math.abs(r.left - B.left + r.width / 2 - x), Math.abs(r.top - B.top + r.height / 2 - y));
     return { el, d: part(d, half, far), small: r.width > 60 ? 0.8 : 0.4 };
   });
@@ -2849,7 +2859,6 @@ function chooseOption(el) {
     else if (t === 'underline' || t === 'strike') { MARK.lineColor = v; store.set('lineColor', v); }
     else if (t === 'text') { MARK.textColor = v; store.set('textColor', v); }
     else { MARK.hlColor = v; store.set('hlColor', v); }
-    useColour(t === 'pen' || t === 'underline' || t === 'strike' || t === 'text' ? 'pen' : 'hl', v);
   }
   const z = el.closest('[data-size]');
   if (z) { MARK.penSize = +z.dataset.size; store.set('penSize', MARK.penSize); }
@@ -6084,30 +6093,11 @@ const EDIT_ICONS = {
   comment: ['Comment', '<path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M8 9h8M8 12h5"/>'],
   deleteButton: ['Delete', '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>'],
 };
-// A mark's colours, on its toolbar as on the Quote bar: three (and the
-// mark's own, if it's another), a tap on one to change it. Highlights
-// get the highlighter's colours; drawings, underlines, strike-throughs and
-// text boxes the pen's. (PDF.js's own: a list that opens, for highlights;
-// the system colour well for the others, which on the iPad opens a full
-// colour picker over the page, or nothing.)
-// The three shown are the ones you used last (the pen's for drawings,
-// lines and text boxes; the highlighter's for highlights), most recent
-// first, then the first of the rest; the others (and your own colour) are
-// behind ... .
-const RECENT_KEY = { pen: 'recentPen', hl: 'recentHl' };
-function recentColours(kind) {
-  const all = kind === 'hl' ? HL_COLORS : PEN_COLORS, seen = new Set(), out = [];
-  const add = c => { const e = all.find(([, x]) => x.toLowerCase() === String(c).toLowerCase()); if (e && !seen.has(e)) { seen.add(e); out.push(e); } };
-  store.get(RECENT_KEY[kind], []).forEach(add);
-  all.forEach(([, c]) => add(c));
-  return out;
-}
-function useColour(kind, c) {
-  if (!RECENT_KEY[kind] || !c) return;
-  c = String(c).toLowerCase();
-  const was = store.get(RECENT_KEY[kind], []).filter(x => x !== c);
-  store.set(RECENT_KEY[kind], [c, ...was].slice(0, 5));
-}
+// A mark's colours, on its toolbar: highlights get the highlighter's;
+// drawings, underlines, strike-throughs and text boxes the pen's. (PDF.js's
+// own: a list that opens, for highlights; the system colour well for the
+// others, which on the iPad opens a full colour picker over the page, or
+// nothing.)
 // (Two colours the same but for rounding: PDF.js can give a colour back a
 // shade off.)
 // (Safari 26 gives a colour input's value as "color(srgb 0.85 0.18 0.13)".)
@@ -6120,7 +6110,6 @@ const nearHex = (a, b) => {
   const x = hexRgb(a), y = hexRgb(b);
   return Math.abs(x[0] - y[0]) + Math.abs(x[1] - y[1]) + Math.abs(x[2] - y[2]) < 12;
 };
-const swOf = kind => recentColours(kind).slice(0, 3);
 // (Pointed at, a colour's name beside them; its own again after.)
 // (A label under the colour, over the page: the bar keeps its width.)
 function hlSwTip(sw) {
@@ -6141,10 +6130,211 @@ function hlNameHover(g, hex, sw) {
 document.addEventListener('pointerdown', () => hlSwTip(null), true);
 document.addEventListener('keydown', () => { if ($('#hlSwTip') && !$('#hlSwTip').hidden) hlSwTip(null); }, true);
 document.addEventListener('scroll', () => { if ($('#hlSwTip') && !$('#hlSwTip').hidden) hlSwTip(null); }, true);
+// (Whether a mark's toolbar, or the Quote bar, is under its words.)
+function barUnderWords(bar) {
+  if (bar === QUOTE.el) return QUOTE.below !== false;
+  const D = bar.parentElement.getBoundingClientRect(), T = bar.getBoundingClientRect();
+  return T.top + T.height / 2 >= (bar.llTap && bar.llTap.y != null ? bar.llTap.y : D.top + D.height / 2);
+}
+// Quote or Notes, its page only a guess: a shelf out of the button, as its
+// colours come out of Colour, with the page to check. The guess is in it,
+// and the button there goes on with it. (On the page, not in the bar: a mark's
+// is in PDF.js's layer, which would take the keys.) at: {page, sure, from: the
+// PDF's page}; done is given the page.
+const PAGE_ASK = { el: null, by: null, range: null };
+const pageAskOpen = () => !!PAGE_ASK.el;
+function pageAsk(by, at, word, done, keys) {
+  if (PAGE_ASK.by === by) { pageAskShut(); return; }
+  pageAskShut();
+  const bar = by.closest('.quote-bar, .editToolbar'), el = document.createElement('form'), T = bar.getBoundingClientRect(), B = by.getBoundingClientRect(), gap = 8;
+  if (!T.width) return;
+  el.className = 'page-ask';
+  el.innerHTML = `<label class="ll-pull" for="pageAskIn">Page</label><input class="ll-pull" id="pageAskIn" type="text" inputmode="numeric" autocomplete="off" value="${esc(at.page)}" title="${at.sure ? 'The page it\u2019s quoted from' : 'A guess: check it'}"><button type="submit">${word}</button>`;
+  document.body.append(el);
+  const inp = el.querySelector('input');
+  el.style.left = el.style.top = '0px';
+  const G = el.getBoundingClientRect(), M = inp.getBoundingClientRect(), peek = $('#vPeek'), pr = peek && !peek.hidden ? peek.getBoundingClientRect() : null;
+  const floor = Math.min(innerHeight, pr && pr.height ? pr.top : Infinity) - 8, under = T.bottom + gap + G.height <= floor, over = T.top - gap - G.height >= barsNow() + 8;
+  const down = barUnderWords(bar) ? under || !over : !over && under, top = down ? T.bottom + gap : T.top - gap - G.height, [lo, hi] = barSpan({ width: G.width, top, bottom: top + G.height });
+  el.style.top = top + 'px';
+  el.style.left = Math.max(lo, Math.min(hi - G.width, B.left + B.width / 2 - (M.left + M.width / 2 - G.left))) + 'px';
+  Object.assign(PAGE_ASK, { el, by, range: bar === QUOTE.el && QUOTE.sel ? QUOTE.sel.range : null });
+  by.setAttribute('aria-expanded', 'true');
+  by.classList.add('asking');
+  el.addEventListener('submit', ev => { ev.preventDefault(); const page = inp.value.trim(); pageTell(at, page); pageAskShut(); done(page); });
+  el.addEventListener('keydown', ev => ev.stopPropagation());
+  // (With a keyboard, typed in at once. On a touch screen its keyboard waits
+  // for a tap in it; and it can't be written in before that, or Scribble takes
+  // a Pencil on its way to the button for handwriting.)
+  const type = () => { inp.readOnly = false; inp.focus({ preventScroll: true }); inp.select(); };
+  inp.readOnly = true;
+  inp.addEventListener('pointerdown', () => { if (inp.readOnly) { inp.readOnly = false; setTimeout(type, 0); } });
+  pullPlay({ box: el, by, dock: down ? 'top' : 'bottom', main: inp, shut: () => pageAskShut() });
+  if (keys || !(coarseMQ.matches || lastPointer === 'touch')) type();
+}
+// (pressed: by a press elsewhere, which is the passage let go too.)
+function pageAskShut(pressed) {
+  const { el, by, range } = PAGE_ASK;
+  if (!el) return;
+  if (PULL && PULL.of.box === el) pullDone();
+  Object.assign(PAGE_ASK, { el: null, by: null, range: null });
+  el.remove();
+  by.setAttribute('aria-expanded', 'false');
+  by.classList.remove('asking');
+  // (Typing in it took the browser's selection: the passage picked again.)
+  if (!range || !range.startContainer.isConnected || quoteSelection()) return;
+  if (pressed) { hideQuote(); return; }
+  const sel = getSelection();
+  sel.removeAllRanges(); sel.addRange(range);
+}
+document.addEventListener('pointerdown', ev => { if (pageAskOpen() && !PAGE_ASK.el.contains(ev.target) && !PAGE_ASK.by.contains(ev.target)) pageAskShut(true); }, true);
+$('#vScroll').addEventListener('scroll', () => { if (pageAskOpen() && !PAGE_ASK.el.contains(document.activeElement)) pageAskShut(true); }, { passive: true });
+// (The iPad's keyboard up: kept above it.)
+if (window.visualViewport) visualViewport.addEventListener('resize', () => {
+  const el = PAGE_ASK.el;
+  if (!el) return;
+  const [from, to] = seenHeight(), h = el.offsetHeight;
+  if (parseFloat(el.style.top) + h > to - 8) el.style.top = Math.max(from + 8, to - 8 - h) + 'px';
+});
+// Held (or right-clicked), Quote and Notes ask for the page though it's known.
+function pageHold(b, ask) {
+  let t = 0, held = false, x = 0, y = 0;
+  const off = () => clearTimeout(t);
+  b.addEventListener('pointerdown', ev => { held = false; off(); if (ev.button > 0) return; x = ev.clientX; y = ev.clientY; t = setTimeout(() => { held = true; ask(); }, 450); });
+  b.addEventListener('pointermove', ev => { if (Math.hypot(ev.clientX - x, ev.clientY - y) > 10) off(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => b.addEventListener(n, off));
+  b.addEventListener('click', ev => { if (held) { held = false; ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
+  b.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); off(); if (!held) { held = ev.pointerType === 'touch'; ask(); } });
+}
+// A bar's colours (a mark's toolbar's, the Quote bar's), in a row of their own
+// that comes out of a button on it as the markup toolbar's do (pullStart).
+// bar: what it comes out of, and which has it (class ll-picking); by: the
+// button, its colour; row: the colours (and sizes); ring: the ones chosen, looked at again; names: say
+// a highlighter colour's name; choose; away: true, the row's under the bar
+// unless there's no room, or it's pulled the other way.
+function pullRow({ bar, by, row: g, ring, names, choose, away }) {
+  const main = () => g.querySelector('[data-color][aria-pressed="true"]') || g.firstElementChild, gap = 8;
+  const of = { box: g, by, dock: 'top', get main() { return main(); }, shut: () => open(false) };
+  const isOpen = () => bar.classList.contains('ll-picking');
+  // (Room under the bar, and over it.)
+  const room = () => {
+    const T = bar.getBoundingClientRect(), h = g.offsetHeight * (T.width / (bar.offsetWidth || T.width) || 1), peek = $('#vPeek'), pr = peek && !peek.hidden ? peek.getBoundingClientRect() : null;
+    const floor = Math.min(window.innerHeight, pr && pr.height ? pr.top : Infinity) - 8;
+    return { under: T.bottom + gap + h <= floor, over: T.top - gap - h >= barsNow() + 8 };
+  };
+  // Under the bar or over it (way: 'down' or 'up', as it's pulled), its own
+  // colour level with the button, as far as the window lets it.
+  const place = way => {
+    g.style.left = g.style.top = '0px';
+    const T = bar.getBoundingClientRect(), G = g.getBoundingClientRect(), B = by.getBoundingClientRect(), M = main().getBoundingClientRect(), k = T.width / (bar.offsetWidth || T.width) || 1;
+    const { under, over } = room(), wish = way ? way === 'down' : away(), down = wish ? under || !over : !over && under;
+    of.dock = down ? 'top' : 'bottom';
+    const top = down ? T.bottom + gap : T.top - gap - G.height, [lo, hi] = barSpan({ width: G.width, top, bottom: top + G.height });
+    const left = Math.max(lo, Math.min(hi - G.width, B.left + B.width / 2 - (M.left + M.width / 2 - G.left)));
+    g.style.left = (left - G.left) / k + 'px';
+    g.style.top = (top - G.top) / k + 'px';
+  };
+  // (pull: pulled out by a finger, which says how far; or else on its own.)
+  let shutting = 0, heldAt = 0;
+  function open(on, pull, way) {
+    clearTimeout(shutting);
+    const was = isOpen();
+    if (PULL && PULL.of === of) pullDone();
+    if (on && ring) ring();
+    bar.classList.toggle('ll-picking', on);
+    by.setAttribute('aria-expanded', String(on));
+    if (!on) { g.querySelectorAll('.over').forEach(o => o.classList.remove('over')); if (names) hlSwTip(null); return; }
+    if (was && !pull) return;
+    place(way);
+    if (pull) pullStart(pull.x, pull.y, pull.at, of); else pullPlay(of);
+  }
+  // (Seen chosen, for an instant.)
+  const shutSoon = () => { clearTimeout(shutting); if (LESS_MOTION.matches) open(false); else shutting = setTimeout(() => open(false), 180); };
+  if (names) {
+    g.addEventListener('pointerover', ev => { if (ev.pointerType === 'touch') return; const o = ev.target.closest('[data-color]'); hlNameHover(g, o ? o.dataset.color : null, o); });
+    g.addEventListener('pointerleave', () => hlNameHover(g, null));
+    g.addEventListener('click', () => hlSwTip(null));
+  }
+  // (The click that ends a hold or a pull isn't one of its own.)
+  bar.addEventListener('click', ev => {
+    if (Date.now() - heldAt < 700 && by.contains(ev.target)) { ev.stopImmediatePropagation(); ev.preventDefault(); }
+  }, true);
+  by.addEventListener('click', ev => {
+    ev.stopPropagation();
+    open(!isOpen());
+    // (From the keyboard: on to the colours.)
+    if (!ev.detail && isOpen()) main().focus();
+  });
+  // (Anything else on the bar pressed: put away.)
+  bar.addEventListener('click', ev => { if (Date.now() - heldAt >= 700 && g.isConnected && isOpen() && !g.contains(ev.target) && !by.contains(ev.target)) open(false); });
+  // Held, or pulled out at once, whichever way: then slid to one and let go.
+  // As on the markup toolbar (slideEnd): along the button, by how far, or
+  // what's under the finger; pulled out quickly and let go, they stay.
+  by.addEventListener('pointerdown', ev => {
+    if (ev.button > 0) return;
+    const x0 = ev.clientX, y0 = ev.clientY, t0 = performance.now();
+    let held = false, pulled = 0, slid = false, over = null;
+    const t = setTimeout(() => { held = true; heldAt = Date.now(); open(true); }, 320);
+    const mine = () => (PULL && PULL.of === of && PULL.end === null ? PULL : null);
+    const under = e => {
+      const el = document.elementFromPoint(e.clientX, e.clientY), o = el && g.contains(el) && el.closest('button');
+      if (o) return o;
+      const G = g.getBoundingClientRect(), list = [...g.querySelectorAll('[data-color]')];
+      if (!(of.dock === 'top' ? e.clientY < G.top : e.clientY > G.bottom) || list.length < 2) return null;
+      const step = list[1].offsetLeft - list[0].offsetLeft;
+      return list[Math.max(0, Math.min(list.length - 1, list.indexOf(main()) + Math.round((e.clientX - x0) / step)))];
+    };
+    const show = n => {
+      if (n === over) return;
+      if (over) over.classList.remove('over');
+      over = n;
+      if (over) over.classList.add('over');
+      if (names) hlSwTip(over);
+    };
+    const mv = e => {
+      if (e.pointerId !== ev.pointerId) return;
+      const dx = e.clientX - x0, dy = e.clientY - y0, far = Math.hypot(dx, dy);
+      // (Up or down, as it's going; sideways, neither.)
+      const way = Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(dx) * 0.5 ? null : dy > 0 ? 'down' : 'up';
+      if (!held) {
+        if (far <= 10) return;
+        clearTimeout(t);
+        held = true; heldAt = Date.now();
+        if (!isOpen()) { pulled = performance.now(); open(true, { x: x0, y: y0, at: t0 }, way); }
+      }
+      e.preventDefault();
+      slid = slid || far > 10;
+      if (!slid) return;
+      // (Gone the other way since: they come out on that side instead.)
+      if (way && way !== (of.dock === 'top' ? 'down' : 'up') && room()[way === 'down' ? 'under' : 'over']) { show(null); open(true, { x: x0, y: y0, at: performance.now() }, way); }
+      const p = mine();
+      if (p) pullTo(e.clientX, e.clientY);
+      show(p && p.want < 0.5 ? null : under(e));
+    };
+    const up = e => {
+      if (e.pointerId !== ev.pointerId) return;
+      clearTimeout(t);
+      ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.removeEventListener(n, i ? up : mv, true));
+      if (!held) return;
+      heldAt = Date.now();
+      const p = mine(), drop = e.type !== 'pointerup';
+      if (p && !drop) pullTo(e.clientX, e.clientY);
+      const half = p && p.want < 0.5, to = slid && !drop && !half ? under(e) : null, since = pulled ? performance.now() - pulled : 1e4;
+      show(null);
+      if (p) pullEnd();
+      if (!slid || drop || half) return;
+      if (since < 500 && (!to || to === main())) return;
+      if (since < 250 && !(p && to.dataset.color && p.along > p.out * 0.2)) return;
+      if (to) choose(to); else open(false);
+    };
+    ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.addEventListener(n, i ? up : mv, true));
+  });
+  return { open, shutSoon, isOpen };
+}
 // A mark's toolbar shows the one colour it has, as a button: Style, or Colour
 // where that's all it changes (or the name you gave a highlight's colour).
 // Pressed, or pulled, its colours come out of it beside the toolbar, away
-// from the words, as the markup toolbar's do (pullStart), with a drawing's
+// from the words, as the markup toolbar's do (pullRow), with a drawing's
 // thicknesses or a text box's sizes; or held, slid to one and let go.
 function colourList(tb) {
   if (tb.querySelector('.ll-sws')) return;
@@ -6153,7 +6343,7 @@ function colourList(tb) {
   if (!pickers.length || !ed) return;
   const text = div.classList.contains('freeTextEditor'), ink = isInk(ed), line = lineKindOfEd(ed), hl = div.classList.contains('highlightEditor') && !line;
   const first = pickers[0], now = hexOf(first.matches('input') ? first.value : ed.color);
-  const kind = hl ? 'hl' : 'pen', list = (hl ? HL_COLORS : PEN_COLORS).slice(), P = V.lib.AnnotationEditorParamsType;
+  const list = (hl ? HL_COLORS : PEN_COLORS).slice(), P = V.lib.AnnotationEditorParamsType;
   // (Its own colour, if not one of them.)
   if (!list.some(([, c]) => nearHex(c, now)) && /^#[0-9a-f]{6}$/.test(now)) list.push(['This colour', now]);
   const sizes = ink ? PEN_SIZES : text ? TEXT_SIZES : [], sizeP = ink ? P.INK_THICKNESS : P.FREETEXT_SIZE;
@@ -6184,120 +6374,7 @@ function colourList(tb) {
     const at = sizes.length ? +((ed.propertiesToUpdate.find(x => x[0] === sizeP) || [])[1]) : 0;
     g.querySelectorAll('[data-size]').forEach(x => x.setAttribute('aria-pressed', String(Math.abs(x.dataset.size - at) < 0.3)));
   };
-  // Beside the toolbar, away from the mark: under it, or over it where the
-  // toolbar's above; the other side where there's no room. Its own colour is
-  // level with the button, as far as the window lets it.
-  const main = () => g.querySelector('[data-color][aria-pressed="true"]') || g.firstElementChild;
-  const of = { box: g, by: b, dock: 'top', get main() { return main(); }, shut: () => open(false) };
-  const place = () => {
-    g.style.left = g.style.top = '0px';
-    const T = tb.getBoundingClientRect(), G = g.getBoundingClientRect(), B = b.getBoundingClientRect(), M = main().getBoundingClientRect(), k = T.width / (tb.offsetWidth || T.width) || 1;
-    const D = div.getBoundingClientRect(), at = tb.llTap && tb.llTap.y != null ? tb.llTap.y : D.top + D.height / 2, gap = 8;
-    const peek = $('#vPeek'), pr = peek && !peek.hidden ? peek.getBoundingClientRect() : null, floor = Math.min(window.innerHeight, pr && pr.height ? pr.top : Infinity) - 8;
-    const under = T.bottom + gap + G.height <= floor, over = T.top - gap - G.height >= barsNow() + 8;
-    const down = T.top + T.height / 2 >= at ? under || !over : !over && under;
-    of.dock = down ? 'top' : 'bottom';
-    const [lo, hi] = barSpan({ width: G.width, top: down ? T.bottom + gap : T.top - gap - G.height, bottom: down ? T.bottom + gap + G.height : T.top - gap });
-    const left = Math.max(lo, Math.min(hi - G.width, B.left + B.width / 2 - (M.left + M.width / 2 - G.left)));
-    g.style.left = (left - G.left) / k + 'px';
-    g.style.top = ((down ? T.bottom + gap : T.top - gap - G.height) - G.top) / k + 'px';
-  };
-  // (by: pulled out by a finger, which says how far; or else on its own.)
-  let shutting = 0;
-  const open = (on, by) => {
-    clearTimeout(shutting);
-    const was = tb.classList.contains('ll-picking');
-    if (PULL && PULL.of === of) pullDone();
-    if (on) ring();
-    tb.classList.toggle('ll-picking', on);
-    b.setAttribute('aria-expanded', String(on));
-    if (!on) { g.querySelectorAll('.over').forEach(o => o.classList.remove('over')); if (hl) hlSwTip(null); return; }
-    place();
-    if (was && !by) return;
-    pullStart(by ? by.x : 0, by ? by.y : 0, by ? by.at : 0, of);
-    if (PULL && !by) { PULL.end = PULL.want = 1; pullGo(); }
-  };
-  // (Seen chosen, for an instant.)
-  const shutSoon = () => { clearTimeout(shutting); if (LESS_MOTION.matches) open(false); else shutting = setTimeout(() => open(false), 180); };
-  if (hl) {
-    g.addEventListener('pointerover', ev => { if (ev.pointerType === 'touch') return; const o = ev.target.closest('[data-color]'); hlNameHover(g, o ? o.dataset.color : null, o); });
-    g.addEventListener('pointerleave', () => hlNameHover(g, null));
-    g.addEventListener('click', () => hlSwTip(null));
-  }
-  let heldAt = 0;
-  b.addEventListener('click', ev => {
-    ev.stopPropagation();
-    if (Date.now() - heldAt < 700) return;
-    open(!tb.classList.contains('ll-picking'));
-    // (From the keyboard: on to the colours.)
-    if (!ev.detail && tb.classList.contains('ll-picking')) main().focus();
-  });
-  // (Anything else on the toolbar pressed: put away. Not by the click that
-  // ends a pull.)
-  tb.addEventListener('click', ev => { if (Date.now() - heldAt >= 700 && g.isConnected && tb.classList.contains('ll-picking') && !g.contains(ev.target) && !b.contains(ev.target)) open(false); });
-  // Held, or pulled out at once: then slid to one and let go. As on the
-  // markup toolbar (slideEnd): along the button, by how far, or what's under
-  // the finger; pulled out quickly and let go, they stay.
-  b.addEventListener('pointerdown', ev => {
-    if (ev.button > 0) return;
-    const x0 = ev.clientX, y0 = ev.clientY, t0 = performance.now();
-    let held = false, pulled = 0, slid = false, over = null, dead = false;
-    const t = setTimeout(() => { held = true; heldAt = Date.now(); open(true); }, 320);
-    const mine = () => (PULL && PULL.of === of && PULL.end === null ? PULL : null);
-    const under = e => {
-      const el = document.elementFromPoint(e.clientX, e.clientY), o = el && g.contains(el) && el.closest('button');
-      if (o) return o;
-      const G = g.getBoundingClientRect(), list = [...g.querySelectorAll('[data-color]')];
-      if (!(of.dock === 'top' ? e.clientY < G.top : e.clientY > G.bottom) || list.length < 2) return null;
-      const step = list[1].offsetLeft - list[0].offsetLeft;
-      return list[Math.max(0, Math.min(list.length - 1, list.indexOf(main()) + Math.round((e.clientX - x0) / step)))];
-    };
-    const show = n => {
-      if (n === over) return;
-      if (over) over.classList.remove('over');
-      over = n;
-      if (over) over.classList.add('over');
-      if (hl) hlSwTip(over);
-    };
-    const mv = e => {
-      if (e.pointerId !== ev.pointerId || dead) return;
-      const dx = e.clientX - x0, dy = e.clientY - y0, far = Math.hypot(dx, dy);
-      if (!held) {
-        if (far <= 10) return;
-        clearTimeout(t);
-        // (Which way they come out is known once they're placed.)
-        const was = tb.classList.contains('ll-picking');
-        if (!was) { tb.classList.add('ll-picking'); place(); tb.classList.remove('ll-picking'); }
-        const out = of.dock === 'top' ? dy : -dy, along = Math.abs(dx);
-        if (was || !(out >= along || (out > -along * 0.8 && performance.now() - t0 > 120))) { dead = true; return; }
-        held = true; pulled = performance.now(); heldAt = Date.now();
-        open(true, { x: x0, y: y0, at: t0 });
-      }
-      e.preventDefault();
-      slid = slid || far > 10;
-      if (!slid) return;
-      const p = mine();
-      if (p) pullTo(e.clientX, e.clientY);
-      show(p && p.want < 0.5 ? null : under(e));
-    };
-    const up = e => {
-      if (e.pointerId !== ev.pointerId) return;
-      clearTimeout(t);
-      ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.removeEventListener(n, i ? up : mv, true));
-      if (!held) return;
-      heldAt = Date.now();
-      const p = mine(), drop = e.type !== 'pointerup';
-      if (p && !drop) pullTo(e.clientX, e.clientY);
-      const half = p && p.want < 0.5, to = slid && !drop && !half ? under(e) : null, since = pulled ? performance.now() - pulled : 1e4;
-      show(null);
-      if (p) pullEnd();
-      if (!slid || drop || half) return;
-      if (since < 500 && (!to || to === main())) return;
-      if (since < 250 && !(p && to.dataset.color && p.along > p.out * 0.2)) return;
-      if (to) choose(to); else open(false);
-    };
-    ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.addEventListener(n, i ? up : mv, true));
-  });
+  const { shutSoon } = pullRow({ bar: tb, by: b, row: g, ring, names: hl, choose: o => choose(o), away: () => barUnderWords(tb) });
   pickers.forEach(x => { x.hidden = true; x.style.display = 'none'; });
   const choose = o => {
     shutSoon();
@@ -6332,7 +6409,6 @@ function colourList(tb) {
     }
     g.querySelectorAll('[data-color]').forEach(x => x.setAttribute('aria-pressed', String(x === o)));
     refitBar(tb);
-    useColour(kind, c);
     markDrawing();
   };
   g.addEventListener('click', ev => {
@@ -6350,11 +6426,12 @@ function refitBar(tb) {
 }
 // Escape with the colours showing: they go, and the toolbar stays.
 document.addEventListener('keydown', ev => {
-  const tb = ev.key === 'Escape' && document.querySelector('#vPages .bar-on > .ll-picking');
+  if (ev.key === 'Escape' && pageAskOpen()) { const b = PAGE_ASK.by; ev.stopImmediatePropagation(); ev.preventDefault(); pageAskShut(); b.focus({ preventScroll: true }); return; }
+  const tb = ev.key === 'Escape' && document.querySelector('#vPages .bar-on > .ll-picking, .quote-bar.ll-picking:not([hidden])');
   if (!tb) return;
-  ev.stopPropagation(); ev.preventDefault();
+  ev.stopImmediatePropagation(); ev.preventDefault();
   tb.classList.remove('ll-picking');
-  const b = tb.querySelector('.ll-style');
+  const b = tb.querySelector('.ll-style, .quote-hc');
   if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); }
 }, true);
 // The colour ringed on it, looked at again.
@@ -6412,13 +6489,17 @@ function markQuoteButtons(tb) {
   const row = tb.querySelector('.buttons') || tb;
   const del = row.querySelector('button.delete, .deleteButton');
   // (Its colour, then Quote; then Add to notes before Comment and Delete.)
-  const make = (cls, label, svg, word, before) => {
+  const make = (cls, label, svg, word, before, how) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'll-mq ' + cls + ' has-icon';
     b.title = label;
     b.setAttribute('aria-label', label);
     b.innerHTML = svg + '<span>' + word + '</span>';
+    if (how) {
+      b.addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, how, words.w, b); });
+      pageHold(b, () => markQuote(div.id, how, words.w, b, true));
+    }
     const at = before || row.querySelector('button.comment') || del;
     row.insertBefore(b, at && at.parentElement === row ? at : null);
     return b;
@@ -6427,9 +6508,9 @@ function markQuoteButtons(tb) {
   // not after waiting for the page's text.)
   const words = { w: null };
   markWords(div.id).then(w => { words.w = w; }, () => {});
-  make('ll-mq-quote', 'Quote: copy the words as a quotation, with the citation', QUOTE_SVG, 'Quote', row.querySelector('.ll-style + *') || row.firstElementChild).addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, 'copy', words.w); });
-  if (gs && V.entry && notesEntry()) make('ll-mq-note', toNotesWord() + ', as a quotation with its page', rpShown() ? REPORT_SVG : NOTE_SVG, rpShown() ? 'Report' : 'Notes').addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, 'notes', words.w); });
-  if (gs && V.entry && notesEntry() && rpShown()) make('ll-mq-mine', 'Add to your own notes on this draft, not the report', NOTE_SVG, 'My notes').addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, 'mine', words.w); });
+  make('ll-mq-quote', 'Quote: copy the words as a quotation, with the citation', QUOTE_SVG, 'Quote', row.querySelector('.ll-style + *') || row.firstElementChild, 'copy');
+  if (gs && V.entry && notesEntry()) make('ll-mq-note', toNotesWord() + ', as a quotation with its page', rpShown() ? REPORT_SVG : NOTE_SVG, rpShown() ? 'Report' : 'Notes', null, 'notes');
+  if (gs && V.entry && notesEntry() && rpShown()) make('ll-mq-mine', 'Add to your own notes on this draft, not the report', NOTE_SVG, 'My notes', null, 'mine');
   // (A draft's highlight quoted in its report: to that point, in place of
   // adding it again.)
   if (V.entry && V.entry.review) markWords(div.id).then(w => {
@@ -6870,15 +6951,22 @@ async function markWords(id) {
   const letters = await markLetters(n, qp).catch(() => null);
   const text = letters ? letters.map(x => x.c).join('') : quoteText(textInQuads(await textItems(page), qp));
   if (!text) return null;
-  return { text, letters, page: (await printedPage(n)).page };
+  const found = await pageFound(n);
+  return { text, letters, n, found, page: pageAs(n, found).page };
 }
-async function markQuote(id, how, ready) {
+async function markQuote(id, how, ready, by, ask) {
   const w = ready || await markWords(id);
   if (!w) { toast('Couldn\u2019t read the words under this highlight.', 3000); return; }
+  // (Its page only a guess, or held to change it: asked first.)
+  const at = pageAs(w.n, w.found);
+  if (by && (ask || !at.sure)) { pageAsk(by, { page: at.page, sure: at.sure, from: w.n }, how === 'copy' ? 'Copy' : 'Add', page => markQuoteAt(w, how, page)); return; }
+  markQuoteAt(w, how, at.page);
+}
+function markQuoteAt(w, how, page) {
   if (how === 'copy') {
-    const { cite, block, text } = quoteWith(w.text, w.page);
+    const { cite, block, text } = quoteWith(w.text, page);
     copy(text, block ? 'Copied the block quotation, with its citation' : 'Copied the quotation, with its citation', quoteHTML(w.letters, block, cite));
-  } else rnAddPassage(w.text, w.page, '', how === 'mine');
+  } else rnAddPassage(w.text, page, '', how === 'mine');
   // Put down, as a tap off it does (back to reading, if it was picked up
   // while reading).
   if (V.ui) { try { V.ui.unselectAll(); } catch (err) { /* nothing picked up */ } }
@@ -7878,8 +7966,36 @@ async function printedNumbers(n) {
     return items.filter(it => /^\d{1,4}$/.test((it.str || '').trim()) && (it.transform[5] > h * 0.86 || it.transform[5] < h * 0.12)).map(it => +it.str.trim());
   } catch (err) { return []; }
 }
+// The page you gave for a passage (pageAsk): the paper's others follow from
+// it. {n: the PDF's page, p: the page given, N: pages in the PDF then (the
+// PDF changed since: not trusted), over: given though Linden Beta was sure}.
+// Kept on this device, for the 200 papers told last.
+const TOLD = { f: null, v: null };
+function pageTold() {
+  const f = V.file && V.file.id;
+  if (!f) return null;
+  if (TOLD.f !== f) { TOLD.f = f; TOLD.v = store.get('pageTold', []).find(x => x.f === f) || null; }
+  return TOLD.v && V.doc && TOLD.v.N === V.doc.numPages ? TOLD.v : null;
+}
+function pageTell(at, page) {
+  const p = String(page).trim(), f = V.file && V.file.id;
+  if (!p || !f || !V.doc || (at.sure && p === String(at.page))) return;
+  const m = /^\d+/.exec(p);
+  TOLD.f = f;
+  TOLD.v = { f, N: V.doc.numPages, n: at.from, p: m ? m[0] : p, over: !!at.sure };
+  store.set('pageTold', store.get('pageTold', []).filter(x => x.f !== f).concat([TOLD.v]).slice(-200));
+}
+// (found: {page, sure}, as worked out from the PDF.)
+function pageAs(n, found) {
+  const t = pageTold();
+  if (!t || (found.sure && !t.over)) return found;
+  if (t.n === n) return { page: t.p, sure: true };
+  const p = /^\d+$/.test(t.p) ? +t.p + n - t.n : 0;
+  return p > 0 ? { page: String(p), sure: true } : found;
+}
 // The journal's page for a PDF page: {page, sure}.
-async function printedPage(n) {
+const printedPage = async n => pageAs(n, await pageFound(n));
+async function pageFound(n) {
   const doc = V.doc, cache = V.quotePages || (V.quotePages = new Map());
   if (cache.has(n)) return cache.get(n);
   let out = null;
@@ -8003,12 +8119,11 @@ coarseMQ.addEventListener('change', toneMoreShown);
 toneMoreShown();
 document.addEventListener('pointerdown', ev => { if ($('#vTone') && !ev.target.closest('#vTone, #vDarkBtn, #vToneMore')) closeTone(); }, true);
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#vTone')) { ev.stopPropagation(); closeTone(); } }, true);
-function hideQuote() { if (QUOTE.el) QUOTE.el.hidden = true; QUOTE.sel = null; }
+function hideQuote() { if (QUOTE.el) { if (pageAskOpen() && QUOTE.el.contains(PAGE_ASK.by)) { PAGE_ASK.range = null; pageAskShut(); } QUOTE.el.hidden = true; if (QUOTE.row) QUOTE.row.open(false); } QUOTE.sel = null; }
 // A passage highlighted (in a colour, or the highlighter's): the mark made,
 // or null. PDF.js highlights a selection only in its highlighting mode, so
 // that mode first, and back to reading after. (Add to notes, the Quote
 // bar's colours, and a sticky on a passage.)
-const CMT_ICON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>';
 // The passage selected, highlighted, and the comment box opened on it.
 async function quoteComment() {
   const s = QUOTE.sel;
@@ -8320,6 +8435,17 @@ function quoteDismiss() {
   const sel = getSelection();
   if (sel) sel.removeAllRanges();
 }
+// The highlighter's colour, on the Quote bar and ringed in its row (as named).
+function quoteInk() {
+  const c = MARK.hlColor, hc = QUOTE.el.querySelector('.quote-hc');
+  hc.style.setProperty('--sw', c);
+  hc.querySelector('span').textContent = hlNameHex(c) || 'Colour';
+  QUOTE.el.querySelectorAll('.ll-sws [data-color]').forEach(b => {
+    const n = hlBaseOfHex(b.dataset.color) || 'Highlight';
+    b.setAttribute('aria-pressed', String(b.dataset.color === c));
+    b.setAttribute('aria-label', 'Highlight ' + hlLabel(n));
+  });
+}
 async function showQuote() {
   const sel = quoteSelection();
   if (!sel) { hideQuote(); return null; }
@@ -8330,68 +8456,69 @@ async function showQuote() {
   const L = await quoteLetters(sel.range).catch(() => null);
   if (my !== QUOTE.run) return null;
   if (L && L.length) { sel.letters = L; sel.text = L.map(x => x.c).join(''); }
+  if (QUOTE.row && (!QUOTE.sel || QUOTE.sel.text !== sel.text)) QUOTE.row.open(false);
   if (!QUOTE.el) {
     QUOTE.el = document.createElement('div');
     QUOTE.el.className = 'quote-bar';
-    QUOTE.el.innerHTML = `<button type="button" class="quote-go" title="Copy the passage as a quotation, with its citation (${esc(keyHint('quote'))})">${ICON.quote}<span>Quote</span></button>` +
-      `<label class="quote-pg"><span>p.</span><input type="text" inputmode="numeric" autocomplete="off" aria-label="Page" readonly></label>` +
-      // (Highlight it, in one of the highlighter's colours.)
-      `<span class="quote-hl" role="group" aria-label="Highlight">` + swOf('hl').map(([n, c]) => `<button type="button" data-qhl="${c}" title="Highlight: ${n}" aria-label="Highlight ${n.toLowerCase()}" style="--sw:${c}"></button>`).join('') + `</span>` +
-      `<button type="button" class="quote-note" title="Add to notes, as a quotation with its page (and highlight it)">${NOTE_ICON}<span>Add to notes</span></button>` +
+    // (The same as a highlight's toolbar, but Delete.)
+    const svg = d => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
+    QUOTE.el.innerHTML =
+      // (Its colours, come out as on a mark's toolbar: one highlights it.)
+      `<button type="button" class="quote-hc" aria-expanded="false" title="Highlight it: choose a colour" aria-label="Highlight it: choose a colour"><i class="ll-dot"></i><span></span></button>` +
+      `<button type="button" class="quote-go" title="Copy the passage as a quotation, with its page and citation (${esc(keyHint('quote'))})">${QUOTE_SVG}<span>Quote</span></button>` +
+      `<button type="button" class="quote-note" title="Add to notes, as a quotation with its page (and highlight it)">${NOTE_SVG}<span>Notes</span></button>` +
       // (With a draft's report open, the button above adds to the report;
       // this one to your own notes on the draft.)
-      `<button type="button" class="quote-note quote-mine" title="Add to your own notes on this draft, not the report (and highlight it)" hidden>${NOTE_ICON}<span>To my notes</span></button>` +
+      `<button type="button" class="quote-note quote-mine" title="Add to your own notes on this draft, not the report (and highlight it)" hidden>${NOTE_SVG}<span>My notes</span></button>` +
       // (Highlighted, with a comment on it: the comment box opened.)
-      `<button type="button" class="quote-cmt" title="Highlight it and add a comment">${CMT_ICON}<span>Comment</span></button>` +
+      `<button type="button" class="quote-cmt" title="Highlight it and add a comment">${svg(EDIT_ICONS.comment[1])}<span>Comment</span></button>` +
       // (A reference selected, in the paper's bibliography say: looked up,
       // to add to the library. See related.js.)
-      `<button type="button" class="quote-add" title="Look this reference up, to add it to your library" hidden>${ICON.plus}<span>Add to library</span></button>`;
-    QUOTE.el.querySelector('.quote-go').addEventListener('click', quoteCopy);
+      `<button type="button" class="quote-add" title="Look this reference up, to add it to your library" aria-label="Add to library" hidden>${ICON.plus}<span>Add</span></button>`;
+    QUOTE.el.querySelector('.quote-go').addEventListener('click', () => quoteCopy());
+    pageHold(QUOTE.el.querySelector('.quote-go'), () => quoteCopy(true));
+    pageHold(QUOTE.el.querySelector('.quote-note'), () => rnAddQuote(false, true));
+    pageHold(QUOTE.el.querySelector('.quote-mine'), () => rnAddQuote(true, true));
     QUOTE.el.querySelector('.quote-add').addEventListener('click', () => { if (QUOTE.sel) refFind(QUOTE.sel); });
     QUOTE.el.querySelector('.quote-note').addEventListener('click', () => rnAddQuote());
     QUOTE.el.querySelector('.quote-mine').addEventListener('click', () => rnAddQuote(true));
     QUOTE.el.querySelector('.quote-cmt').addEventListener('click', quoteComment);
-    QUOTE.el.querySelector('.quote-hl').addEventListener('click', ev => {
-      const b = ev.target.closest('[data-qhl]'), sel = QUOTE.sel;
-      if (!b || !sel) return;
-      MARK.hlColor = b.dataset.qhl; store.set('hlColor', MARK.hlColor); useColour('hl', MARK.hlColor); updateCursors();
+    const hc = QUOTE.el.querySelector('.quote-hc'), g = document.createElement('span');
+    g.className = 'll-sws';
+    g.setAttribute('role', 'group');
+    g.setAttribute('aria-label', 'Highlight in');
+    g.innerHTML = HL_COLORS.map(([, c]) => `<button type="button" data-color="${c}" style="--sw:${c}"></button>`).join('');
+    QUOTE.el.append(g);
+    const mark = c => {
+      const sel = QUOTE.sel;
+      if (!sel) return;
+      if (c !== MARK.hlColor) { MARK.hlColor = c; store.set('hlColor', c); updateCursors(); }
       hideQuote();
-      markRange(sel.range, MARK.hlColor).then(() => { const s = getSelection(); if (s) s.removeAllRanges(); });
-    });
-    // (Pressing in the bar keeps the selection.) The page box can be
-    // written in only once pressed: otherwise the iPad's Scribble takes a
-    // Pencil passing near it for handwriting.
-    QUOTE.el.addEventListener('pointerdown', ev => {
-      const inp = ev.target.closest('input');
-      if (!inp) { ev.preventDefault(); return; }
-      if (inp.readOnly) { inp.readOnly = false; setTimeout(() => { inp.focus(); inp.select(); }, 0); }
-    });
-    QUOTE.el.querySelector('input').addEventListener('blur', ev => { ev.target.readOnly = true; });
-    QUOTE.el.querySelector('input').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); quoteCopy(); } });
-    // (Wide enough for what's typed: 327-345, say.)
-    QUOTE.el.querySelector('input').addEventListener('input', ev => { ev.target.size = Math.max(3, ev.target.value.length + 1); });
+      markRange(sel.range, c).then(() => { const s = getSelection(); if (s) s.removeAllRanges(); });
+    };
+    QUOTE.row = pullRow({ bar: QUOTE.el, by: hc, row: g, names: true, choose: o => mark(o.dataset.color), away: () => barUnderWords(QUOTE.el), ring: quoteInk });
+    g.addEventListener('click', ev => { const o = ev.target.closest('[data-color]'); if (o) mark(o.dataset.color); });
+    // (Pressing in the bar keeps the selection.)
+    QUOTE.el.addEventListener('pointerdown', ev => { QUOTE.pressed = ev.pointerId; ev.preventDefault(); });
     document.body.appendChild(QUOTE.el);
   }
   QUOTE.sel = sel;
   QUOTE.el.querySelector('.quote-note').hidden = !gs || !notesEntry();
   QUOTE.el.querySelector('.quote-mine').hidden = !gs || !notesEntry() || !rpShown();
   QUOTE.el.querySelector('.quote-cmt').hidden = !gs;
-  QUOTE.el.querySelector('.quote-hl').hidden = !gs || !V.ui;
+  QUOTE.el.querySelector('.quote-hc').hidden = !gs || !V.ui;
   QUOTE.el.querySelector('.quote-add').hidden = !gs || $('#addBtn').hidden || !refLike(sel.text, sel.from);
   // (Another passage chosen: the last copy's tidying up is called off.)
   const go = QUOTE.el.querySelector('.quote-go');
-  if (go.classList.contains('done') && QUOTE.copied !== sel.text) { clearTimeout(QUOTE.doneT); go.classList.remove('done'); go.innerHTML = ICON.quote + '<span>Quote</span>'; }
-  const page = p2 && p2.page !== p1.page ? p1.page + '\u2013' + p2.page : p1.page, sure = p1.sure && (!p2 || p2.sure);
-  const inp = QUOTE.el.querySelector('input');
-  inp.value = page;
-  inp.size = Math.max(3, page.length + 1);
-  QUOTE.el.classList.toggle('unsure', !sure);
-  QUOTE.el.querySelector('.quote-pg').title = sure ? 'The journal\u2019s page (click to change it)' : 'Guessed page: check it';
-  QUOTE.el.querySelectorAll('[data-qhl]').forEach(b => { const base = hlBaseOfHex(b.dataset.qhl) || 'Highlight', l = hlLabel(base); b.title = 'Highlight: ' + hlShown(base); b.setAttribute('aria-label', 'Highlight ' + l); });
+  if (go.classList.contains('done') && QUOTE.copied !== sel.text) { clearTimeout(QUOTE.doneT); go.classList.remove('done'); go.innerHTML = QUOTE_SVG + '<span>Quote</span>'; }
+  // (Its page: the journal's, or a guess, asked about when it's quoted.)
+  sel.page = p2 && p2.page !== p1.page ? p1.page + '\u2013' + p2.page : p1.page;
+  sel.sure = p1.sure && (!p2 || p2.sure);
+  quoteInk();
   QUOTE.el.hidden = false;
   // (With a draft's report open, a passage goes there: said so.)
   const qn = QUOTE.el.querySelector('.quote-note');
-  if (qn) { qn.querySelector('span').textContent = toNotesWord(); qn.title = toNotesWord() + ', as a quotation with its page (and highlight it)'; }
+  if (qn) { qn.innerHTML = (rpShown() ? REPORT_SVG : NOTE_SVG) + '<span>' + (rpShown() ? 'Report' : 'Notes') + '</span>'; qn.title = toNotesWord() + ', as a quotation with its page (and highlight it)'; }
   // Where the selecting ended: the point lifted from (a drag's end), else
   // the end of the selection (made with the keys, say). Just below it, so
   // the passage isn't covered (and iOS's own menu, above, isn't either);
@@ -8402,7 +8529,8 @@ async function showQuote() {
   const ends = sel.range.getClientRects(), last = ends.length ? ends[ends.length - 1] : sel.rect;
   const x = up ? up.x : last.right, yTop = up ? up.y - 10 : last.top, yBottom = up ? up.y + 14 : last.bottom;
   let top = yBottom + (touch ? 10 : 6);
-  if (top + h > innerHeight - 8) top = Math.max(8, yTop - h - 6);
+  QUOTE.below = top + h <= innerHeight - 8;
+  if (!QUOTE.below) top = Math.max(8, yTop - h - 6);
   QUOTE.el.style.top = top + 'px';
   QUOTE.el.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + 'px';
   // (With Related open, its card for the passage: see related.js.)
@@ -8428,10 +8556,11 @@ function quoteHTML(letters, block, cite) {
   if (!block) while (L.length && /[.,;:]/.test(L[L.length - 1].c)) L.pop();
   return block ? '<p style="margin:0 0 0 0.5in">' + lettersHTML(L) + ' ' + esc(cite) + '</p>' : '\u201c' + lettersHTML(L) + '\u201d ' + esc(cite);
 }
-function quoteCopy() {
+function quoteCopy(ask, keys) {
   const s = QUOTE.sel;
   if (!s || !V.entry) return;
-  const { cite, block, text } = quoteWith(s.text, QUOTE.el.querySelector('input').value);
+  if (ask || !s.sure) { pageAsk(QUOTE.el.querySelector('.quote-go'), s, 'Copy', page => { s.page = page; s.sure = true; QUOTE.sel = s; quoteCopy(); }, keys); return; }
+  const { cite, block, text } = quoteWith(s.text, s.page);
   // Formatted too: the passage's italics and bold (in black: see copy).
   const html = quoteHTML(s.letters, block, cite);
   QUOTE.copied = s.text;
@@ -8441,9 +8570,9 @@ function quoteCopy() {
   go.innerHTML = ICON.check + '<span>Copied</span>';
   go.classList.add('done');
   clearTimeout(QUOTE.doneT);
-  if (quoteEditing()) document.activeElement.blur();
+  if (QUOTE.el.contains(document.activeElement)) document.activeElement.blur();
   QUOTE.doneT = setTimeout(() => {
-    go.innerHTML = ICON.quote + '<span>Quote</span>';
+    go.innerHTML = QUOTE_SVG + '<span>Quote</span>';
     go.classList.remove('done');
     // (Only if it's still that passage: not one chosen meanwhile.)
     const now = quoteSelection();
@@ -8453,9 +8582,9 @@ function quoteCopy() {
     if (sel) sel.removeAllRanges();
   }, 900);
 }
-// (Typing in the page field moves the browser's selection there: the bar
-// and the passage it had stay.)
-const quoteEditing = () => !!(QUOTE.el && !QUOTE.el.hidden && QUOTE.el.contains(document.activeElement));
+// (The focus in the bar, among its colours, say, or its page asked for: it
+// and the passage stay.)
+const quoteEditing = () => !!(QUOTE.el && !QUOTE.el.hidden && (QUOTE.el.contains(document.activeElement) || (PAGE_ASK.by && QUOTE.el.contains(PAGE_ASK.by))));
 // (Where a drag or press over the paper ended, to put the bar there.)
 // (Not while the passage is still being chosen, with a press down on the
 // paper: the bar would come up under the Pencil or finger. It comes when
@@ -8464,12 +8593,14 @@ document.addEventListener('pointerdown', ev => {
   if (ev.target && ev.target.closest && ev.target.closest('#vPages')) QUOTE.down.add(ev.pointerId);
 }, true);
 ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, ev => {
+  if (ev.pointerId === QUOTE.pressed) setTimeout(() => { if (ev.pointerId === QUOTE.pressed) QUOTE.pressed = null; }, 300);
   if (!QUOTE.down.delete(ev.pointerId)) return;
   if (n === 'pointerup') QUOTE.up = { x: ev.clientX, y: ev.clientY, at: Date.now() };
   if (!QUOTE.down.size && !$('#viewer').hidden && !quoteEditing()) { clearTimeout(QUOTE.timer); QUOTE.timer = setTimeout(showQuote, 150); }
 }, true));
 document.addEventListener('selectionchange', () => {
-  if ($('#viewer').hidden || quoteEditing()) return;
+  // (Nor while the bar itself is pressed, its colours being pulled out.)
+  if ($('#viewer').hidden || quoteEditing() || (QUOTE.pressed != null && QUOTE.row && QUOTE.row.isOpen())) return;
   clearTimeout(QUOTE.timer);
   if (QUOTE.el && !QUOTE.el.hidden && !quoteSelection()) hideQuote();
   if (QUOTE.down.size) { if (QUOTE.el) QUOTE.el.hidden = true; return; }
