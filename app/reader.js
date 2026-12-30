@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.09';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.10';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2186,6 +2186,7 @@ function setTool(tool) {
   // paper keeps it freehand: see freehandHere.)
   if (V.tool === 'highlight' && tool !== 'highlight' && MARK.markKind === 'free' && !freehandHere()) { MARK.markKind = 'highlight'; MARK.hlMode = 'text'; store.set('hlMode', 'text'); }
   V.tool = tool;
+  if (tool === 'read') fingerMode(false);
   V.fromRead = false;
   if (tool === 'highlight') MARK.hlMode = MARK.markKind === 'free' ? 'free' : 'text';
   hidePanel();
@@ -2755,7 +2756,7 @@ $('#vPalette').addEventListener('touchmove', ev => { if (SLIDE && ev.cancelable)
     if (panelOpen()) hidePanel();
     OPENING = true;
     try {
-      if (!toolOn(tool, V.tool)) setTool(tool);
+      if (!toolOn(tool, V.tool)) { setTool(tool); pickedWith(); }
       openPanel(b);
     } finally { OPENING = false; }
     const c = keys && ($('#vpPanel .on') || $('#vpPanel button'));
@@ -3047,6 +3048,7 @@ $('#vPalette').addEventListener('click', ev => {
   if (t) {
     const on = toolOn(t.dataset.tool, V.tool);
     setTool(on ? 'read' : t.dataset.tool);
+    pickedWith();
     return;
   }
   const act = ev.target.closest('#vpUndo, #vpDelete');
@@ -4192,19 +4194,35 @@ async function joinInk(ed) {
     if (STROKES.box) STROKES.timer = setTimeout(endStrokes, 1500);
   }, true);
 })();
-// Where the Pencil's in use, it marks and fingers scroll, however the
-// tool was picked (a finger that marked turned scrolls into strokes).
+// A tool picked with a finger is used with a finger (one marks, two scroll),
+// even where there's a Pencil. Picked with the Pencil, or once the Pencil's
+// on the page, the Pencil marks and fingers scroll. Put down, it's back to
+// the Pencil's way.
 // One not used for 3 days is forgotten: fingers mark again (as on a
 // phone: one finger marks, two scroll) until the Pencil's next used.
 const pencilRecent = () => Date.now() - store.get('pencilAt', Date.now()) < 3 * 864e5;
+const pencilKnown = () => matchMedia('(pointer: coarse)').matches && store.get('pencil', false) && pencilRecent();
+const FINGER = { on: false };
+function fingerMode(on) {
+  if (on === FINGER.on || (on && !V.pencil)) return;
+  FINGER.on = on;
+  V.pencil = !on && pencilKnown();
+  $('#viewer').classList.toggle('pencil', V.pencil);
+}
+// (A tool just picked on the toolbar: with what?)
+const pickedWith = () => { if (V.tool !== 'read') fingerMode(lastPointer === 'touch'); };
 (() => {
   const sc = $('#vScroll');
-  if (matchMedia('(pointer: coarse)').matches && store.get('pencil', false) && pencilRecent()) { V.pencil = true; $('#viewer').classList.add('pencil'); }
+  if (pencilKnown()) { V.pencil = true; $('#viewer').classList.add('pencil'); }
   let stamped = 0;
   const pencilOn = () => {
     // (When it was last used: kept, at most once an hour.)
     if (Date.now() - stamped > 36e5) { stamped = Date.now(); store.set('pencilAt', stamped); }
     if (V.pencil) return;
+    // (A hand resting on the page as the Pencil comes down: what it had
+    // started is dropped.)
+    if (FINGER.on && PAN.down.size && PAN.target && PAN.pid != null) PAN.target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: PAN.pid, pointerType: 'touch', bubbles: true }));
+    FINGER.on = false;
     V.pencil = true;
     $('#viewer').classList.add('pencil');
     store.set('pencil', true);
@@ -4236,6 +4254,7 @@ const PAN = { on: false, used: false, x: 0, y: 0, pid: null, target: null, down:
 // The first finger down (the one whose stroke a second finger cancels).
 $('#vScroll').addEventListener('pointerdown', ev => {
   if (ev.pointerType !== 'touch') { if (!PAN.on) PAN.used = false; return; }
+  if (ev.isTrusted && ev.isPrimary && !PAN.on) PAN.down.clear();
   if (!PAN.down.size && !PAN.on) { PAN.used = false; PAN.pid = ev.pointerId; PAN.target = ev.target; }
   PAN.down.add(ev.pointerId);
 }, true);
@@ -8528,7 +8547,8 @@ async function showQuote() {
   const up = QUOTE.up && Date.now() - QUOTE.up.at < 3000 ? QUOTE.up : null;
   const ends = sel.range.getClientRects(), last = ends.length ? ends[ends.length - 1] : sel.rect;
   const x = up ? up.x : last.right, yTop = up ? up.y - 10 : last.top, yBottom = up ? up.y + 14 : last.bottom;
-  let top = yBottom + (touch ? 10 : 6);
+  // (Clear of the blue handle there.)
+  let top = yBottom + (touch ? up ? 10 : 20 : 6);
   QUOTE.below = top + h <= innerHeight - 8;
   if (!QUOTE.below) top = Math.max(8, yTop - h - 6);
   QUOTE.el.style.top = top + 'px';
@@ -8589,9 +8609,25 @@ const quoteEditing = () => !!(QUOTE.el && !QUOTE.el.hidden && (QUOTE.el.contains
 // (Not while the passage is still being chosen, with a press down on the
 // paper: the bar would come up under the Pencil or finger. It comes when
 // it's lifted.)
+// (The iPad doesn't always say a finger was lifted: dragging a selection's
+// blue handle, it takes the touch over, and nothing more is heard of it. So
+// the first finger down again means no others are; and a selection that's
+// come to rest, with nothing heard from the finger, is done. (Longer for the
+// Pencil: held still, it's still heard from, as its pressure changes.))
 document.addEventListener('pointerdown', ev => {
-  if (ev.target && ev.target.closest && ev.target.closest('#vPages')) QUOTE.down.add(ev.pointerId);
+  QUOTE.heard = Date.now();
+  if (ev.isTrusted && ev.isPrimary) QUOTE.down.clear();
+  if (ev.target && ev.target.closest && ev.target.closest('#vPages')) { QUOTE.down.add(ev.pointerId); QUOTE.rest = { mouse: 0, pen: 1500 }[ev.pointerType] ?? 600; }
 }, true);
+document.addEventListener('pointermove', () => { if (QUOTE.down.size) QUOTE.heard = Date.now(); }, { capture: true, passive: true });
+function quoteRest() {
+  if (!QUOTE.down.size || $('#viewer').hidden || quoteEditing()) return;
+  const left = QUOTE.rest - (Date.now() - QUOTE.heard);
+  if (left > 0) { QUOTE.timer = setTimeout(quoteRest, left); return; }
+  QUOTE.down.clear();
+  QUOTE.up = null;
+  showQuote();
+}
 ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, ev => {
   if (ev.pointerId === QUOTE.pressed) setTimeout(() => { if (ev.pointerId === QUOTE.pressed) QUOTE.pressed = null; }, 300);
   if (!QUOTE.down.delete(ev.pointerId)) return;
@@ -8603,7 +8639,7 @@ document.addEventListener('selectionchange', () => {
   if ($('#viewer').hidden || quoteEditing() || (QUOTE.pressed != null && QUOTE.row && QUOTE.row.isOpen())) return;
   clearTimeout(QUOTE.timer);
   if (QUOTE.el && !QUOTE.el.hidden && !quoteSelection()) hideQuote();
-  if (QUOTE.down.size) { if (QUOTE.el) QUOTE.el.hidden = true; return; }
+  if (QUOTE.down.size) { if (QUOTE.el) QUOTE.el.hidden = true; if (QUOTE.rest) QUOTE.timer = setTimeout(quoteRest, QUOTE.rest); return; }
   QUOTE.timer = setTimeout(showQuote, 250);
 });
 $('#vScroll').addEventListener('scroll', () => {
