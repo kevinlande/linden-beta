@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.10';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.11';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -4363,14 +4363,47 @@ function markAt(x, y) {
   if (!V.ui) return null;
   const page = document.elementsFromPoint(x, y).map(el => el.closest && el.closest('.page')).find(Boolean);
   if (!page) return null;
-  const divs = Array.from(page.querySelectorAll('.annotationEditorLayer > [id]')).reverse();
-  for (const div of divs) {
-    const r = div.getBoundingClientRect();
-    if (x < r.left - 4 || x > r.right + 4 || y < r.top - 4 || y > r.bottom + 4) continue;
-    const ed = V.ui.getEditor(div.id);
-    if (ed) return ed;
+  const div = markOf(Array.from(page.querySelectorAll('.annotationEditorLayer > [id]')).filter(d => V.ui.getEditor(d.id)), x, y);
+  return div ? V.ui.getEditor(div.id) : null;
+}
+// Of the marks whose boxes a point is in (the last is on top), the one
+// pressed. A highlight over several lines has a box that takes in words
+// beside its first and last lines, and other highlights there: so it's by its
+// own shape, right on it first, then near it. (An underline or strike-through
+// is thin, its words pressed as often as its line: its box will do, if
+// nothing else is there.)
+function markOf(els, x, y) {
+  const near = els.reverse().map(el => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => (r.width || r.height) && x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4);
+  if (!near.length) return null;
+  for (const m of near) m.on = markShape(m.el, m.r);
+  const size = m => m.r.width * m.r.height;
+  const top = list => list.length ? (list[0].on ? list.filter(m => m.on).sort((a, b) => size(a) - size(b))[0] : list[0]).el : null;
+  const reach = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]];
+  return top(near.filter(m => !m.on || m.on(x, y))) || top(near.filter(m => m.on && reach.some(([a, b]) => m.on(x + a, y + b)))) || top(near.filter(m => m.on && m.on.thin));
+}
+// Whether a point's on a highlight's own shape, as a function; null for what
+// has none, or isn't drawn yet (its box is what there is).
+function markShape(el, r) {
+  const inEditor = el.classList.contains('highlightEditor');
+  let on = null;
+  if (inEditor && !el.classList.contains('free')) {
+    const svg = Array.from(el.closest('.page').querySelectorAll('.canvasWrapper svg.highlight')).find(v => {
+      const q = v.getBoundingClientRect();
+      return Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3 && Math.abs(q.width - r.width) < 3 && Math.abs(q.height - r.height) < 3;
+    }), path = svg && svg.querySelector('path');
+    if (!path || !path.isPointInFill || !r.width || !r.height) return null;
+    const vb = (svg.getAttribute('viewBox') || '0 0 1 1').split(/\s+/).map(Number);
+    on = (x, y) => path.isPointInFill(new DOMPoint(vb[0] + (x - r.left) / r.width * vb[2], vb[1] + (y - r.top) / r.height * vb[3]));
+  } else if (!inEditor && r.width && r.height) {
+    // (In the PDF: PDF.js clips it to its lines, in parts of its box.)
+    const lines = Array.from(el.querySelectorAll('.quadrilateralsContainer clipPath rect')).map(q => ['x', 'y', 'width', 'height'].map(k => +q.getAttribute(k)));
+    if (!lines.length) return null;
+    on = (x, y) => { const a = (x - r.left) / r.width, b = (y - r.top) / r.height; return lines.some(([l, t, w, h]) => a >= l && a <= l + w && b >= t && b <= t + h); };
   }
-  return null;
+  if (!on) return null;
+  const ed = inEditor && V.ui ? V.ui.getEditor(el.id) : null;
+  on.thin = ed ? !!lineKindOfEd(ed) : !el.classList.contains('highlightAnnotation');
+  return on;
 }
 
 // A highlight's lines (screen boxes, one per line, top to bottom) made to
@@ -5477,7 +5510,7 @@ $('#vCommentText').addEventListener('keydown', ev => {
     const ed = markAt(ev.clientX, ev.clientY);
     if (ed) { openComment(ed, false); return; }
     const page = pageOf(document.elementsFromPoint(ev.clientX, ev.clientY).find(el => el.closest && el.closest('.page .canvasWrapper, .page .textLayer, .page .annotationEditorLayer')));
-    noteAt = page ? { x: ev.clientX, y: ev.clientY, page } : null;
+    noteAt = page && !BARS.menu ? { x: ev.clientX, y: ev.clientY, page } : null;
   }, true);
   sc.addEventListener('pointerup', async ev => {
     const at = noteAt;
@@ -5507,7 +5540,7 @@ $('#vCommentText').addEventListener('keydown', ev => {
     if (!anchor || !ours(ev)) return;
     ev.stopPropagation();
     // (A tap's wobble isn't a drag.)
-    if (!range && start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
+    if (!range && start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < dragFrom()) return;
     const focus = caret(ev.clientX, ev.clientY);
     if (!inText(anchor) || !inAnyText(focus)) return;
     range = rangeTo(focus);
@@ -5517,12 +5550,12 @@ $('#vCommentText').addEventListener('keydown', ev => {
     if (!anchor || !ours(ev)) { if (anchor) clear(); return; }
     ev.stopPropagation();
     const tool = V.tool, pg = page, mark = hit, at = start;
-    const tap = !range && at && Math.hypot(ev.clientX - at.x, ev.clientY - at.y) < 6;
+    const tap = !range && at && Math.hypot(ev.clientX - at.x, ev.clientY - at.y) < dragFrom();
     // A tap on an underline or strike-through: it's picked up, with its
     // toolbar (and the tool comes back when it's put down).
     if (tap && mark) { clear(); hit = null; pickUpMark(mark, at.x, at.y, tool, true); return; }
     let r = range;
-    if (!r && tap) r = wordAt(anchor);
+    if (!r && tap && !BARS.menu) r = wordAt(anchor);
     // (Over a page break: each page's part, as for a passage selected.)
     const w = r && pg ? lineRange(tool, r) : null, over = w ? pagesOf(w) : [];
     clear();
@@ -7137,13 +7170,8 @@ const READ_MARKS = READ_MARK_TYPES.map(t => '.annotationLayer section.' + t + 'A
 function readMarkAt(x, y) {
   const page = document.elementsFromPoint(x, y).map(el => el.closest && el.closest('.page')).find(Boolean);
   if (!page) return null;
-  for (const el of Array.from(page.querySelectorAll(READ_MARKS)).reverse()) {
-    if (el.hidden || getComputedStyle(el).display === 'none') continue;
-    const r = el.getBoundingClientRect();
-    if (!r.width && !r.height) continue;
-    if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) return { page, el, id: el.dataset.annotationId || null };
-  }
-  return null;
+  const el = markOf(Array.from(page.querySelectorAll(READ_MARKS)).filter(e => !e.hidden && getComputedStyle(e).display !== 'none'), x, y);
+  return el ? { page, el, id: el.dataset.annotationId || null } : null;
 }
 async function pickUpMark(hit, x, y, back, bar) {
   // (PDF.js finishes switching tools a moment later, putting down whatever
@@ -7678,7 +7706,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     if (PAN.used || LP.took) { ext = null; range = null; return; }
     ev.stopPropagation();
     if (!ext.ends) {
-      if (Math.hypot(ev.clientX - ext.x, ev.clientY - ext.y) < 6) return;
+      if (Math.hypot(ev.clientX - ext.x, ev.clientY - ext.y) < dragFrom()) return;
       ext.ends = hlEnds(ext.div, ext.page);
       if (!ext.ends) { ext = null; return; }
       V.ui.unselectAll();
@@ -7726,7 +7754,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     // the iPad doesn't let the Pencil select web text, and a phone only
     // does after a long press.
     const direct = ev.pointerType === 'pen' || ev.pointerType === 'touch' || !!onHl;
-    path = { minY: ev.clientY, maxY: ev.clientY, minX: ev.clientX, maxX: ev.clientX, page: ev.target.closest('.page'), pen: direct };
+    path = { minY: ev.clientY, maxY: ev.clientY, minX: ev.clientX, maxX: ev.clientX, x: ev.clientX, y: ev.clientY, far: false, page: ev.target.closest('.page'), pen: direct };
     // (Highlights let presses through now, so the words under them are found.)
     $('#viewer').classList.add('hl-drag');
     if (direct) {
@@ -7738,6 +7766,8 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     if (!dragging || !path) return;
     path.minY = Math.min(path.minY, ev.clientY); path.maxY = Math.max(path.maxY, ev.clientY);
     path.minX = Math.min(path.minX, ev.clientX); path.maxX = Math.max(path.maxX, ev.clientX);
+    // (A tap's wobble isn't a drag: it would take a whole word.)
+    if (!path.far) { if (Math.hypot(ev.clientX - path.x, ev.clientY - path.y) < dragFrom()) return; path.far = true; }
     if ((ev.pointerType !== 'pen' && ev.pointerType !== 'touch') || !path.pen || LP.took) return;
     // The Pencil's selection: from where it first touched words to where
     // it is now, on that page or the next. (Over a gap between words the
@@ -7761,7 +7791,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     }
     let made = null;
     if (anchor && range) made = snapWords(range);
-    else if (dragging && active() && sel.rangeCount && !sel.isCollapsed && inText(sel.getRangeAt(0))) made = snapWords(sel.getRangeAt(0));
+    else if (dragging && active() && !(BARS.menu && path && !path.far) && sel.rangeCount && !sel.isCollapsed && inText(sel.getRangeAt(0))) made = snapWords(sel.getRangeAt(0));
     // Only text within reach of where you dragged, side to side (so lines
     // of the other column don't come along); and not a highlight that then
     // still runs well above or below where you dragged (a selection that
@@ -10820,7 +10850,14 @@ const keepBars = () => !TOUCH_UI.matches || !$('#vFind').hidden || sideOpen() ||
 // gone by the time the tap is known for one): that tap does only that.
 const tapCloses = () => !$('#vComment').hidden || !$('#vProof').hidden || panelOpen() || !!V.selected || !!document.querySelector('#viewer details.menu[open], #vTone, #linkMenu, #openMenu, #tabsMenu, .cc-card, #vRegion:not([hidden])') || !!(QUOTE.el && !QUOTE.el.hidden && !$('#viewer').classList.contains('bars-hidden'));
 // (With the bars hidden, a tap on a passage selected still brings them back.)
-window.addEventListener('pointerdown', () => { BARS.closes = tapCloses(); }, true);
+// (menu: a mark's toolbar, the Quote bar or a tool's colours are out. A tap
+// elsewhere, its wobble too, only puts them away: it marks nothing.)
+window.addEventListener('pointerdown', () => {
+  BARS.closes = tapCloses();
+  BARS.menu = panelOpen() || !!document.querySelector('#vPages .bar-on') || !!(QUOTE.el && !QUOTE.el.hidden);
+}, true);
+// How far a press goes before it's a drag (px).
+const dragFrom = () => BARS.menu ? 20 : 6;
 // (Scrolling leaves them as they are: only a tap hides or shows them.)
 // The link within the paper nearest a point, if one is within reach (px).
 // (Not links to websites: a near miss shouldn't open another page.)
@@ -10834,15 +10871,28 @@ function linkNear(x, y, reach) {
   });
   return best;
 }
+// (A tool for words, picked with a finger: a tap away from any marks nothing.)
+function offWords(x, y) {
+  if (V.tool !== 'underline' && V.tool !== 'strike' && !(V.tool === 'highlight' && MARK.hlMode !== 'free')) return false;
+  const page = document.elementsFromPoint(x, y).map(el => el.closest && el.closest('#vPages .page')).find(Boolean);
+  return !page || !Array.from(page.querySelectorAll('.textLayer span')).some(el => {
+    if (el.firstElementChild || !el.textContent.trim()) return false;
+    const b = el.getBoundingClientRect();
+    return x >= b.left - 6 && x <= b.right + 6 && y >= b.top - 6 && y <= b.bottom + 6;
+  });
+}
 // A tap on the page (with no tool on) hides them, or brings them back;
 // so does a finger's, with a tool on and the Pencil drawing (fingers don't
-// mark then). Not a touch that isn't meant as a tap: one that stops the
+// mark then), or off the words with a tool for words picked with a finger. Not a touch that isn't meant as a tap: one that stops the
 // page while it's still gliding, one of several fingers at once, or a
 // palm (a large touch: the iPad gives a fingertip as 40 or 50px across).
 // (Not the page's own slide with the bars: see topSlide.)
 $('#vScroll').addEventListener('scroll', () => { if (Date.now() > BARS.quietTill) BARS.scrollAt = Date.now(); }, { passive: true });
 $('#vScroll').addEventListener('pointerdown', ev => {
   const now = Date.now();
+  // (The first finger down: no others are, though the iPad may not have said
+  // they were lifted. See QUOTE.down.)
+  if (ev.isPrimary) BARS.active.clear();
   if (BARS.active.size) BARS.multiAt = now;
   BARS.active.add(ev.pointerId);
   BARS.down = { x: ev.clientX, y: ev.clientY, t: now, gliding: now - BARS.scrollAt < 150, palm: ev.pointerType === 'touch' && Math.max(ev.width || 0, ev.height || 0) > 100 };
@@ -10851,7 +10901,7 @@ $('#vScroll').addEventListener('pointerdown', ev => {
 $('#vScroll').addEventListener('pointerup', ev => {
   const d = BARS.down;
   BARS.down = null;
-  const fingerOnly = V.tool !== 'read' && V.pencil && ev.pointerType === 'touch';
+  const fingerOnly = V.tool !== 'read' && ev.pointerType === 'touch' && (V.pencil || (FINGER.on && offWords(ev.clientX, ev.clientY)));
   if (!d || (V.tool !== 'read' && !fingerOnly) || !TOUCH_UI.matches) return;
   if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 8 || Date.now() - d.t > 400) return;
   if (d.gliding || d.palm || BARS.active.size > 1 || Date.now() - BARS.multiAt < 400) return;
