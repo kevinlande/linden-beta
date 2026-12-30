@@ -135,6 +135,7 @@
     --gsw-tab: rgba(255, 255, 255, .1); --gsw-tab-edge: inset 0 1px 0 rgba(255, 255, 255, .14); }
 }
 :root { --editorial: #74489a; --editorial-soft: #efe6f6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --editorial: #c9a6e6; --editorial-soft: #2e2338; } }
 :root[data-theme="dark"] { --editorial: #c9a6e6; --editorial-soft: #2e2338; }
 :root[data-theme="dark"] { --raise: color-mix(in srgb, var(--bg), #ffffff 4%); --glass-rim: rgba(255, 255, 255, .12); --glass-edge: rgba(0, 0, 0, .45);
     --gsw-track: rgba(0, 0, 0, .28); --gsw-track-edge: inset 0 0 0 .5px rgba(255, 255, 255, .06);
@@ -1730,19 +1731,22 @@ button.fileicon { border: 0; background: none; cursor: pointer; }
 .cite-once { display: grid; padding-left: 12px; }
 .cite-once [aria-pressed="false"] .i { visibility: hidden; }
 .cite-once [aria-pressed="true"] .i { color: var(--accent); }
+label.cite-find { font-weight: 400; }
+.cite-list { grid-template-columns: minmax(0, 1fr); }
+.cite-find, .setup-card label.cite-find { margin: 6px 0 8px; }
 .cite-find { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; padding: 0 10px; height: 34px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--bg); color: var(--muted); }
 .cite-find:focus-within { border-color: var(--accent); }
 .cite-find input { flex: 1; min-width: 0; border: 0; background: none; outline: none; height: 100%; font-size: 14px; color: var(--text); }
 .cite-list { display: grid; max-height: 290px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-m); }
 .cite-list > .hint { margin: 0; padding: 10px 12px; }
-.cite-st { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; font-size: 14px; font-weight: 400; color: var(--text); margin: 0; }
+.cite-list .cite-st { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; font-size: 14px; font-weight: 400; color: var(--text); margin: 0; }
 .cite-grp { position: sticky; top: 0; z-index: 1; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 600; }
 .cite-st + .cite-grp { border-top: 1px solid var(--line); }
 .cite-st + .cite-st { border-top: 1px solid var(--line); }
 .cite-st input { margin: 0; accent-color: var(--accent); flex: none; }
 .cite-st span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cite-st small { margin-left: auto; padding-left: 10px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.cite-st.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.cite-list .cite-st.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 .cite-st.on span { color: var(--accent); font-weight: 600; }
 .cite-prev { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-m); background: var(--raise, var(--bg)); border: 1px solid var(--line); font: 14px/1.5 var(--serif); }
 .cite-prev p { margin: 0 0 8px; padding-left: 2em; text-indent: -2em; }
@@ -2475,6 +2479,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .viewer.side-sizing .v-scroll, .viewer.side-sizing .v-side { user-select: none; -webkit-user-select: none; }
 .v-side-tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); }
 .v-side-tabs button { flex: 1; min-width: 0; border: 0; background: none; padding: 5px 2px; border-radius: 7px; color: var(--muted); display: grid; place-items: center; }
+.v-side-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 /* (Touch: as tall as a finger wants, and each one's share of the row its own to the edges.) */
 @media (pointer: coarse) {
   .v-side-tabs { gap: 0; padding: 0 4px; }
@@ -2489,7 +2494,6 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
   .v-thumb-rot button::before, .v-thumbs-head button::before { content: ""; position: absolute; inset: -6px -1px; }
 }
 @media (hover: hover) { .v-side-tabs button:hover { color: var(--text); } }
-.v-side-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 /* (Three groups: getting around the paper; your marks and notes; about it.) */
 .v-side-sep { flex: none; align-self: center; width: 1px; height: 16px; margin: 0 3px; background: var(--line); }
 /* A tab of another width: the edge slides, and the page beside it
@@ -2801,6 +2805,10 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 /* (Nothing in the toolbar is text to select: a long press, holding a
    tool for its other kind, made the iPad start selecting there.) */
 .v-palette, .v-palette *, .vp-show, .vp-panel, .vp-panel * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* (The PDF's pages being changed: nothing marked meanwhile, as it would be
+   lost; still scrolled. See rewritePdf.) */
+.viewer.held :is(#vPages, #cmCol, #vPalette, #vpPanel, #vComment, #vRegion) :is(*, *::before) { pointer-events: none !important; }
+.viewer.held #vPalette { opacity: .5; }
 /* (It rises with the panel below the page.) */
 .v-palette, .vp-show { transition: opacity .26s ease, scale .34s var(--glide), translate .34s var(--glide), bottom .22s cubic-bezier(.2, .8, .2, 1); }
 .viewer.fside-open .vp-show:not(.placed) { right: calc(var(--fside-w, 300px) + 34px); }

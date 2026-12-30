@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-29.11';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-30.01';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -142,12 +142,12 @@ function featIcon(spec) {
 // after an update that has them (and from Settings, beside Version).
 // Rewritten for each promotion to the public site, never for a beta alone:
 // a new id, and seven items at most, a sentence or two each.
-const NEWS = { id: '2026-12-29', items: [
-  ['Figures and tables', 'With the select tool, tap one to box it, then add it to your notes, with its page, or copy or share it.', 'path:M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 15l3-4 2 2.5 1.5-1.5L17 15z'],
-  ['Add pages to a PDF', 'Put in another PDF\u2019s pages, or a blank one, with the + in the sidebar\u2019s Pages, or by dropping a PDF there.', 'path:M7 3.5h7l4 4V20H7zM14 3.5v4h4M12.5 11v6M9.5 14h6'],
-  ['Your open papers', 'Press the number on Reader to see them all, which are kept on this device, and to find one.', 'path:M8 4h11v13H8zM5 7v13h11M11 8h5M11 11h5'],
-  ['Comments in two columns', 'On a page in two columns, each comment\u2019s bubble is beside its own column, clear of the scroll bar and the toolbar.', 'path:M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z'],
-  ['Word on the web', 'The add-in for Word now works in a browser too, with your citations and a list of references.', 'path:M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17'],
+const NEWS = { id: '2026-12-30', items: [
+  ['Move and delete pages', 'In the sidebar\u2019s Pages, hold a page and drag it to its new place, or use Select to pick several. Undo puts it all back.', 'path:M4 4h7v9H4zM13 11h7v9h-7zM15 4.5h2.5A1.5 1.5 0 0 1 19 6v2M17 6.5l2 2 2-2'],
+  ['References at a glance', 'Rest on or tap a citation, or an entry in the list of references, to see the work. Numbered citations work too.', 'path:M4 5h16v14H4zM7.5 9h9M7.5 12h9M7.5 15h5'],
+  ['Colours in one pull', 'Drag from a tool in the reader\u2019s toolbar to bring out its colours, and let go on the one you want.', 'path:M4 5h5v14H4zM12 12h7M16 9l3 3-3 3'],
+  ['Quicker tabs', 'Papers switch and close at once, and your marks are saved in the background.', 'path:M3.5 9V6.5A1.5 1.5 0 0 1 5 5h5l1.5 4H20.5v10h-17zM3.5 9h8'],
+  ['Citations by number', 'Your own citation style can use numbers, in brackets or raised. It\u2019s in Settings, under Citing.', 'path:M8 5H5v14h3M16 5h3v14h-3M10.5 9.5L12.5 8v8'],
 ] };
 function openNews() {
   store.set('newsSeen', NEWS.id);

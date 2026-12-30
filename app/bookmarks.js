@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/bookmarks.js'] = '2026-12-29.11';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/bookmarks.js'] = '2026-12-30.01';
 /* ---- bookmarked pages */
 // Tap a page's top right corner twice to bookmark it (or press B for the
 // current page). Bookmarks are saved into the PDF with your markup, as ordinary PDF
@@ -69,6 +69,7 @@ async function loadBookmarks(doc) {
 }
 function toggleBookmark(n) {
   if (!V.doc || !n) return;
+  if (HELD.on) { toast('Still saving the last change. Try again in a moment.', 3000); return; }
   const on = !BM.pages.has(n);
   if (on) BM.pages.add(n); else BM.pages.delete(n);
   V.bmDirty = !sameSet(BM.pages, BM.saved);

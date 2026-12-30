@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-29.11';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-30.01';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -652,6 +652,9 @@ async function endPageFor(doc, file) {
   if (doc !== V.doc) return;
   V.endPage = Math.max(0, at || 0);
   if (V.viewer) noteProgress(V.viewer.currentPageNumber, V.viewer.pagesCount);
+  // (Its references by number read now, not at the first "[12]" pressed,
+  // which then did nothing.)
+  if (ccOn()) setTimeout(() => { if (doc === V.doc && !document.hidden) ccNums(); }, 600);
 }
 function saveProgress() {
   const keep = Object.entries(PROGRESS).sort((a, b) => b[1].at - a[1].at).slice(0, 300);
@@ -2597,8 +2600,8 @@ const COLS = {
   year: { name: 'Year', w: '52px', cls: 'c-year', cell: e => e.f.year || '' },
   title: { name: 'Title' },
   venue: { name: 'Journal / Book', w: 'minmax(80px, 20%)', cls: 'c-venue', cell: e => e.venue },
-  added: { name: 'Added', w: '86px' },
-  modified: { name: 'Modified', w: '86px', cls: 'c-added', cell: e => (e.f['date-modified'] || '').slice(0, 10) },
+  added: { name: 'Added', w: '102px' },
+  modified: { name: 'Modified', w: '102px', cls: 'c-added', cell: e => (e.f['date-modified'] || '').slice(0, 10) },
   rating: { name: 'Rating', w: '72px', cls: 'c-x', cell: e => e.rating ? '\u2605'.repeat(e.rating) : '' },
   type: { name: 'Type', w: '110px', cls: 'c-x', cell: e => TYPE_NAMES[e.t] || e.t },
   key: { name: 'Cite key', w: '140px', cls: 'c-key', cell: e => e.k },

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-29.11';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-30.01';
 /* ---- saving markup */
 // A new mark isn't in the PDF's annotations until PDF.js commits it (on a
 // change of tool), so anything done with a tool counts as possibly
@@ -241,14 +241,22 @@ const keptNote = r => { if (r === 'kept') toast(KEPT_NOTE, 4500); return r; };
 // tab pressed seeming dead). Its marks are kept on this device, which is
 // quick, and go to Drive from there while you read on (leftUpload). If the
 // PDF was changed elsewhere, or they can't be kept, or a save's already
-// under way, it's saved first, as before. True once the paper can go.
+// under way, it's saved first, as before. True once the paper can go; the
+// upload starts only as it does (sendLeft, just before unloadDoc): it may
+// be stayed in after all, its own tab pressed again meanwhile.
 const LEFT = new Map(); // a paper's file: its upload, under way
-let leaving = null;
+let leaving = null, leftReady = null;
+function sendLeft() {
+  const L = leftReady;
+  leftReady = null;
+  if (L && L.doc === V.doc && (V.dirty || V.bmDirty)) leftUpload(L.file, L.title, L.pages);
+}
 function leaveNow() {
   if (!leaving) leaving = leavePaper().finally(() => { leaving = null; });
   return leaving;
 }
 async function leavePaper() {
+  leftReady = null;
   commentCommit();
   if (!(V.dirty || V.bmDirty || V.drawing) || V.saving || !gs || !V.md5 || isOffline() || AUTO.paused) return saveNow();
   clearTimeout(AUTO.timer);
@@ -262,21 +270,33 @@ async function leavePaper() {
   const now = Promise.race([pdfMd5(file).catch(() => null), new Promise(r => setTimeout(r, 1500, null))]);
   const [kept, md5] = await Promise.all([keepOnDevice(), now]);
   if (doc !== V.doc) return true;
-  // (A mark made in that moment: the usual save has it.)
-  if (!kept || (md5 && md5 !== base) || (V.seq || 0) !== seq) return saveNow();
-  leftUpload(file, title, pages);
+  // (A mark made in that moment, or a save begun: the usual save has it.)
+  if (!kept || V.saving || (md5 && md5 !== base) || (V.seq || 0) !== seq) return saveNow();
+  leftReady = { doc, file, title, pages };
   return true;
+}
+// A device copy's bytes with its bookmarks, written in only if they're not
+// the PDF's own: that rewrites the whole file, and can't be done to one
+// that's protected or damaged. (A copy from before this was noted: tried.)
+async function keptBookmarks(j) {
+  if (!j.bm || j.bmSame) return j.bytes;
+  try { return await withBookmarks(j.bytes, new Set(j.bm), true); }
+  catch (err) { if (j.bmSame === undefined) return j.bytes; throw err; }
 }
 function leftUpload(file, title, pages) {
   const id = file.id;
   const up = (async () => {
     const j = await JOURNAL.load(id);
     if (!j || !j.bytes || !j.base) throw new Error('the copy on this device couldn\u2019t be read');
-    const md5 = await pdfMd5(file);
-    if (md5 && md5 !== j.base) throw new Error('the PDF was changed somewhere else');
+    // (Not said: asked once more, then left on this device, rather than
+    // sent over a version that may be newer.)
+    let md5 = await pdfMd5(file);
+    if (!md5) { await new Promise(r => setTimeout(r, 3000)); md5 = await pdfMd5(file); }
+    if (!md5) throw new Error(STORE_NAME() + ' didn\u2019t say whether the PDF has changed');
+    if (md5 !== j.base) throw new Error('the PDF was changed somewhere else');
     const day = id + ' ' + new Date().toDateString();
     if (AUTO.backedUp !== day) { await callServer('backupPdf', id); AUTO.backedUp = day; }
-    const bytes = await realLines(j.bm ? await withBookmarks(j.bytes, new Set(j.bm), true) : j.bytes, id);
+    const bytes = await realLines(await keptBookmarks(j), id);
     const md5Now = await uploadMarked(file, bytes, pages);
     recentPdfs.delete(id); recentPdfs.set(id, bytes); trimRecentPdfs();
     if (md5Now) recentMd5.set(id, md5Now); else recentMd5.delete(id);
@@ -338,7 +358,7 @@ async function uploadKept(back) {
       if (!md5 || md5 !== j.base) continue;
       try {
         await callServer('backupPdf', id);
-        const bytes = await realLines(j.bm ? await withBookmarks(j.bytes, new Set(j.bm), true).catch(() => j.bytes) : j.bytes, id);
+        const bytes = await realLines(await keptBookmarks(j).catch(() => j.bytes), id);
         await uploadMarked(file, bytes);
       } catch (err) {
         if (netError(err)) break;
@@ -407,15 +427,41 @@ async function checkPdf(bytes, pages) {
 // opts.samePages: the edit keeps the page count, which is checked, as is
 // opts.pages, the count it should have; opts.saved: run once it's uploaded,
 // before the paper's opened again.)
+// (Held meanwhile: a mark made as it's changed would be lost when it's
+// opened again. One that's made all the same, before it's sent, is saved
+// and the change made afresh.)
+const HELD = { on: false, made: 0 };
 async function rewritePdf(file, edit, opts = {}) {
+  // (A stroke being drawn is finished first.)
+  for (let i = 0; i < 80 && AUTO.down; i++) await new Promise(r => setTimeout(r, 100));
+  if (V.file && V.file.id === file.id && V.doc) {
+    commentCommit();
+    await commitDrawing();
+    if (V.doc && V.tool !== 'read') setTool('read');
+    hideQuote();
+    if (V.ui && V.ui.unselectAll) V.ui.unselectAll();
+  }
+  HELD.on = true;
+  $('#viewer').classList.add('held');
+  try { return await rewriteHeld(file, edit, opts); }
+  finally { HELD.on = false; $('#viewer').classList.remove('held'); }
+}
+async function rewriteHeld(file, edit, opts) {
   const showing = () => V.file && V.file.id === file.id && V.doc;
   if (!showing()) throw new Error('the paper isn\u2019t open.');
-  if (V.dirty || V.bmDirty || V.drawing) {
-    const r = await saveMarkup(false, false, true);
-    if (r !== true) throw new Error('your marks couldn\u2019t be saved first' + (r === 'kept' ? ' (you\u2019re offline)' : '') + '.');
+  let md5, pages, out;
+  for (let i = 0; ; i++) {
+    if (V.dirty || V.bmDirty || V.drawing) {
+      const r = await saveMarkup(false, false, true);
+      if (r !== true) throw new Error('your marks couldn\u2019t be saved first' + (r === 'kept' ? ' (you\u2019re offline)' : '') + '.');
+    }
+    if (!showing()) throw new Error('the paper was closed.');
+    const made = HELD.made;
+    md5 = V.md5; pages = opts.pages || (opts.samePages ? V.doc.numPages : 0); out = await edit(V.bytes);
+    if (HELD.made === made || !showing()) break;
+    if (i === 2) throw new Error('it was being marked. Try again.');
+    V.dirty = true;
   }
-  if (!showing()) throw new Error('the paper was closed.');
-  const md5 = V.md5, pages = opts.pages || (opts.samePages ? V.doc.numPages : 0), out = await edit(V.bytes);
   const now = await pdfMd5(file).catch(() => null);
   if (md5 && now && now !== md5) throw new Error('the PDF changed on ' + STORE_NAME() + ' meanwhile.');
   await callServer('backupPdf', file.id);
@@ -658,7 +704,7 @@ async function localSave() {
   if (!gs || !V.doc || !V.file || !(V.dirty || V.bmDirty)) return;
   // (Not in the middle of a stroke, or of an upload or another copy: soon.)
   if (AUTO.down || V.saving || LOCAL.busy) { localSaveSoon(1500); return; }
-  const doc = V.doc, file = V.file, base = V.md5, bm = Array.from(BM.pages), open = V.openBytes;
+  const doc = V.doc, file = V.file, base = V.md5, bm = Array.from(BM.pages), bmSame = sameSet(BM.pages, BM.orig), open = V.openBytes;
   LOCAL.busy = true;
   try {
     // PDF.js counts making a copy as saving; here it isn't (see onResetModified).
@@ -672,7 +718,7 @@ async function localSave() {
     // alongside. (If it rewrote the file instead, the whole of it.)
     const appended = open && bytes.length > open.length && samePrefix(bytes, open);
     const at = Date.now(), withOpen = appended && LOCAL.openKept !== doc;
-    const entry = appended ? { base, tail: bytes.slice(open.length), bm, at } : { base, bytes, bm, at };
+    const entry = appended ? { base, tail: bytes.slice(open.length), bm, bmSame, at } : { base, bytes, bm, bmSame, at };
     await JOURNAL.run('readwrite', st => {
       if (withOpen) st.put({ bytes: open }, 'open:' + file.id);
       else if (!appended) st.delete('open:' + file.id);
@@ -693,7 +739,11 @@ function watchChanges(ui) {
   ui._watched = true;
   ['addCommands', 'undo', 'redo'].forEach(k => {
     const f = ui[k];
-    if (typeof f === 'function') ui[k] = function () { const r = f.apply(this, arguments); autoChanged(); decorateLines(); return r; };
+    if (typeof f === 'function') ui[k] = function (c) {
+      // (Its pages being changed: see rewritePdf.)
+      if (HELD.on && (k !== 'addCommands' || (c && c.mustExec))) return;
+      HELD.made++;
+      const r = f.apply(this, arguments); autoChanged(); decorateLines(); return r; };
   });
 }
 // Changes are uploaded to Drive on their own two minutes after the last

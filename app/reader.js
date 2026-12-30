@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.11';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.01';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -1099,7 +1099,7 @@ async function openReader(entry, file, pos) {
     if (kept) {
       bmLoaded.then(() => {
         if (doc !== V.doc) return;
-        BM.pages = new Set(kept.bm || []);
+        if (!kept.bmSame) BM.pages = new Set(kept.bm || []);
         V.bmDirty = !sameSet(BM.pages, BM.saved);
         allRibbons();
         V.dirty = true;
@@ -1517,15 +1517,15 @@ async function switchPaperTab(i) {
   if (!t) return;
   // (Another tab pressed meanwhile: the last one pressed is gone to.)
   PTABS.want = t;
-  if (V.doc && V.file && V.file.id === t.fileId) { PTABS.active = i; showViewer(); return; }
+  if (V.doc && V.file && V.file.id === t.fileId) { PTABS.active = i; showViewer(); autoSaveSoon(); return; }
   if (V.doc) {
     tabGoing(i);
     const ok = keptNote(await leaveNow());
-    if (PTABS.want !== t) return;
+    if (PTABS.want !== t) { autoSaveSoon(); return; }
     if (!ok) { PTABS.want = null; renderPaperTabs(); return; }
     i = PTABS.list.indexOf(t);
-    if (i < 0) { renderPaperTabs(); return; }
-    if (V.doc) { rememberTab(); unloadDoc(); }
+    if (i < 0) { renderPaperTabs(); autoSaveSoon(); return; }
+    if (V.doc) { rememberTab(); sendLeft(); unloadDoc(); }
   }
   PTABS.active = i;
   loadActiveTab();
@@ -1554,7 +1554,7 @@ async function closePaperTab(i) {
       t.closing = false;
       if (!ok) { renderPaperTabs(); return; }
     }
-    if (loaded()) { shutReader(); return; }
+    if (loaded()) { sendLeft(); shutReader(); return; }
     // (Another tab gone to meanwhile: just its tab, then.)
     i = PTABS.list.indexOf(t);
     if (i < 0) return;
@@ -1581,8 +1581,9 @@ async function replacePaperTab(entry, file, at) {
   if (V.doc) {
     if (!keptNote(await leaveNow())) return;
     // (Another tab gone to while it saved: this one left as it is.)
-    if (PTABS.active !== front) return;
+    if (PTABS.active !== front) { autoSaveSoon(); return; }
     rememberTab();
+    sendLeft();
     unloadDoc();
   }
   noteClosed(PTABS.list[PTABS.active].key, PTABS.list[PTABS.active].fileId);
@@ -1720,6 +1721,7 @@ $('#vNewTab').addEventListener('click', async () => {
   if (V.doc) {
     if (!keptNote(await leaveNow())) return;
     rememberTab();
+    sendLeft();
     unloadDoc();
   }
   const i = PTABS.active >= 0 ? PTABS.active + 1 : PTABS.list.length;
@@ -1893,6 +1895,7 @@ async function closeFromList(i) {
   else if (V.doc && V.file && V.file.id === t.fileId) {
     if (!keptNote(await leaveNow())) return;
     noteClosed(t.key, t.fileId);
+    sendLeft();
     unloadDoc();
     PTABS.list.splice(i, 1);
     PTABS.active = PTABS.list.length ? Math.max(0, Math.min(i, PTABS.list.length - 1)) : -1;
@@ -2375,10 +2378,30 @@ function palSize() {
   const base = pal[size] - wells.reduce((n, w) => n + w[size], 0);
   return { side, base, full: base + (on ? on.previousElementSibling[size] : 0) };
 }
+// Along the top or the bottom, with less room than it takes (an upright
+// iPad with a wide sidebar): its buttons a little smaller, so that all of
+// them show. (On a phone, style.css sizes them.)
+function palFit() {
+  const pal = $('#vPalette'), was = pal.style.getPropertyValue('--vp');
+  const set = v => { if (v !== was) { if (v) pal.style.setProperty('--vp', v); else pal.style.removeProperty('--vp'); } };
+  if (pal.classList.contains('vertical') || innerWidth < 700) { set(''); return; }
+  const top = pal.classList.contains('in-bar'), A = pageArea(), row = $('#vPalRow');
+  const room = top ? row.clientWidth - 16 : A.W - A.L - A.R - 16;
+  const w = $('#vpUndo').offsetWidth;
+  if (!w || room < 200) return;
+  const { full } = palSize(), gap = top ? parseFloat($('#vpGrip').style.marginRight) || 0 : 0;
+  const n = [...pal.querySelectorAll('button')].filter(b => b.offsetWidth === w && !b.closest('.vp-well')).length + (pal.querySelector('.vp-well.on') ? 1 : 0);
+  if (was) pal.style.removeProperty('--vp');
+  const want = parseFloat(getComputedStyle(pal).getPropertyValue('--vp'));
+  if (was) pal.style.setProperty('--vp', was);
+  const other = full - gap - n * w;
+  set(other + n * want <= room ? '' : Math.max(30, Math.floor((room - other) / n)) + 'px');
+}
 function palSpot() {
   const pal = $('#vPalette'), dock = paletteDock();
   if (dock === 'top') { palStart(); return; }
   if (!pal.offsetWidth) return;
+  palFit();
   const { side, base, full } = palSize(), A = pageArea();
   const p = side ? edgeSpot(dock, pal.offsetWidth, base) : edgeSpot(dock, base, pal.offsetHeight);
   if (side) p.top = Math.max(A.T + 8, Math.min(p.top, A.H - full - 8));
@@ -2433,6 +2456,7 @@ function palStart() {
   const row = $('#vPalRow'), pal = $('#vPalette'), del = $('#vpDelete'), grip = $('#vpGrip');
   // (Not while it's dragged: that room would make the column as wide.)
   if (DRAG.on || row.hidden || !row.clientWidth || pal.parentNode !== row) return 0;
+  palFit();
   // (Delete comes and goes at its end, and doesn't move it; nor does the
   // colour button move the tools before it.)
   // (The toolbar's own width takes in the room after the grip.)
@@ -10049,7 +10073,10 @@ function drawRail() {
   const t = $('#vThumb');
   t.style.height = m.th + 'px';
   t.style.top = (m.max > 0 ? m.sc.scrollTop / m.max * (m.H - m.th) : 0) + 'px';
-  if (V.viewer) $('#vThumbTip').textContent = 'Page ' + V.viewer.currentPageNumber + ' of ' + V.viewer.pagesCount;
+  // (Written only when it changes: this runs on every frame of a scroll, and
+  // the browser restyles for it each time.)
+  const tip = V.viewer ? 'Page ' + V.viewer.currentPageNumber + ' of ' + V.viewer.pagesCount : '';
+  if (tip && tip !== RAIL.tip) $('#vThumbTip').textContent = RAIL.tip = tip;
 }
 const railSoon = () => { if (!RAIL.frame) RAIL.frame = requestAnimationFrame(drawRail); };
 $('#vScroll').addEventListener('scroll', () => {
