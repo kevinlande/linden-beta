@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.09';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.10';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -1966,7 +1966,7 @@ $('#readerBtn').addEventListener('pointermove', ev => { if (ev.pointerType !== '
 // (Held: not the browser's own menu for it.)
 $('#readerBtn').addEventListener('contextmenu', ev => { if (RB.long || $('#openMenu')) ev.preventDefault(); });
 $('#readerBtn').addEventListener('keydown', ev => { if (ev.key === 'ArrowDown') { ev.preventDefault(); openPapersMenu(true); } });
-document.addEventListener('pointerdown', ev => { if ($('#openMenu') && !ev.target.closest('#openMenu, #readerBtn, #readerMore, #vReaderCt')) closeOpenMenu(); }, true);
+document.addEventListener('pointerdown', ev => { if ($('#openMenu') && !ev.target.closest('#openMenu, #readerBtn, #readerMore, #vReaderCt, #rvToReader')) closeOpenMenu(); }, true);
 document.addEventListener('keydown', ev => {
   if (ev.key !== 'Escape' || !$('#openMenu')) return;
   ev.stopPropagation();
@@ -2538,11 +2538,101 @@ function placePanel() {
 function hidePanel() {
   const box = $('#vpPanel');
   if (!box) return;
+  pullDone();
   // (The focus, in it: back on its tool.)
   const at = box.contains(document.activeElement) && (PANEL_BY || $('#vPalette [data-tool][aria-pressed="true"]'));
   box.hidden = true;
   if (at) at.focus({ preventScroll: true });
   optionsShow();
+}
+// Pulled out of their tool, they come as far as the finger has: the chosen
+// one out of the toolbar, and the others one after another from it, each
+// where it stays, so there's nothing moving to aim at. Half way, one can be
+// chosen; let go before, they go back in (a flick opens them).
+let PULL = null;
+const part = (p, a, b) => Math.max(0, Math.min(1, (p - a) / (b - a)));
+function pullStart(x, y, at) {
+  if (LESS_MOTION.matches) return;
+  $('#vpPanel').getAnimations().forEach(a => a.cancel());
+  PULL = { x, y, want: 0, at: 0, seen: [[at, 0]], raf: 0, last: performance.now(), end: null };
+}
+function pullTo(x, y) {
+  const dock = paletteDock(), side = dock === 'left' || dock === 'right', dx = x - PULL.x, dy = y - PULL.y, now = performance.now();
+  PULL.out = { left: dx, right: -dx, top: dy, bottom: -dy }[dock];
+  PULL.along = Math.abs(side ? dy : dx);
+  PULL.want = part(Math.max(PULL.out - 4, (PULL.along - 8) * 1.5), 0, 54);
+  PULL.seen = PULL.seen.filter(([t]) => now - t < 100).concat([[now, PULL.out]]);
+  pullGo();
+}
+// Let go: out, or back in.
+function pullEnd() {
+  const now = performance.now(), [t, out] = PULL.seen.find(([t]) => now - t < 100) || [now, PULL.out], fast = (PULL.out - out) / Math.max(16, now - t);
+  PULL.end = PULL.want >= 0.4 || fast > 0.15 ? 1 : 0;
+  PULL.want = PULL.end;
+  pullGo();
+}
+function pullGo() {
+  if (PULL.raf) return;
+  PULL.last = performance.now();
+  const step = now => {
+    if (!PULL) return;
+    PULL.raf = 0;
+    const d = PULL.want - PULL.at;
+    PULL.at = Math.abs(d) < 0.01 ? PULL.want : PULL.at + d * (1 - Math.exp(-Math.max(8, now - PULL.last) / (PULL.end === null ? 22 : 45)));
+    PULL.last = now;
+    if (PULL.at === PULL.want && PULL.end !== null) { if (PULL.end) pullDone(); else hidePanel(); return; }
+    pullDraw();
+    if (PULL.at !== PULL.want) PULL.raf = requestAnimationFrame(step);
+  };
+  pullDraw();
+  PULL.raf = requestAnimationFrame(step);
+}
+function pullClear() {
+  const box = $('#vpPanel');
+  box.classList.remove('pulling', 'most');
+  (PULL && PULL.items || []).forEach(({ el }) => ['transform', 'transformOrigin', 'opacity'].forEach(k => { el.style[k] = ''; }));
+}
+function pullDone() {
+  if (!PULL) return;
+  cancelAnimationFrame(PULL.raf);
+  pullClear();
+  PULL = null;
+}
+// (Where each one is, and the tool: from the middle of the chosen one.)
+function pullMeasure() {
+  pullClear();
+  const box = $('#vpPanel'), B = box.getBoundingClientRect(), T = (PANEL_BY || $('#vPalette')).getBoundingClientRect();
+  const main = panelMain()[PANEL_AT] || panelMain()[0] || box.querySelector('button'), m = main.getBoundingClientRect(), named = main.classList.contains('named');
+  const x = m.left - B.left + (named ? 17 : m.width / 2), y = m.top - B.top + m.height / 2, half = m.height / 2 + 4;
+  const far = Math.max(x, B.width - x, y, B.height - y);
+  Object.assign(PULL, { main, cx: x, cy: y, half, far, w: B.width, h: B.height, tx: T.left + T.width / 2 - B.left - x, ty: T.top + T.height / 2 - B.top - y, name: named ? 17 : 0 });
+  PULL.items = [...box.querySelectorAll('button, .vpp-name')].filter(el => !el.parentElement.closest('button, .vpp-name')).map(el => {
+    const r = el.getBoundingClientRect(), d = Math.max(Math.abs(r.left - B.left + r.width / 2 - x), Math.abs(r.top - B.top + r.height / 2 - y));
+    return { el, d: part(d, half, far), small: r.width > 60 ? 0.8 : 0.4 };
+  });
+}
+function pullDraw() {
+  const box = $('#vpPanel'), p = PULL.at;
+  if (!PULL.items || !PULL.main.isConnected) pullMeasure();
+  if (p >= 1) { pullClear(); return; }
+  box.classList.add('pulling');
+  box.classList.toggle('most', p > 0.5);
+  const { cx, cy, w, h, half, far } = PULL, reach = half + (far - half) * part(p, 0.1, 0.5), set = (k, v) => box.style.setProperty(k, v);
+  set('--pt', Math.max(0, cy - reach) + 'px'); set('--pb', Math.max(0, h - cy - reach) + 'px');
+  set('--pl', Math.max(0, cx - reach) + 'px'); set('--pr', Math.max(0, w - cx - reach) + 'px');
+  set('--po', part(p, 0.05, 0.25));
+  PULL.items.forEach(({ el, d, small }) => {
+    if (el === PULL.main) {
+      const o = part(p, 0, 0.5), left = 1 - o * o * (3 - 2 * o);
+      if (PULL.name) el.style.transformOrigin = PULL.name + 'px 50%';
+      el.style.transform = `translate(${PULL.tx * left}px, ${PULL.ty * left}px) scale(${0.8 + 0.2 * part(p, 0, 0.4)})`;
+      el.style.opacity = part(p, 0.05, 0.25);
+      return;
+    }
+    const o = part(p, 0.1 + 0.4 * d, 0.25 + 0.4 * d);
+    el.style.transform = `scale(${small + (1 - small) * o * (2 - o)})`;
+    el.style.opacity = o;
+  });
 }
 // Held, without letting go: a slide chooses. Along the toolbar, by how far
 // (the finger needn't leave it); over the options, what's under the finger.
@@ -2554,9 +2644,9 @@ function slideOver(x, y) {
   if (b) return b;
   const dock = paletteDock(), side = dock === 'left' || dock === 'right';
   if (!{ top: y < r.top, bottom: y > r.bottom, left: x < r.left, right: x > r.right }[dock]) return null;
-  const list = panelMain(), a = list[0] && list[0].getBoundingClientRect(), z = list[1] && list[1].getBoundingClientRect();
+  const list = panelMain(), [a, z] = list;
   if (!z) return null;
-  const step = side ? z.top - a.top : z.left - a.left, d = side ? y - SLIDE.y : x - SLIDE.x;
+  const step = side ? z.offsetTop - a.offsetTop : z.offsetLeft - a.offsetLeft, d = side ? y - SLIDE.y : x - SLIDE.x;
   return list[Math.max(0, Math.min(list.length - 1, PANEL_AT + Math.round(d / step)))];
 }
 function slideTo(b) {
@@ -2575,15 +2665,20 @@ function slideStart(b, ev) {
 function slideEnd(ev, drop) {
   const s = SLIDE;
   if (!s || ev.pointerId !== s.id) return;
-  const to = s.moved && !drop && panelOpen() ? slideOver(ev.clientX, ev.clientY) : null;
+  const pull = PULL && PULL.end === null ? PULL : null;
+  if (pull && !drop) pullTo(ev.clientX, ev.clientY);
+  const half = pull && pull.want < 0.5;
+  const to = s.moved && !drop && !half && panelOpen() ? slideOver(ev.clientX, ev.clientY) : null;
   if (s.moved && panelOpen()) slideTo(null);
   SLIDE = null;
   s.b.classList.remove('held');
-  if (!s.moved || drop) return;
-  // (Pulled out quickly and let go, nothing new under the finger, or before
-  // they've finished growing there: they stay.)
+  if (pull) pullEnd();
+  if (!s.moved || drop || half) return;
+  // (Pulled out quickly and let go, with nothing new under the finger: they
+  // stay. Very quickly, only a colour the finger turned aside to is chosen.)
   const since = s.pulled ? performance.now() - s.pulled : 1e4;
-  if (since < 250 || (since < 500 && (!to || to.classList.contains('on')))) return;
+  if (since < 500 && (!to || to.classList.contains('on'))) return;
+  if (since < 250 && !(pull && panelMain().includes(to) && pull.along > pull.out * (/left|right/.test(paletteDock()) ? 0.4 : 0.2))) return;
   if (to) chooseOption(to);
   // (Seen chosen, for an instant.)
   const box = $('#vpPanel');
@@ -2596,7 +2691,8 @@ window.addEventListener('pointermove', ev => {
   if (!s || ev.pointerId !== s.id || !panelOpen()) return;
   if (!s.moved && Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < 10) return;
   s.moved = true;
-  slideTo(slideOver(ev.clientX, ev.clientY));
+  if (PULL && PULL.end === null) pullTo(ev.clientX, ev.clientY);
+  slideTo(PULL && PULL.want < 0.5 ? null : slideOver(ev.clientX, ev.clientY));
 }, true);
 window.addEventListener('pointerup', ev => slideEnd(ev), true);
 window.addEventListener('pointercancel', ev => slideEnd(ev, true), true);
@@ -2659,7 +2755,9 @@ $('#vPalette').addEventListener('touchmove', ev => { if (SLIDE && ev.cancelable)
     h.pull();
     if (!SLIDE || !panelOpen()) return;
     SLIDE.moved = true; SLIDE.pulled = performance.now();
-    slideTo(slideOver(ev.clientX, ev.clientY));
+    pullStart(h.x, h.y, h.at);
+    if (PULL) pullTo(ev.clientX, ev.clientY);
+    slideTo(PULL && PULL.want < 0.5 ? null : slideOver(ev.clientX, ev.clientY));
   }, true);
   ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, letGo, true));
   makeWells();

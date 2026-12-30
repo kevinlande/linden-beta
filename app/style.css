@@ -1159,13 +1159,13 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
   /* (Its count lists the open papers: a small arrow in it says so.) */
   .tb-reader .ct, .v-half-r .ct, #rvToReader .ct { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 20px; padding: 0 7px 0 8px; border-radius: 10px; }
   .tb-reader .ct::after, .v-half-r .ct::after, #rvToReader .ct::after { content: ""; flex: none; width: 4px; height: 4px; margin-top: -3px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); transition: transform var(--dur-q) var(--ease); }
-  .v-half-r .ct[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 2px; }
+  .v-half-r .ct[aria-expanded="true"]::after, #rvToReader[aria-expanded="true"] .ct::after, .tb-reader-pair:has(#readerMore[aria-expanded="true"]) .tb-reader .ct::after { transform: rotate(225deg); margin-top: 2px; }
   .toolbar .tb-reader-pair .tb-btn.tb-reader-more { display: none; }
   .tb-reader .ct, #rvToReader .ct { cursor: pointer; transition: transform .1s, box-shadow .1s; }
   @media (hover: hover) { .tb-reader .ct:hover, #rvToReader .ct:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); } }
   /* (In the reader, its count lists them too.) */
   .v-half-r .ct { border: 0; margin: 0; cursor: pointer; transition: box-shadow .1s; }
-  .v-half-r .ct[aria-expanded="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  .v-half-r .ct[aria-expanded="true"], #rvToReader[aria-expanded="true"] .ct, .tb-reader-pair:has(#readerMore[aria-expanded="true"]) .tb-reader .ct { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
   @media (hover: hover) { .v-half-r .ct:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); } }
   /* The first tab (the library, the reading list or the Inbox): outlined
      when another list is open, so it reads as home. */
@@ -2937,6 +2937,14 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .vp-panel .vp-sw.named.on { background: var(--accent-soft); font-weight: 600; }
 .vp-panel .vpp-edit:not(.vpp-name), .vpp-name .i { color: var(--muted); }
 .vp-panel.col .vpp-edit { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 9px; font: 12.5px var(--ui); white-space: nowrap; }
+/* Pulled out of its tool (pullDraw): what's behind them opens from the
+   chosen one, so it's drawn apart from the panel till it's all out. */
+.vp-panel.pulling { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.vp-panel.pulling::before { content: ''; position: absolute; z-index: -1; top: calc(var(--pt) - 1px); right: calc(var(--pr) - 1px); bottom: calc(var(--pb) - 1px); left: calc(var(--pl) - 1px); opacity: var(--po); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+:root[data-glass] .vp-panel.pulling::before { border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow); }
+.vp-panel.pulling:not(.most) > * + * { border-top-color: transparent; }
+.vp-panel.pulling:not(.most) .vp-sw.named.on { background: none; }
+.vp-panel.pulling:not(.most) .vp-sw.named.on span { opacity: 0; }
 /* Text or freehand, underline or strike: a switch of two. */
 .vpp-pair > button { color: var(--muted); }
 .vp-panel .vpp-pair > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
