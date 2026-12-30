@@ -3308,6 +3308,8 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 /* (A phone's bar with the cloud showing too: the page number, which comes up
    as you scroll, makes room, so nothing drops onto the tabs.) */
 @media (max-width: 429px) { .v-halves { white-space: nowrap; flex: none; } }
+/* (Level with the bar's other icons, not on a line of text.) */
+@media (max-width: 699px) { .v-halves { display: inline-flex; align-items: center; } }
 @media (pointer: coarse) { .cm { padding-top: 11px; padding-bottom: 11px; } .cm-col .v-comment-bar button { width: 40px; } .cm::before { top: 11px; bottom: 11px; } }
 /* (A phone: along the bottom.) */
 .v-comment.cm-low { left: 8px; right: 8px; }
@@ -4488,7 +4490,9 @@ button.rel-title, a.rel-title { cursor: pointer; }
    a sunken, see-through track and a lighter raised thumb (in the dark, as
    iOS has it); the chosen tab raised the same way. No blur of their own:
    the bar under them blurs. */
-:root[data-glass] :is(.tb-reader-pair, .v-halves, .rv-switch) { background: var(--gsw-track); box-shadow: var(--gsw-track-edge); }
+:root[data-glass] .rv-switch { background: var(--gsw-track); box-shadow: var(--gsw-track-edge); }
+/* (On a phone these two aren't a switch, only buttons side by side.) */
+@media (min-width: 700px) { :root[data-glass] :is(.tb-reader-pair, .v-halves) { background: var(--gsw-track); box-shadow: var(--gsw-track-edge); } }
 :root[data-glass] :is(.mode-lib, .v-half-r, .rv-switch .rv-th.on, .tb-reader-pair .sw-slide, .rv-sliding > .rv-slide) { background: var(--gsw-thumb); box-shadow: var(--gsw-thumb-edge); }
 :root[data-glass] .v-tab[aria-selected="true"] { background: var(--gsw-tab); box-shadow: var(--gsw-tab-edge); }
 :root[data-glass] .tb-reader-pair.sliding .mode-lib { background: none; box-shadow: none; }

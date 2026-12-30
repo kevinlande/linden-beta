@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-30.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-30.15';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -416,7 +416,9 @@ function ccNums() {
     let whole = '';
     const marks = list.map(({ n, text }) => { const at = whole.length; whole += text + ' '; return { n, at }; });
     let best = [];
+    // (Runs that come to a number another did go on as it did, so stop there.)
     for (const mk of [n => '\\[' + n + '\\]\\s*(?=\\S)', n => '(?:^|[^\\d\\u2013-]\\s|[.)\\]\\d]\\s)' + n + '\\.\\s+(?=[\\p{L}\\u201c"])', n => '(?:^|[.)\\]\\d]\\s|\\p{L}\\s)' + n + '\\s+(?=\\p{Lu}[\\p{L}\'\\u2019-]+,?\\s+\\p{Lu})']) {
+      const been = new Set();
       for (const one of [...whole.matchAll(new RegExp(mk(1), 'gu'))].slice(0, 12)) {
         const run = [one];
         for (let n = 2; n < 1000; n++) {
@@ -424,6 +426,8 @@ function ccNums() {
           re.lastIndex = run[n - 2].index + run[n - 2][0].length + 15;
           const m = re.exec(whole);
           if (!m || m.index - run[n - 2].index > 1500) break;
+          if (been.has(n + ':' + m.index)) { run.length = 0; break; }
+          been.add(n + ':' + m.index);
           run.push(m);
         }
         if (run.length > best.length) best = run;
@@ -499,6 +503,9 @@ function ccNoteAt(hit, x, y) {
   const col = lines.filter(L => L === me || (ccSameCol(L, me) && L.t > H * 0.3 && (!small || L.b - L.t < body * 0.93))).sort((a, b) => a.t - b.t);
   const minL = Math.min(...col.map(L => L.l));
   const gapAbove = j => j > 0 && col[j].t - col[j - 1].b > lh * 0.9;
+  // (Body text with no gap over it: no note, and the paper's notes, which
+  // take its every page to find, aren't looked for.)
+  if (!small && !col.some((L, j) => j <= col.indexOf(me) && gapAbove(j))) return null;
   // (A note's number, or a scan's misreading of it -- a stray mark -- after
   // a line ending a sentence.)
   // (Or indented, a number the paper's notes have on this page.)
@@ -585,7 +592,11 @@ function ccNotes() {
       // (A page at a time, letting go in between; not while Linden Beta's out of
       // sight, or a mark's being made.)
       await new Promise(r => setTimeout(r, 0));
-      while (CC.ni === ni && V.doc === doc && (document.hidden || AUTO.down)) await new Promise(r => setTimeout(r, 300));
+      while (CC.ni === ni && V.doc === doc && (document.hidden || AUTO.down)) {
+        // (Out of sight: until it's shown again, with nothing running meanwhile.)
+        if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+        else await new Promise(r => setTimeout(r, 300));
+      }
       if (V.doc !== doc) { if (CC.ni === ni) CC.ni = null; return; }
       let tc, view;
       try { const pg = await doc.getPage(n); tc = await pg.getTextContent(); view = pg.view; } catch (err) { continue; }

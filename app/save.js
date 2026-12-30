@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-30.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-30.15';
 /* ---- saving markup */
 // A new mark isn't in the PDF's annotations until PDF.js commits it (on a
 // change of tool), so anything done with a tool counts as possibly
@@ -144,7 +144,8 @@ async function saveMarkup(force, auto, now) {
     if (isOffline()) { offline = true; saveUI(); return false; }
     try {
       const md5 = await pdfMd5(file).catch(() => null);
-      if (!force && V.md5 && md5 && md5 !== V.md5) {
+      // (Or it's what was last sent from here, its answer never come.)
+      if (!force && V.md5 && md5 && md5 !== V.md5 && md5 !== V.sent) {
         AUTO.paused = true;
         saveUI();
         vStatus('This PDF was changed somewhere else after you opened it (on another device, or perhaps in PDF Expert). ' +
@@ -160,6 +161,7 @@ async function saveMarkup(force, auto, now) {
       }
       const saved = await doc.saveDocument();
       const bytes = await realLines(withBm ? await withBookmarks(saved, bmSnap) : saved, file.id);
+      await noteSent(file.id, bytes, withBm || !V.bmDirty);
       V.md5 = await uploadMarked(file, bytes, doc.numPages);
       V.bytes = bytes;
       recentPdfs.delete(file.id); recentPdfs.set(file.id, bytes); trimRecentPdfs();
@@ -223,6 +225,62 @@ async function saveMarkup(force, auto, now) {
 // A save that failed for want of a connection (rather than being refused).
 const netError = err => err instanceof TypeError || !!window.LIBLANDE_SIGNIN_WAIT || (err && err.status === 401) ||
   /offline|can\u2019t be reached|NetworkError|Load failed|Failed to fetch|respondWith|network connection/i.test(String(err && err.message));
+/* ---- a file's checksum, as Drive (or Dropbox) has it */
+// Worked out here for what's about to be sent, so an upload whose answer
+// never came (Linden Beta closed, or it was stopped) is known for its own
+// later, not taken for a change made elsewhere. MD5 for Drive; Dropbox's is
+// SHA-256 of its 4 MB blocks'.
+function md5Of(bytes) {
+  const n = bytes.length, words = ((n + 8) >> 6) + 1, S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  const K = Int32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296));
+  const tail = new Uint8Array(words * 64 - (n & ~63)), M = new Int32Array(16);
+  tail.set(bytes.subarray(n & ~63)); tail[n & 63] = 128;
+  const tv = new DataView(tail.buffer), bv = new DataView(bytes.buffer, bytes.byteOffset, n);
+  tv.setUint32(tail.length - 8, (n * 8) >>> 0, true); tv.setUint32(tail.length - 4, Math.floor(n / 536870912), true);
+  let a0 = 0x67452301, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476;
+  for (let w = 0; w < words; w++) {
+    const at = w * 64, inBody = at + 64 <= n, v = inBody ? bv : tv, o = inBody ? at : at - (n & ~63);
+    for (let i = 0; i < 16; i++) M[i] = v.getInt32(o + i * 4, true);
+    let a = a0, b = b0, c = c0, d = d0;
+    for (let i = 0; i < 64; i++) {
+      let f, g;
+      if (i < 16) { f = (b & c) | (~b & d); g = i; }
+      else if (i < 32) { f = (d & b) | (~d & c); g = (5 * i + 1) & 15; }
+      else if (i < 48) { f = b ^ c ^ d; g = (3 * i + 5) & 15; }
+      else { f = c ^ (b | ~d); g = (7 * i) & 15; }
+      f = (f + a + K[i] + M[g]) | 0;
+      a = d; d = c; c = b;
+      const s = S[(i >> 4) * 4 + (i & 3)];
+      b = (b + ((f << s) | (f >>> (32 - s)))) | 0;
+    }
+    a0 = (a0 + a) | 0; b0 = (b0 + b) | 0; c0 = (c0 + c) | 0; d0 = (d0 + d) | 0;
+  }
+  const out = new DataView(new ArrayBuffer(16));
+  [a0, b0, c0, d0].forEach((x, i) => out.setInt32(i * 4, x, true));
+  return sumHex(out.buffer);
+}
+const sumHex = buf => Array.from(new Uint8Array(buf), x => x.toString(16).padStart(2, '0')).join('');
+async function sumOf(id, bytes) {
+  if (!inDropbox(id)) return md5Of(bytes);
+  const sha = b => crypto.subtle.digest('SHA-256', b), parts = [];
+  for (let at = 0; at < bytes.length; at += 4194304) parts.push(new Uint8Array(await sha(bytes.subarray(at, at + 4194304))));
+  const all = new Uint8Array(parts.length * 32);
+  parts.forEach((p, i) => all.set(p, i * 32));
+  return sumHex(await sha(all));
+}
+// What's about to be sent, noted with the copy kept on this device. all: it
+// has everything the copy has, so once it's there, the copy can go.
+async function noteSent(id, bytes, all) {
+  try {
+    const sum = await sumOf(id, bytes);
+    if (V.docOf === id) V.sent = sum;
+    await JOURNAL.run('readwrite', st => {
+      const q = st.get(id);
+      q.onsuccess = () => { if (q.result) st.put(Object.assign(q.result, { sent: sum, sentAll: !!all }), id); };
+      return q;
+    });
+  } catch (err) { console.warn('Noting what\u2019s sent failed:', err); }
+}
 // The open paper's changes kept on this device now (not in a few
 // seconds): true once they are.
 async function keepOnDevice() {
@@ -284,7 +342,10 @@ async function keptBookmarks(j) {
   catch (err) { if (j.bmSame === undefined) return j.bytes; throw err; }
 }
 function leftUpload(file, title, pages) {
-  const id = file.id;
+  const id = file.id, stop = window.AbortController ? new AbortController() : null;
+  let stopped = false, there = false;
+  // (The paper opened again meanwhile: see leftBack.)
+  const go = () => { if (stopped) throw new Error('stopped'); };
   const up = (async () => {
     const j = await JOURNAL.load(id, true);
     if (!j || !j.bytes || !j.base) throw new Error('the copy on this device couldn\u2019t be read');
@@ -293,22 +354,46 @@ function leftUpload(file, title, pages) {
     let md5 = await pdfMd5(file);
     if (!md5) { await new Promise(r => setTimeout(r, 3000)); md5 = await pdfMd5(file); }
     if (!md5) throw new Error(STORE_NAME() + ' didn\u2019t say whether the PDF has changed');
-    if (md5 !== j.base) throw new Error('the PDF was changed somewhere else');
+    if (md5 !== j.base && md5 !== j.sent) throw new Error('the PDF was changed somewhere else');
+    go();
     const day = id + ' ' + new Date().toDateString();
     if (AUTO.backedUp !== day) { await callServer('backupPdf', id); AUTO.backedUp = day; }
     const bytes = await realLines(await keptBookmarks(j), id);
-    const md5Now = await uploadMarked(file, bytes, pages);
+    go();
+    await noteSent(id, bytes, true);
+    go();
+    const md5Now = await uploadMarked(file, bytes, pages, stop && stop.signal);
+    go();
+    there = true;
     recentPdfs.delete(id); recentPdfs.set(id, bytes); trimRecentPdfs();
     if (md5Now) recentMd5.set(id, md5Now); else recentMd5.delete(id);
     THUMBS.delete(id); NOTES.marks.delete(id);
     await JOURNAL.drop(id).catch(() => {});
   })().catch(err => {
+    if (stopped) return;
     // (They're on this device still: sent when Drive answers again, or as
     // the paper's opened.)
     if (netError(err)) toast(KEPT_NOTE, 4500);
     else toast('Your marks on \u201c' + title + '\u201d aren\u2019t in ' + STORE_NAME() + ' yet (' + errText(err).replace(/\.$/, '') + '). They\u2019re kept on this device: open the paper to save them.', 0, null, false, 'problem');
   }).finally(() => { if (LEFT.get(id) === up) LEFT.delete(id); });
+  // (True if it's stopped; false once it's in Drive.)
+  up.stop = () => { if (there) return false; stopped = true; if (stop) stop.abort(); return true; };
   LEFT.set(id, up);
+}
+// A paper gone back to while its marks are still on their way: waited for a
+// few seconds; then the upload's stopped, and the copy on this device, which
+// has them, is what opens (its marks go with its next save). Null once
+// they're in Drive.
+const LEFT_WAIT = 5000;
+async function leftBack(id) {
+  const up = LEFT.get(id);
+  const done = await Promise.race([up.then(() => true), new Promise(r => setTimeout(r, LEFT_WAIT, false))]);
+  if (done) return null;
+  if (!up.stop()) { await up; return null; }
+  // (Left again before it opened: sent after all.)
+  setTimeout(() => { if (!(V.doc && V.docOf === id)) uploadKept(); }, 15000);
+  const j = await JOURNAL.load(id).catch(() => null);
+  return j && j.bytes && j.base ? j : null;
 }
 // Combine: the PDF changed on Drive (another device, another app) while
 // marks were made here. The newer PDF is downloaded, and the marks made
@@ -355,11 +440,17 @@ async function uploadKept(back) {
       if (!j || !j.bytes || !j.base) continue;
       const file = { id };
       const md5 = await pdfMd5(file).catch(() => null);
-      if (!md5 || md5 !== j.base) continue;
+      // (Sent last time, with everything here, and Linden Beta closed before
+      // it was told: there already.)
+      const have = !!md5 && md5 === j.sent && j.sentAll;
+      if (!md5 || (md5 !== j.base && md5 !== j.sent)) continue;
       try {
-        await callServer('backupPdf', id);
-        const bytes = await realLines(await keptBookmarks(j).catch(() => j.bytes), id);
-        await uploadMarked(file, bytes);
+        if (!have) {
+          await callServer('backupPdf', id);
+          const bytes = await realLines(await keptBookmarks(j).catch(() => j.bytes), id);
+          await noteSent(id, bytes, true);
+          await uploadMarked(file, bytes);
+        }
       } catch (err) {
         if (netError(err)) break;
         console.warn('Uploading kept changes failed:', err);
@@ -381,7 +472,7 @@ window.addEventListener('online', () => setTimeout(() => uploadKept(true), 1500)
 // Upload a changed PDF in place of the one on Drive, once it's checked:
 // a whole PDF (it starts and ends as one should), and with pages pages
 // when that's given. One that isn't is never sent.
-async function uploadMarked(file, bytes, pages) {
+async function uploadMarked(file, bytes, pages, signal) {
   await checkPdf(bytes, pages);
   // (What Drive had before: an upload cut off is taken as arrived only if
   // Drive's copy has changed from it.)
@@ -391,8 +482,9 @@ async function uploadMarked(file, bytes, pages) {
   const within = Math.max(5 * 60 * 1000, bytes.byteLength / 40);
   let r;
   try {
-    r = await FILES.replace(file.id, bytes, within);
+    r = await FILES.replace(file.id, bytes, within, signal);
   } catch (err) {
+    if (signal && signal.aborted) throw err;
     // (Given up on, the upload may still have arrived: if Drive's file is
     // now exactly this size, it did, and its checksum is the new one;
     // otherwise the next save would take it for a change made elsewhere.)
@@ -730,7 +822,7 @@ async function localSave() {
     // (The pen's pressures beside them: written in, they rewrite the whole
     // file, each time.)
     const at = Date.now(), withOpen = appended && LOCAL.openKept !== doc;
-    const entry = appended ? { base, tail: bytes.slice(open.length), bm, bmSame, press, at } : { base, bytes, bm, bmSame, press, at };
+    const entry = appended ? { base, sent: V.sent, tail: bytes.slice(open.length), bm, bmSame, press, at } : { base, sent: V.sent, bytes, bm, bmSame, press, at };
     await JOURNAL.run('readwrite', st => {
       if (withOpen) st.put({ bytes: open }, 'open:' + file.id);
       else if (!appended) st.delete('open:' + file.id);

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/files.js'] = '2026-12-30.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/files.js'] = '2026-12-30.15';
 /* ---- the files, in Google Drive */
 // Everything the app itself asks of the storage the PDFs are in, here in
 // one place (docs/storage-plan.md, stage 1), so that another storage
@@ -34,6 +34,13 @@ function dbxViaSw() {
   dbxSw = { sw, yes };
   return yes;
 }
+// A stop of a request's own, that another's (a signal) sets off too.
+function stopWith(signal) {
+  const stop = new AbortController();
+  if (signal && signal.aborted) stop.abort();
+  else if (signal) signal.addEventListener('abort', () => stop.abort(), { once: true });
+  return stop;
+}
 // A request for a paper in Dropbox: with this device's sign-in (renewed if
 // it's run out) or a token given; given up after ms with no answer.
 async function dbxFetch(url, opts = {}, ms, token) {
@@ -44,7 +51,7 @@ async function dbxFetch(url, opts = {}, ms, token) {
     if (rootNs) headers['Dropbox-API-Path-Root'] = JSON.stringify({ '.tag': 'root', root: rootNs });
     const o = Object.assign({}, opts, { headers });
     if (!ms || !window.AbortController) return send(url, o);
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ms);
+    const stop = stopWith(o.signal), timer = setTimeout(() => stop.abort(), ms);
     try {
       const r = await send(url, Object.assign(o, { signal: stop.signal }));
       return new Response(await r.arrayBuffer(), { status: r.status, statusText: r.statusText, headers: r.headers });
@@ -111,10 +118,11 @@ const FILES = {
   metaWith: (id, fields, token) => (inDropbox(id) ? dbxFetch(DBX_FILES + encodeURIComponent(id) + '?fields=' + fields, {}, 0, token)
     : fetch(DRIVE_API + 'files/' + encodeURIComponent(id) + '?fields=' + fields, { headers: { Authorization: 'Bearer ' + token } })),
   // A PDF written over with new bytes (its marks); answers with its new md5Checksum.
-  replace: (id, bytes, ms) => (inDropbox(id)
-    ? dbxFetch(DBX_UPLOAD + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/pdf' }, body: bytes }, ms)
+  // (signal: to stop it.)
+  replace: (id, bytes, ms, signal) => (inDropbox(id)
+    ? dbxFetch(DBX_UPLOAD + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/pdf' }, body: bytes, signal }, ms)
     : googleFetch(DRIVE_UPLOAD + 'files/' + encodeURIComponent(id) + '?uploadType=media&fields=md5Checksum',
-      { method: 'PATCH', headers: { 'Content-Type': 'application/pdf' }, body: bytes }, ms)),
+      { method: 'PATCH', headers: { 'Content-Type': 'application/pdf' }, body: bytes, signal }, ms)),
   // A new PDF in a folder; answers with its id. (In Dropbox: through the
   // storage, as setup's files are; one of the same name already there
   // gets "name (1)".)

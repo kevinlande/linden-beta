@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-30.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-30.15';
 /* ------------------------------------------------------------ the Inbox */
 // Works you came across (cited in a paper you're reading, say) and want to
 // look at before deciding to keep them: their details, where you found
@@ -92,10 +92,13 @@ function ibLoad(force) {
 // two minutes while in front: a Mac's window can stay in front all day
 // while you add to the Inbox on the iPad. Reviews the same.)
 function ibAgain() {
-  if (document.hidden || !ENTRIES.length) return;
+  // (Waiting for you to sign in again: not asked, as it can't answer; asked
+  // once you have.)
+  if (document.hidden || !ENTRIES.length || window.LIBLANDE_SIGNIN_WAIT) return;
   ibLoad();
   rvLoad();
 }
+window.addEventListener('liblande-signed-in', () => { INBOX.loadedAt = RV.loadedAt = 0; ibAgain(); });
 document.addEventListener('visibilitychange', ibAgain);
 window.addEventListener('focus', ibAgain);
 // (Left alone (see leftAlone): every ten minutes, and at once when it's

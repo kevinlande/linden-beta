@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.14';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.15';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -616,7 +616,7 @@ function vStatus(msg, isError, actions, detail) {
 // keeps the changes on this device; err.noAnswer says so.
 async function fetchWithin(url, opts, ms) {
   if (!window.AbortController) return fetch(url, opts);
-  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ms);
+  const stop = stopWith(opts && opts.signal), timer = setTimeout(() => stop.abort(), ms);
   try {
     const r = await fetch(url, Object.assign({}, opts, { signal: stop.signal }));
     const body = await r.arrayBuffer();
@@ -947,7 +947,7 @@ async function openReader(entry, file, pos) {
   $('#vFindBtn').setAttribute('aria-pressed', 'false');
   $('#vFindCount').textContent = '';
   const fromLibrary = $('#viewer').hidden;
-  $('#viewer').hidden = false;
+  readerOver(true);
   if (fromLibrary) sideSweep(true);
   resetSide();
   clearBack();
@@ -963,20 +963,22 @@ async function openReader(entry, file, pos) {
   $('#vClose').focus();
   vStatus('Downloading the paper\u2026');
   try {
-    // (Left a moment ago, its marks still on their way: opened with them.)
+    // (Left a moment ago, its marks still on their way: opened with them;
+    // after a few seconds, from the copy on this device: see leftBack.)
+    let left = null;
     if (LEFT.has(file.id)) {
       vStatus('Saving your marks\u2026');
-      await LEFT.get(file.id);
+      left = await leftBack(file.id);
       if (my !== V.token) return;
       vStatus('Downloading the paper\u2026');
     }
     // (Drive's checksum asked for alongside, not first: offline, or Drive
     // slow, the copy kept on this device opens without waiting for it.)
-    const md5P = gs && !isOffline() ? pdfMd5(file).catch(() => null) : Promise.resolve(null);
+    const md5P = left ? Promise.resolve(left.base) : gs && !isOffline() ? pdfMd5(file).catch(() => null) : Promise.resolve(null);
     const { lib, viewerLib } = await loadPdfViewer();
     let md5 = null;
     if (recentPdfs.has(file.id)) { md5 = await md5P; if (md5 && recentMd5.get(file.id) !== md5) recentPdfs.delete(file.id); }
-    const bytes = await getPdfBytes(file, f => { if (my === V.token) vStatus('Downloading the paper\u2026 ' + Math.round(f * 100) + '%'); });
+    const bytes = left ? left.bytes : await getPdfBytes(file, f => { if (my === V.token) vStatus('Downloading the paper\u2026 ' + Math.round(f * 100) + '%'); });
     // (The copy kept on this device, Drive not answering: its checksum, not Drive's.)
     if (bytes.keptMd5) md5 = bytes.keptMd5;
     else { md5 = md5 || await md5P; if (md5) recentMd5.set(file.id, md5); }
@@ -986,10 +988,11 @@ async function openReader(entry, file, pos) {
     // to use them anyway); otherwise you're asked.
     let kept = null, clash = null;
     if (gs) {
-      const j = await JOURNAL.load(file.id).catch(() => null);
+      const j = left || await JOURNAL.load(file.id).catch(() => null);
       if (my !== V.token) return;
       if (j && j.bytes) {
-        if (!md5 || j.base === md5 || JOURNAL_USE.has(file.id)) kept = j;
+        // (Or it has them, as last sent from here: see noteSent.)
+        if (!md5 || j.base === md5 || j.sent === md5 || JOURNAL_USE.has(file.id)) kept = j;
         else clash = j;
       }
       JOURNAL_USE.delete(file.id);
@@ -1022,6 +1025,7 @@ async function openReader(entry, file, pos) {
       if (!oldLines) { OLD_LINES_SEEN.add(seenKey); store.set('oldLinesSeen', [...OLD_LINES_SEEN].slice(-400)); }
     }
     V.bytes = data; V.md5 = md5; V.openBytes = data;
+    V.sent = (kept && kept.sent) || null;
     ensureViewer(lib, viewerLib);
     // The copy of the paper shown before (as when it's opened again after
     // pages were turned or split): closed once this one is in its place,
@@ -1109,7 +1113,7 @@ async function openReader(entry, file, pos) {
         saveUI();
         autoSaveSoon(5000);
       });
-      toast('Your marks from ' + new Date(kept.at).toLocaleString() + ' that hadn\u2019t reached ' + STORE_NAME() + ' are back' +
+      if (!left) toast('Your marks from ' + new Date(kept.at).toLocaleString() + ' that hadn\u2019t reached ' + STORE_NAME() + ' are back' +
         (!isOffline() ? ', and are being saved to it.' : ' (kept on this device until you\u2019re online).'), 6000);
     } else if (oldLines) {
       // (To be saved: the paper as it now is, with the real ones.)
@@ -1262,7 +1266,7 @@ async function closeReader() {
   }
   rememberTab();
   hidePanel();
-  $('#viewer').hidden = true;
+  readerOver(false);
   sideSweep(false, rvAfterReader());
   // (Where you were, kept now: the reading list's Continue card shows it.)
   if (notePosition.t) savePositions();
@@ -1495,7 +1499,7 @@ function loadActiveTab() {
   const t = PTABS.list[PTABS.active];
   if (t && t.blank) { showStart(); return; }
   const x = t && tabEntry(t);
-  if (!x) { if (t) PTABS.list.splice(PTABS.active, 1); renderPaperTabs(); if (!PTABS.list.length) $('#viewer').hidden = true; else loadActiveTab(); return; }
+  if (!x) { if (t) PTABS.list.splice(PTABS.active, 1); renderPaperTabs(); if (!PTABS.list.length) readerOver(false); else loadActiveTab(); return; }
   renderPaperTabs();
   // (No place in the tab: a paper just opened.)
   openReader(x.e, x.f, t.top != null || t.page ? t : latestPlace(t.fileId));
@@ -1624,6 +1628,12 @@ async function readerReady(fileId) {
   }
   return null;
 }
+// The reader over the library and Reviews, or not: what's behind it can't be
+// come to with the Tab key.
+function readerOver(on) {
+  $('#viewer').hidden = !on;
+  ['#app', '#reviews'].forEach(s => { $(s).inert = on; });
+}
 function showViewer() {
   if (!PTABS.list.length) { showStart(); return; }
   if (PTABS.active < 0) PTABS.active = 0;
@@ -1632,7 +1642,7 @@ function showViewer() {
   // (Also if it was changed while it was out of sight: made searchable.)
   if (!V.doc || !V.file || V.file.id !== t.fileId || V.stale === V.file.id) { V.stale = null; loadActiveTab(); return; }
   const fromLibrary = $('#viewer').hidden;
-  $('#viewer').hidden = false;
+  readerOver(true);
   if (fromLibrary) sideSweep(true);
   renderPaperTabs();
   refit();
@@ -1653,7 +1663,7 @@ function showStart() {
   $('#vTitle').textContent = 'New tab';
   pageShown(0, 0);
   $('#vStart').hidden = false;
-  $('#viewer').hidden = false;
+  readerOver(true);
   if (fromLibrary) sideSweep(true);
   renderPaperTabs();
   renderStart();
@@ -5081,17 +5091,26 @@ function commentNoteBtn() {
 // drawing's) with its page.
 async function commentToNotes(mine) {
   const box = $('#vComment'), ed = box._ed, note = ed ? commentText(ed).trim() : '', k = V.entry && V.entry.k, report = !mine && commentDraft();
-  if (!ed || !note || $('#vCommentPut').hidden) return;
+  const by = $(mine ? '#vCommentMine' : '#vCommentNote');
+  // (Pressed again with its page asked for: the question put away.)
+  if (pageAskOpen() && PAGE_ASK.by === by) { pageAskShut(); return; }
   // (Once: a second tap while the words are read does nothing.)
-  $('#vCommentPut').hidden = true;
+  if (!ed || !note || $('#vCommentPut').hidden || box._adding) return;
+  box._adding = true;
   let w = null;
   if (box._what === 'highlight' && ed.id) { try { w = await markWords(ed.id); } catch (err) { w = null; } }
-  let pg = w ? w.page : '';
-  if (!w) {
-    const n = (ed.pageIndex != null ? ed.pageIndex : (ed.parent && ed.parent.pageIndex)) + 1;
-    try { pg = n ? (await printedPage(n)).page : ''; } catch (err) { pg = n || ''; }
-  }
+  const n = w ? w.n : (ed.pageIndex != null ? ed.pageIndex : (ed.parent && ed.parent.pageIndex)) + 1;
+  let at = { page: n || '', sure: true };
+  try { if (w) at = pageAs(n, w.found); else if (n) at = await printedPage(n); } catch (err) { /* the PDF's own */ }
+  box._adding = false;
   if (!V.entry || V.entry.k !== k) return;
+  const add = page => commentAdd(ed, w, page, note, k, mine, report);
+  // (Its page only a guess: asked first, as for a quotation.)
+  if (!at.sure && box._ed === ed && !box.hidden) { pageAsk(by, { page: at.page, sure: false, from: n }, 'Add', add); return; }
+  add(at.page);
+}
+async function commentAdd(ed, w, pg, note, k, mine, report) {
+  const box = $('#vComment');
   if (box._ed === ed) closeComment(false);
   // (Put down, as Add to notes for a highlight does.)
   if (V.ui) { try { V.ui.unselectAll(); } catch (err) { /* nothing picked up */ } }
@@ -5195,18 +5214,28 @@ function commentFit() {
 }
 function commentSizeTo(w, h) {
   const box = $('#vComment'), at = box.getBoundingClientRect(), [from, to] = seenHeight(), margin = !!box.closest('.cm-col');
-  box._h = Math.round(Math.max(COMMENT_MIN.h, Math.min(h, margin ? (to - from) * 0.8 : to - at.top - 8)));
+  // (Over its mark: its foot stays where it is, and it grows upwards, not
+  // down over the words.)
+  const over = !margin && box._over;
+  box._h = Math.round(Math.max(COMMENT_MIN.h, Math.min(h, margin ? (to - from) * 0.8 : over ? at.bottom - from - 12 : to - at.top - 8)));
   if (!margin) {
     box._w = Math.round(Math.max(COMMENT_MIN.w, Math.min(w, window.innerWidth - at.left - 12)));
     box.style.width = box._w + 'px';
   }
   commentFit();
+  if (over) commentFoot(at.bottom);
+}
+// The box's foot put at y.
+function commentFoot(y) {
+  const box = $('#vComment');
+  box.style.top = (parseFloat(box.style.top) || 0) + y - box.getBoundingClientRect().bottom + 'px';
 }
 function commentSizeUsual() {
-  const box = $('#vComment');
+  const box = $('#vComment'), foot = box.getBoundingClientRect().bottom;
   box._w = COMMENT_W; box._h = 0;
   if (!box.closest('.cm-col')) box.style.width = Math.min(COMMENT_W, window.innerWidth - 24) + 'px';
   commentFit();
+  if (box._over && !box.closest('.cm-col')) commentFoot(foot);
   commentSizeKeep(box._ed, null);
 }
 {
@@ -5292,7 +5321,8 @@ function openComment(ed, isNew, anchor) {
   const w = Math.min(box._w, window.innerWidth - 24), seen = seenHeight();
   const h = Math.min(box._h || 190, seen[1] - seen[0] - 24);
   let top = r.bottom + 8;
-  if (top + h > seen[1] - 12) top = Math.max(seen[0] + 12, r.top - h - 8);
+  box._over = top + h > seen[1] - 12;
+  if (box._over) top = Math.max(seen[0] + 12, r.top - h - 8);
   box.style.width = w + 'px';
   box.style.left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left)) + 'px';
   box.style.top = top + 'px';
@@ -5312,6 +5342,8 @@ function dropMark(ed) {
 }
 function closeComment(save) {
   const box = $('#vComment'), ed = box._ed, isNew = box.dataset.new === '1';
+  if (pageAskOpen() && box.contains(PAGE_ASK.by)) pageAskShut();
+  box._adding = false;
   box.hidden = true;
   $('#viewer').classList.remove('commenting');
   box._ed = null;
@@ -5376,14 +5408,14 @@ $('#vCommentClose').addEventListener('click', () => closeComment(true));
 // anywhere else.
 document.addEventListener('keydown', ev => {
   const box = $('#vComment');
-  if (ev.key !== 'Escape' || box.hidden || box.dataset.mode !== 'view') return;
+  if (ev.key !== 'Escape' || box.hidden || box.dataset.mode !== 'view' || pageAskOpen()) return;
   ev.preventDefault();
   ev.stopPropagation();
   closeComment(false);
 }, true);
 document.addEventListener('pointerdown', ev => {
   const box = $('#vComment');
-  if (box.hidden || box.dataset.mode !== 'view' || (ev.target.closest && ev.target.closest('#vComment, .note-pin, .editToolbar, .cc-card, .cm'))) return;
+  if (box.hidden || box.dataset.mode !== 'view' || (ev.target.closest && ev.target.closest('#vComment, .page-ask, .note-pin, .editToolbar, .cc-card, .cm'))) return;
   closeComment(false);
 }, true);
 // Delete the mark itself (and its comment), as a step Undo can take back.
@@ -6218,6 +6250,7 @@ document.addEventListener('scroll', () => { if ($('#hlSwTip') && !$('#hlSwTip').
 // (Whether a mark's toolbar, or the Quote bar, is under its words.)
 function barUnderWords(bar) {
   if (bar === QUOTE.el) return QUOTE.below !== false;
+  if (bar.id === 'vComment') return !bar._over;
   const D = bar.parentElement.getBoundingClientRect(), T = bar.getBoundingClientRect();
   return T.top + T.height / 2 >= (bar.llTap && bar.llTap.y != null ? bar.llTap.y : D.top + D.height / 2);
 }
@@ -6231,7 +6264,7 @@ const pageAskOpen = () => !!PAGE_ASK.el;
 function pageAsk(by, at, word, done, keys) {
   if (PAGE_ASK.by === by) { pageAskShut(); return; }
   pageAskShut();
-  const bar = by.closest('.quote-bar, .editToolbar'), el = document.createElement('form'), T = bar.getBoundingClientRect(), B = by.getBoundingClientRect(), gap = 8;
+  const bar = by.closest('.quote-bar, .editToolbar, .v-comment'), el = document.createElement('form'), T = bar.getBoundingClientRect(), B = by.getBoundingClientRect(), gap = 8;
   if (!T.width) return;
   el.className = 'page-ask';
   el.innerHTML = `<label class="ll-pull" for="pageAskIn">${at.sure ? 'Page' : 'Check page'}</label><input class="ll-pull" id="pageAskIn" type="text" inputmode="numeric" autocomplete="off" value="${esc(at.page)}" title="${at.sure ? 'The page it\u2019s quoted from' : 'A guess: check it'}"><button type="submit">${word}</button>`;
@@ -10967,10 +11000,12 @@ $('#vScroll').addEventListener('pointerdown', ev => {
 $('#vScroll').addEventListener('pointerup', ev => {
   const d = BARS.down;
   BARS.down = null;
-  const fingerOnly = V.tool !== 'read' && ev.pointerType === 'touch' && (V.pencil || (FINGER.on && offWords(ev.clientX, ev.clientY)));
+  const fingerOnly = V.tool !== 'read' && ev.pointerType === 'touch' && (V.pencil || FINGER.on);
   if (!d || (V.tool !== 'read' && !fingerOnly) || !TOUCH_UI.matches) return;
   if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 8 || Date.now() - d.t > 400) return;
   if (d.gliding || d.palm || BARS.active.size > 1 || Date.now() - BARS.multiAt < 400) return;
+  // (Looked at last: it goes through the page's words.)
+  if (fingerOnly && !V.pencil && !offWords(ev.clientX, ev.clientY)) return;
   // (Hidden, a tap brings them back wherever it lands on the paper: on a
   // mark, which it also picks up, or ending a selection.)
   const hiddenNow = $('#viewer').classList.contains('bars-hidden');
