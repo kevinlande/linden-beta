@@ -3208,6 +3208,19 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .v-comment textarea { width: 100%; min-height: 90px; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); }
 .v-comment textarea:focus { border-color: var(--accent); outline: none; }
 .v-comment-acts { display: flex; gap: 6px; align-items: center; }
+#vCommentText { resize: none; }
+/* Sized by its corner (see commentFit): the words take what's left. */
+#vComment.sized { display: flex; flex-direction: column; }
+#vComment.sized > * { flex: none; }
+#vComment.sized > :is(textarea, .v-comment-view) { flex: 1 1 0; min-height: 40px; max-height: none; }
+#vComment.sized .v-comment-which { align-self: flex-end; }
+#vComment.sized .v-comment-put { align-self: flex-start; }
+.v-comment-size { position: absolute; right: -9px; bottom: -9px; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; border-radius: 6px; outline: none; }
+.v-comment-size::before { content: ""; position: absolute; right: 12px; bottom: 12px; width: 9px; height: 9px; background: linear-gradient(135deg, transparent 0 48%, var(--faint) 48% 58%, transparent 58% 72%, var(--faint) 72% 82%, transparent 82%); }
+.v-comment-size:focus-visible { outline: 2px solid var(--accent); }
+@media (pointer: coarse) { .v-comment-size { right: -26px; bottom: -26px; width: 44px; height: 44px; } .v-comment-size::before { right: 29px; bottom: 29px; } }
+.cm-col .v-comment-size { cursor: ns-resize; }
+.cm-low .v-comment-size { display: none; }
 .v-comment-bar { display: flex; align-items: center; gap: 2px; margin: -4px -4px 0 0; }
 .v-comment-title { flex: 1; font: 600 12px var(--ui); color: var(--muted); }
 .v-comment-bar button { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); }

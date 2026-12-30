@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.07';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -4942,6 +4942,7 @@ function commentView(text) {
   const box = $('#vComment');
   box.dataset.mode = 'view';
   $('#vCommentView').textContent = text;
+  commentFit();
   commentTrash();
   commentNoteBtn();
 }
@@ -5024,6 +5025,7 @@ function keysSoon(x, y) {
 function commentEdit() {
   const box = $('#vComment'), ta = $('#vCommentText');
   box.dataset.mode = 'edit';
+  commentFit();
   commentNoteBtn();
   const cite = box.querySelector('[data-ci-cite]');
   if (cite) cite.hidden = !gs;
@@ -5043,8 +5045,102 @@ function seenHeight() {
 function commentClear() {
   const box = $('#vComment');
   if (box.hidden || box.classList.contains('cm-low') || box.closest('.cm-col')) return;
-  const [from, to] = seenHeight(), at = box.getBoundingClientRect(), top = Math.max(from + 8, Math.min(at.top, to - at.height - 8));
+  const [from, to] = seenHeight();
+  // (One made taller than what's left above the keyboard: shorter meanwhile.)
+  box.style.maxHeight = box.classList.contains('sized') ? to - from - 16 + 'px' : '';
+  const at = box.getBoundingClientRect(), top = Math.max(from + 8, Math.min(at.top, to - at.height - 8));
   if (Math.abs(top - at.top) > 1) box.style.top = (parseFloat(box.style.top) || 0) + top - at.top + 'px';
+}
+// The box's size, yours to change by its corner (in the margin, its height
+// only; on a phone it's as wide as the page): kept on this device for that
+// comment. A new one, and one never sized, opens at the usual size. A mark's
+// id changes as its PDF is saved, so it's known again by where it is.
+const COMMENT_W = 320, COMMENT_MIN = { w: 250, h: 160 }, COMMENT_SIZES = new WeakMap();
+const commentSpot = ed => [ed.x, ed.y, ed.width, ed.height].map(n => Math.round((n || 0) * 1e4) / 1e4);
+function commentSizeAt(list, ed) {
+  const at = commentSpot(ed), f = V.file && V.file.id;
+  let best = -1, least = 0.02;
+  list.forEach((s, i) => {
+    if (s.f !== f || s.p !== ed.pageIndex) return;
+    const d = s.at.reduce((sum, n, k) => sum + Math.abs(n - at[k]), 0);
+    if (d < least) { least = d; best = i; }
+  });
+  return best;
+}
+function commentSizeOf(ed) {
+  if (COMMENT_SIZES.has(ed)) return COMMENT_SIZES.get(ed);
+  const list = store.get('commentSizes', []);
+  return list[commentSizeAt(list, ed)] || null;
+}
+// (The 300 sized last.)
+function commentSizeKeep(ed, size) {
+  if (!ed) return;
+  const list = store.get('commentSizes', []), i = commentSizeAt(list, ed);
+  if (i >= 0) list.splice(i, 1);
+  if (size && V.file) list.push({ f: V.file.id, p: ed.pageIndex, at: commentSpot(ed), w: size.w, h: size.h });
+  COMMENT_SIZES.set(ed, size);
+  store.set('commentSizes', list.slice(-300));
+}
+function commentFit() {
+  const box = $('#vComment'), h = box.classList.contains('cm-low') ? 0 : box._h;
+  box.classList.toggle('sized', !!h);
+  box.style.height = h ? h + 'px' : '';
+  if (!h) box.style.maxHeight = '';
+}
+function commentSizeTo(w, h) {
+  const box = $('#vComment'), at = box.getBoundingClientRect(), [from, to] = seenHeight(), margin = !!box.closest('.cm-col');
+  box._h = Math.round(Math.max(COMMENT_MIN.h, Math.min(h, margin ? (to - from) * 0.8 : to - at.top - 8)));
+  if (!margin) {
+    box._w = Math.round(Math.max(COMMENT_MIN.w, Math.min(w, window.innerWidth - at.left - 12)));
+    box.style.width = box._w + 'px';
+  }
+  commentFit();
+}
+function commentSizeUsual() {
+  const box = $('#vComment');
+  box._w = COMMENT_W; box._h = 0;
+  if (!box.closest('.cm-col')) box.style.width = Math.min(COMMENT_W, window.innerWidth - 24) + 'px';
+  commentFit();
+  commentSizeKeep(box._ed, null);
+}
+{
+  const grip = $('#vCommentSize');
+  let tapped = 0;
+  // (The words keep the cursor, and the iPad its keyboard.)
+  grip.addEventListener('mousedown', ev => ev.preventDefault());
+  grip.addEventListener('touchstart', ev => ev.preventDefault(), { passive: false });
+  grip.addEventListener('pointerdown', ev => {
+    if (ev.button || grip._id != null) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = $('#vComment').getBoundingClientRect(), x = ev.clientX, y = ev.clientY;
+    let moved = false;
+    grip._id = ev.pointerId;
+    try { grip.setPointerCapture(ev.pointerId); } catch (err) { /* followed while over it */ }
+    const move = m => {
+      if (m.pointerId !== ev.pointerId || (!moved && Math.hypot(m.clientX - x, m.clientY - y) < 3)) return;
+      moved = true;
+      commentSizeTo(r.width + m.clientX - x, r.height + m.clientY - y);
+    };
+    const up = u => {
+      if (u.pointerId !== ev.pointerId) return;
+      ['pointermove', 'pointerup', 'pointercancel'].forEach(t => grip.removeEventListener(t, t === 'pointermove' ? move : up));
+      grip._id = null;
+      if (moved) { commentSizeKeep($('#vComment')._ed, { w: $('#vComment')._w, h: $('#vComment')._h }); tapped = 0; return; }
+      if (u.type === 'pointerup' && u.timeStamp - tapped < 400) { tapped = 0; commentSizeUsual(); } else tapped = u.timeStamp;
+    };
+    grip.addEventListener('pointermove', move);
+    ['pointerup', 'pointercancel'].forEach(t => grip.addEventListener(t, up));
+  });
+  grip.addEventListener('keydown', ev => {
+    const d = { ArrowRight: [20, 0], ArrowLeft: [-20, 0], ArrowDown: [0, 20], ArrowUp: [0, -20] }[ev.key];
+    if (!d) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = $('#vComment').getBoundingClientRect();
+    commentSizeTo(r.width + d[0], r.height + d[1]);
+    commentSizeKeep($('#vComment')._ed, { w: $('#vComment')._w, h: $('#vComment')._h });
+  });
 }
 // (A new mark's comment taken off again: PDF.js, drawing the page after,
 // puts the comment's pop-up away, then fails looking for its place, and
@@ -5071,6 +5167,8 @@ function openComment(ed, isNew, anchor) {
   if (V.ui) { try { V.ui.unselectAll(); } catch (err) { /* none picked */ } }
   box.dataset.new = isNew ? '1' : '';
   box._ed = ed;
+  const sized = (!isNew && commentText(ed) && commentSizeOf(ed)) || { w: COMMENT_W, h: 0 };
+  box._w = sized.w; box._h = sized.h;
   const text = commentText(ed);
   ta.value = text;
   const what = ed.div && ed.div.classList.contains('inkEditor') ? 'drawing' : ed.div && ed.div.classList.contains('freeTextEditor') ? 'text box' : isNoteEd(ed) ? 'note' : 'highlight';
@@ -5085,7 +5183,8 @@ function openComment(ed, isNew, anchor) {
   commentTrash();
   // Next to the mark, kept on screen.
   const r = anchor || (ed.div && ed.div.isConnected ? ed.div.getBoundingClientRect() : { left: 80, bottom: 120, top: 100 });
-  const w = Math.min(320, window.innerWidth - 24), h = 190, seen = seenHeight();
+  const w = Math.min(box._w, window.innerWidth - 24), seen = seenHeight();
+  const h = Math.min(box._h || 190, seen[1] - seen[0] - 24);
   let top = r.bottom + 8;
   if (top + h > seen[1] - 12) top = Math.max(seen[0] + 12, r.top - h - 8);
   box.style.width = w + 'px';
@@ -5095,6 +5194,8 @@ function openComment(ed, isNew, anchor) {
   else commentView(text);
   // (In the margin, or on a phone at the bottom: see commentsview.js.)
   cmTake(box, ed);
+  commentFit();
+  commentClear();
 }
 // A new mark left without its comment, gone again. (One made while
 // reading, as a sticky on a passage, isn't removed that way: PDF.js's
