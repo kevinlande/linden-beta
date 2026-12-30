@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2026-12-30.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2026-12-30.04';
 /* ------------------------------------------------------------ what a PDF says it is */
 // Letters and digits only, in one string: a title broken over lines, with
 // ligatures, accents or odd dashes, still the same.
@@ -466,7 +466,7 @@ if (typeof document !== 'undefined' && $('#sheetBody')) {
 // has a PDF is left out, unless you say. Nothing changes until Add.
 // An item's at: ok (to attach: to, a cite key, or twin, a new one here),
 // new (add: {type, fields}), check, have (left out: why), out (by you).
-const PA = { run: 0, st: null, tab: 'check', to: 'lib', left: false, job: null };
+const PA = { run: 0, st: null, tab: 'check', to: 'lib', group: '', noGroup: false, left: false, job: null };
 const paWho = f => String(f.author || f.editor || '').split(/\s+and\s+/i).map(tsFamily).filter(Boolean);
 const paRef = c => pmRefs([{ key: '', title: String(c.fields.title || '').replace(/[{}\\]/g, ''), who: paWho(c.fields), year: c.fields.year || '', doi: c.fields.doi || '', venue: c.fields.journal || c.fields.booktitle || '', type: c.type }])[0];
 const paLib = () => pmRefs(ENTRIES.filter(e => !e.ib).map(e => ({ key: e.k, title: String(e.f.title || '').replace(/[{}]/g, ''), who: ((e.a && e.a.length ? e.a : e.e) || []).map(n => n[0]), year: e.f.year || '', doi: e.f.doi || '', venue: e.venue || '', type: e.t })));
@@ -482,6 +482,8 @@ function paOpen() {
   if (sheet) return;
   if (PA.job) { paProgress(); return; }
   PA.to = addToInboxHere() ? 'inbox' : 'lib';
+  // (With a group open, the new ones go in it too, unless unticked.)
+  PA.group = addHere().group; PA.noGroup = false;
   const lib = ENTRIES.filter(e => !e.ib), none = lib.filter(e => !paHasPdf(e.k)).length;
   paSheet(paHead('Add PDFs') + `<div class="pm"><p class="hint">Each PDF is attached to its publication if you have it, or added as a new one if you don\u2019t. ${none ? none.toLocaleString() + ' of your ' + pmN(lib.length, 'publication') + ' ' + (none === 1 ? 'has' : 'have') + ' no PDF.' : ''}</p>` +
     '<div class="pa-pick"><button type="button" class="btn" data-pa-pick="paDirIn">Folder of PDFs\u2026</button><button type="button" class="btn" data-pa-pick="paFilesIn">Choose PDFs\u2026</button></div>' +
@@ -633,7 +635,8 @@ function paDraw() {
   const tab = (k, w) => `<button type="button" role="radio" data-pa-tab="${k}" aria-checked="${PA.tab === k}">${w} <span class="pm-n">${n[k].toLocaleString()}</span></button>`;
   const list = paOf(PA.tab), many = list.slice(0, sheet.many || PM_MANY);
   let h = `<div class="seg pm-tabs" role="radiogroup" aria-label="PDFs">${tab('check', 'To check')}${tab('new', 'New')}${tab('ok', 'Attach')}</div>`;
-  if (PA.tab === 'new' && list.length) h += `<div class="pa-to"><span>Add ${list.length === 1 ? 'it' : 'them'} to</span><span class="seg" role="radiogroup" aria-label="Where to add them"><button type="button" role="radio" data-pa-where="lib" aria-checked="${PA.to === 'lib'}">Library</button><button type="button" role="radio" data-pa-where="inbox" aria-checked="${PA.to === 'inbox'}">Inbox</button></span></div>`;
+  if (PA.tab === 'new' && list.length) h += `<div class="pa-to"><span>Add ${list.length === 1 ? 'it' : 'them'} to</span><span class="seg" role="radiogroup" aria-label="Where to add them"><button type="button" role="radio" data-pa-where="lib" aria-checked="${PA.to === 'lib'}">Library</button><button type="button" role="radio" data-pa-where="inbox" aria-checked="${PA.to === 'inbox'}">Inbox</button></span></div>` +
+    (PA.group && PA.to === 'lib' ? `<label class="check"><input type="checkbox" id="paGroup"${PA.noGroup ? '' : ' checked'}>Also put ${list.length === 1 ? 'it' : 'them'} in \u201c${esc(PA.group)}\u201d</label>` : '');
   h += PA.tab === 'ok' ? many.map(x => `<div class="pm-line" data-pm="${PA.st.items.indexOf(x)}"><span><b>${esc(paTitle(x))}</b><small>${esc(x.name)}</small></span><em>${PM_SURE[x.why] || ''}</em><button type="button" class="linkish" data-pa-change aria-label="Change the publication for ${esc(x.name)}">Change\u2026</button></div>`).join('') : many.map(paRow).join('');
   if (list.length > many.length) h += `<button type="button" class="btn pm-more" data-pa-more>Show ${pmN(Math.min(PM_MANY, list.length - many.length), 'more', 'more')}</button>`;
   if (!list.length) h += `<p class="pm-none">${PA.tab === 'check' ? 'Nothing to check.' : PA.tab === 'new' ? 'No new publications.' : 'Nothing to attach.'}</p>`;
@@ -695,6 +698,7 @@ async function paGo() {
   const st = PA.st;
   if (!st || PA.job || !paOf('ok').length && !paOf('new').length) return;
   const ok = paOf('ok').sort((a, b) => (b.score || 0) - (a.score || 0)), fresh = paOf('new'), inbox = PA.to === 'inbox';
+  const groups = PA.group && !PA.noGroup && GROUPS.some(g => g.name === PA.group) ? [PA.group] : [];
   const out = st.items.filter(x => /^(?:check|have|out)$/.test(x.at));
   const job = PA.job = { id: 'pa' + Date.now().toString(36), total: ok.length + fresh.length, sent: 0, done: 0, failed: [], out, all: false };
   PA.st = null;
@@ -711,7 +715,7 @@ async function paGo() {
     const vals = {};
     Object.entries(x.add.fields).forEach(([n, v]) => { if (v) vals[n] = String(v); });
     if (inbox) { x.key = await paInbox(x, vals); return; }
-    const e = await addAtOnce({ type: x.add.type, vals, groups: [], pdf: x.file, toRead: false, quiet: true, batch: job.id }, '\u201c' + shortTitle(vals.title) + '\u201d');
+    const e = await addAtOnce({ type: x.add.type, vals, groups, pdf: x.file, toRead: false, quiet: true, batch: job.id }, '\u201c' + shortTitle(vals.title) + '\u201d');
     if (!e) throw new Error('not added');
     x.key = e.k;
   });
@@ -770,7 +774,7 @@ function paClosed() {
 }
 window.addEventListener('beforeunload', ev => { if (!window.LIBLANDE_TRY && PA.job && !PA.job.all) { ev.preventDefault(); ev.returnValue = ''; } });
 if (typeof document !== 'undefined' && $('#sheetBody')) {
-  $('#sheetBody').addEventListener('change', ev => { if (ev.target.id === 'paDirIn' || ev.target.id === 'paFilesIn') paStart(ev.target.files); });
+  $('#sheetBody').addEventListener('change', ev => { if (ev.target.id === 'paGroup') PA.noGroup = !ev.target.checked; if (ev.target.id === 'paDirIn' || ev.target.id === 'paFilesIn') paStart(ev.target.files); });
   $('#sheetBody').addEventListener('input', ev => {
     if (!sheet || sheet.mode !== 'pdfadd' || !PA.st || !ev.target.classList.contains('pm-find')) return;
     const words = norm(ev.target.value).split(/\s+/).filter(Boolean), refs = PA.st.refs;

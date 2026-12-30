@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-30.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-30.04';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -522,8 +522,25 @@ async function lookupIntoEdit() {
   }
 }
 
-// (inbox: into the Inbox, not the library: + with the Inbox open.)
-function openAdd(pdf, inbox) {
+// The list open in the library, if a work can be put in it: a static group's
+// name, or that it's the reading list. What's added there goes in it too.
+function addHere() {
+  const g = $('#viewer').hidden ? state.group : '', rg = readingGroup(), name = g.startsWith('s:') ? g.slice(2) : '';
+  if (g === 'toread' || (rg && name === rg.name)) return { group: '', toRead: true };
+  return { group: GROUPS.some(x => x.name === name) ? name : '', toRead: false };
+}
+// (Once it's added: that list still, if it went in it, else the library.)
+function addShown(key) {
+  const g = state.group, stay = (g === 'toread' || g.startsWith('s:')) && (groupItems(g) || []).some(x => x.k === key);
+  setGroup(stay ? g : 'all');
+  state.selKey = key;
+  renderDetail();
+  revealSelected();
+  if (phoneMQ.matches) go('detail');
+}
+// (inbox: into the Inbox, not the library: + with the Inbox open. here: from
+// addHere, its group and reading list chosen already, to be changed there.)
+function openAdd(pdf, inbox, here) {
   sheet = { mode: 'add', pdf: null, toInbox: !!inbox };
   const save = inbox ? 'Add to Inbox' : 'Add to library';
   const h = sheetHead(inbox ? 'Add to your Inbox' : 'Add a publication', save) +
@@ -547,7 +564,8 @@ function openAdd(pdf, inbox) {
   showSheet(h, save);
   $('#sheet').classList.add('head-mode', 'compact', 'pop');
   renderAddFields({});
-  if (!inbox) grpWire($('#grpEdit'), [], libGroupNames, () => { const g = readingGroup(); return g ? [g.name] : []; });
+  if (!inbox) grpWire($('#grpEdit'), here && here.group ? [here.group] : [], libGroupNames, () => { const g = readingGroup(); return g ? [g.name] : []; });
+  if (!inbox && here && here.toRead) $('#addRL').checked = true;
   // (A PDF chosen here is read for its DOI or ISBN too, as one dropped is.)
   $('#sheetBody .add-pdf-pick').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('#addPdf').click(); } });
   $('#addPdf').addEventListener('change', ev => { const f = ev.target.files[0]; if (f && sheet && f !== sheet.pdf) setAddPdf(f); });
@@ -1347,14 +1365,8 @@ async function saveAdd() {
     // in the reader as it was, and its details.)
     if (inboxId) { ibAdding(null); ibBecame(inboxId, e); }
     // (Shown, unless you've gone on to something else meanwhile.)
-    if (!sheet && $('#viewer').hidden) {
-      setGroup('all');
-      state.selKey = key;
-      renderDetail();
-      revealSelected();
-      if (phoneMQ.matches) go('detail');
-    }
     if (toRead) rlAdd(key);
+    if (!sheet && $('#viewer').hidden) addShown(key);
     if (inboxId) ibAdded(inboxId);
     if (res && res.queued) { showDone(vals.title, 'Added on this device; it goes to ' + DATA.source + ' when you\u2019re back online'); return; }
     showDone(vals.title, 'Added to ' + DATA.source + (res.file ? ', with its PDF in ' + res.file.p.replace(/[/][^/]*$/, '') : '') +
@@ -1401,14 +1413,8 @@ async function addAtOnce(snap, name, bookOf) {
   if (pdf && snap.batch) await pdfSend(e, pdf, { quiet: true, batch: snap.batch });
   else if (pdf) pdfSend(e, pdf, snap.quiet ? { quiet: true } : {});
   // (Shown, unless you've gone on to something else meanwhile.)
-  if (!sheet && !snap.batch && $('#viewer').hidden) {
-    setGroup('all');
-    state.selKey = key;
-    renderDetail();
-    revealSelected();
-    if (phoneMQ.matches) go('detail');
-  }
   if (toRead) rlAdd(key);
+  if (!sheet && !snap.batch && $('#viewer').hidden) addShown(key);
   // (Said by what asked for it: a draft from Reviews.)
   if (snap.quiet) { afterWrite(); return e; }
   if (res.queued && !res.soon) { showDone(vals.title, 'Added on this device; it goes to ' + DATA.source + ' when you\u2019re back online'); return; }
@@ -1542,7 +1548,7 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#she
 $('#addBtn').addEventListener('click', () => {
   // (Not after a long press, which showed its menu.)
   if (AB.long) { AB.long = false; return; }
-  openAdd(undefined, addToInboxHere());
+  openAdd(undefined, addToInboxHere(), addHere());
 });
 // (+ with the Inbox open in the library: adds to the Inbox.)
 const addToInboxHere = () => state.group === 'inbox' && $('#viewer').hidden;
@@ -1588,17 +1594,17 @@ function openAddMenu(btn) {
     if (!b) return;
     closeAddMenu();
     if (b.dataset.add === 'pdfs') { paOpen(); return; }
-    if (b.dataset.add === 'chapter') { if (book) openAddChapter(book); return; }
-    if (b.dataset.add === 'inbox' || b.dataset.add === 'library') { openAdd(undefined, b.dataset.add === 'inbox'); return; }
+    if (b.dataset.add === 'chapter') { if (book) openAddChapter(book, null, addHere()); return; }
+    if (b.dataset.add === 'inbox' || b.dataset.add === 'library') { openAdd(undefined, b.dataset.add === 'inbox', addHere()); return; }
     if (b.dataset.add === 'paste') {
       // (Asked now, at the tap, as browsers require.)
       let read;
       try { read = navigator.clipboard.readText(); } catch (err) { read = Promise.reject(err); }
       read.catch(() => {});
-      openAdd(undefined, addToInboxHere());
+      openAdd(undefined, addToInboxHere(), addHere());
       pasteIntoForm(read);
     } else {
-      openAdd(undefined, addToInboxHere());
+      openAdd(undefined, addToInboxHere(), addHere());
       $('#photoIn').click();
     }
   });
@@ -2445,8 +2451,8 @@ async function renameCore(e, newKey) {
 // its author), publisher, place, year, ISBN and series filled in, and the
 // link to the book (crossref) made when it's added. You give the title,
 // authors and pages.
-function openAddChapter(book, pdf) {
-  openAdd();
+function openAddChapter(book, pdf, here) {
+  openAdd(undefined, false, here);
   sheet.chapterOf = book.k;
   $('#sheetBody .sheet-head h2').textContent = 'Add a chapter';
   const raw = n => rawOf(book, n), f = { booktitle: raw('title') };

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-30.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-30.04';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1268,6 +1268,7 @@ document.addEventListener('drop', ev => {
   const folder = dropMany(t, 2) !== t ? paDropped(ev.dataTransfer) : null;
   if (folder || dropMany(t, files.filter(isPdf).length) !== t) {
     PA.to = addToInboxHere() ? 'inbox' : 'lib';
+    PA.group = addHere().group; PA.noGroup = false;
     if (folder) folder.then(paStart); else paStart(files);
     return;
   }
@@ -1275,7 +1276,7 @@ document.addEventListener('drop', ev => {
   if (!file) { toast('That isn\u2019t a PDF.', 3000); return; }
   if (files.length > 1) toast('Using ' + file.name + ' (drop one PDF at a time).', 3000);
   if (t.kind === 'form') { setAddPdf(file); return; }
-  if (t.kind === 'new') { openAdd(file, addToInboxHere()); return; }
+  if (t.kind === 'new') { openAdd(file, addToInboxHere(), addHere()); return; }
   if (t.kind === 'chapter') { attachFile(t.e, file); return; }
   if (state.selKey !== t.e.k) { state.selKey = t.e.k; paint(); renderDetail(); }
   // (One in the Inbox: its PDF, kept there.)
