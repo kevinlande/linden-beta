@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.02';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -3271,6 +3271,9 @@ function endStrokes(snap, shape) {
     layer.commitOrRemove();
     for (const ed of V.ui.getEditors(i)) if (isInk(ed) && !had.has(ed)) made.push(ed);
   }
+  // (Finished: not the one being written next, though PDF.js still touches
+  // their lines as that's begun.)
+  if (sess.length) document.querySelectorAll('#vPages svg.draw').forEach(x => PRESS.done.add(x));
   prsAssign(made, sess);
   // (Held at the end: the last stroke made the shape it looks like.)
   if (snap === true && made.length) { snapInk(made[made.length - 1], shape).catch(err => console.warn(err)); return; }
@@ -3287,7 +3290,7 @@ function endStrokes(snap, shape) {
 // readers show it, with its pressures kept (/LLP) for when it's opened
 // again. A mouse or a finger has no pressure: drawn as before.
 const PRS_N = 24;
-const PRESS = { on: store.get('penPressure', true), cur: null, curPage: null, session: [], live: null, file: null, any: false, raf: 0 };
+const PRESS = { on: store.get('penPressure', true), cur: null, curPage: null, session: [], live: null, file: null, any: false, raf: 0, all: false, done: new WeakSet() };
 const prsW = p => 0.5 + Math.max(0, Math.min(1, p));
 // The pressure part way along (f, 0 to 1) a stroke's samples.
 const prsAt = (prof, f) => {
@@ -3399,11 +3402,47 @@ function prsScratch() {
   }
   return PRS_SCRATCH;
 }
+// A stroke's line (its part of the drawing's path: M, L and C) as points
+// about a pixel and a half apart, worked out here: the browser's
+// getPointAtLength measures the line from its start for each one. sx, sy:
+// pixels to its units. (Anything else in it: asked of the browser.)
+function prsLine(sub, vb, sx, sy) {
+  if (/[^MLCZ\d.eE\s,+-]/.test(sub)) {
+    const scr = prsScratch(), C = [];
+    scr.setAttribute('d', sub);
+    const len = scr.getTotalLength(), n = Math.max(2, Math.min(400, Math.round(len * Math.max(sx, sy) / 1.5)));
+    for (let i = 0; i <= n; i++) { const p = scr.getPointAtLength(len * i / n); C.push([(p.x - vb[0]) * sx, (p.y - vb[1]) * sy]); }
+    return C;
+  }
+  const segs = [];
+  let x = 0, y = 0, x0 = 0, y0 = 0, all = 0;
+  const to = (...q) => { let l = 0, a = x, b = y; for (let i = 0; i < q.length; i += 2) { l += Math.hypot(q[i] - a, q[i + 1] - b); a = q[i]; b = q[i + 1]; } segs.push([x, y, q, l]); all += l; x = a; y = b; };
+  for (const [, c, rest] of sub.matchAll(/([MLCZ])([^MLCZ]*)/g)) {
+    const v = (rest.match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g) || []).map(Number);
+    for (let i = 0; i + 1 < v.length; i += 2) { v[i] = (v[i] - vb[0]) * sx; v[i + 1] = (v[i + 1] - vb[1]) * sy; }
+    if (c === 'Z') { if (x !== x0 || y !== y0) to(x0, y0); continue; }
+    let i = 0;
+    if (c === 'M') { [x, y] = v; x0 = x; y0 = y; i = 2; }
+    if (c === 'C') for (; i + 5 < v.length; i += 6) to(...v.slice(i, i + 6));
+    else for (; i + 1 < v.length; i += 2) to(v[i], v[i + 1]);
+  }
+  const C = [[x0, y0]], step = Math.max(1.5, all / 400);
+  for (const [ax, ay, q, l] of segs) {
+    const n = Math.max(1, Math.ceil(l / step));
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      if (q.length === 2) C.push([ax + (q[0] - ax) * t, ay + (q[1] - ay) * t]);
+      else { const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t; C.push([a * ax + b * q[0] + c * q[2] + d * q[4], a * ay + b * q[1] + c * q[3] + d * q[5]]); }
+    }
+  }
+  return C;
+}
 function prsClear(svg) {
   const p = svg.querySelector(':scope > path.ll-press');
   if (p) p.remove();
   svg.classList.remove('ll-pressed');
   svg._llKey = '';
+  svg._llSubs = null;
 }
 function prsDraw(svg, profs) {
   const src = svg.firstElementChild && svg.firstElementChild.firstElementChild;
@@ -3415,18 +3454,24 @@ function prsDraw(svg, profs) {
   const key = [d.length, d.slice(0, 40), d.slice(-40), sw, vb.join(), (sx / sy).toFixed(3), profs.map(p => (p ? p.join() : '')).join('|')].join(';');
   let out = svg.querySelector(':scope > path.ll-press');
   if (out && svg._llKey === key) { prsColour(svg, out); return; }
-  const scr = prsScratch(), subs = d.split(/(?=M)/).filter(s => s.trim());
+  const subs = d.split(/(?=M)/).filter(s => s.trim());
+  // (Each stroke's outline kept: while a word's written, only the stroke
+  // being drawn changes.)
+  const size = [sw, vb.join(), sx.toFixed(4), sy.toFixed(4)].join(';'), was = svg._llSubs && svg._llSubs.size === size ? svg._llSubs.list : [], list = [];
   let shape = '';
   subs.forEach((sub, k) => {
-    scr.setAttribute('d', sub);
-    const len = scr.getTotalLength(), n = Math.max(2, Math.min(400, Math.round(len * Math.max(sx, sy) / 1.5)));
-    const C = [];
-    for (let i = 0; i <= n; i++) { const p = scr.getPointAtLength(len * i / n); C.push([(p.x - vb[0]) * sx, (p.y - vb[1]) * sy]); }
-    const prof = profs[k];
-    const poly = prsOutline(C, f => sw * (prof ? prsW(prsAt(prof, f)) : 1));
-    poly.forEach(([x, y], i) => { shape += (i ? 'L' : 'M') + (x / sx + vb[0]).toFixed(2) + ' ' + (y / sy + vb[1]).toFixed(2); });
-    if (poly.length) shape += 'Z';
+    const prof = profs[k], pk = prof ? prof.join() : '', w = was[k];
+    let one = w && w.sub === sub && w.pk === pk ? w.one : null;
+    if (one == null) {
+      one = '';
+      prsOutline(prsLine(sub, vb, sx, sy), f => sw * (prof ? prsW(prsAt(prof, f)) : 1))
+        .forEach(([x, y], i) => { one += (i ? 'L' : 'M') + (x / sx + vb[0]).toFixed(2) + ' ' + (y / sy + vb[1]).toFixed(2); });
+      if (one) one += 'Z';
+    }
+    list.push({ sub, pk, one });
+    shape += one;
   });
+  svg._llSubs = { size, list };
   if (!out) {
     out = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     out.setAttribute('class', 'll-press');
@@ -3445,9 +3490,24 @@ function prsColour(svg, out) {
   if (out.getAttribute('fill-opacity') !== o) out.setAttribute('fill-opacity', o);
 }
 // Every drawing with pressures drawn so; the one being written too.
-const prsSoon = () => { if (!PRESS.raf) PRESS.raf = requestAnimationFrame(prsSweep); };
+// (live: only the one being written has changed.)
+const prsSoon = live => { if (live !== true) PRESS.all = true; if (!PRESS.raf) PRESS.raf = requestAnimationFrame(prsSweep); };
+// The pressures of the strokes in it, a finished one's worked out once.
+function prsLive() {
+  return PRESS.session.map(s => {
+    if (!s.pts || !s.pts.length) return null;
+    if (!s.prof || s.profN !== s.pts.length) { s.prof = prsProfile(s.pts); s.profN = s.pts.length; }
+    return s.prof;
+  });
+}
 function prsSweep() {
   PRESS.raf = 0;
+  if (!PRESS.all && PRESS.cur && PRESS.live && PRESS.live.isConnected) {
+    const profs = prsLive();
+    if (profs.some(Boolean)) prsDraw(PRESS.live, profs);
+    return;
+  }
+  PRESS.all = false;
   const seen = new Set();
   if (V.ui && V.doc && PRESS.any) {
     for (let i = 0; i < V.doc.numPages; i++) {
@@ -3456,13 +3516,13 @@ function prsSweep() {
         // (One from the PDF: its pressures as saved.)
         if (ed._llP === undefined && ed.annotationElementId && PRESS.file && PRESS.file.doc === V.doc) ed._llP = PRESS.file.map.get(ed.annotationElementId) || null;
         if (!ed._llP || !ed.div || !ed.div.isConnected) continue;
-        const page = ed.div.closest('.page'), svg = page && drawnSvg(page, ed.div.getBoundingClientRect());
+        const page = ed.div.closest('.page'), svg = page && drawnFor(ed, page);
         if (svg && !seen.has(svg)) { seen.add(svg); prsDraw(svg, ed._llP); }
       }
     }
   }
   if (PRESS.live && PRESS.live.isConnected && !seen.has(PRESS.live)) {
-    const profs = PRESS.session.map(s => (s.pts && s.pts.length ? prsProfile(s.pts) : null));
+    const profs = prsLive();
     if (profs.some(Boolean)) { seen.add(PRESS.live); prsDraw(PRESS.live, profs); }
   }
   document.querySelectorAll('#vPages svg.draw.ll-pressed').forEach(s => { if (!seen.has(s)) prsClear(s); });
@@ -3472,7 +3532,7 @@ function prsSweep() {
   if (!pages) return;
   new MutationObserver(list => {
     if (!PRESS.any && !PRESS.cur) return;
-    let mine = true;
+    let mine = true, live = true;
     for (const m of list) {
       const t = m.target;
       if (t.classList && t.classList.contains('ll-press')) continue;
@@ -3481,10 +3541,11 @@ function prsSweep() {
       // (The drawing being written: the one whose line changes as it is.)
       if (PRESS.cur && !PRESS.live && m.attributeName === 'd' && t.parentElement && t.parentElement.parentElement) {
         const s = t.parentElement.parentElement;
-        if (s.matches && s.matches('svg.draw') && s.closest('.page') === PRESS.curPage) PRESS.live = s;
+        if (s.matches && s.matches('svg.draw') && !PRESS.done.has(s) && s.closest('.page') === PRESS.curPage) PRESS.live = s;
       }
+      if (!PRESS.live || m.type !== 'attributes' || !PRESS.live.contains(t)) live = false;
     }
-    if (!mine) prsSoon();
+    if (!mine) prsSoon(live);
   }).observe(pages, { subtree: true, childList: true, attributes: true, attributeFilter: ['d', 'stroke', 'stroke-width', 'stroke-opacity', 'viewBox', 'transform'] });
 })();
 // Saving: each drawing with pressures, as PDF.js writes it (its lines, in
@@ -4063,7 +4124,7 @@ async function joinInk(ed) {
     if (co.length > 1) co.forEach(e => SNAP.pts.push([e.clientX, e.clientY, e.timeStamp])); else SNAP.pts.push([ev.clientX, ev.clientY, ev.timeStamp]);
     if (PRESS.cur && PRESS.cur.pts && PRESS.cur.id === ev.pointerId) {
       for (const e of co.length > 1 ? co : [ev]) { const p = prsPt(PRESS.curPage, e); if (p) PRESS.cur.pts.push(p); }
-      prsSoon();
+      prsSoon(true);
     }
     // Moving again: not held (yet).
     const d = Math.hypot(ev.clientX - SNAP.x, ev.clientY - SNAP.y);
@@ -8305,6 +8366,13 @@ function drawnSvg(page, r, sel) {
     if (Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3 && Math.abs(q.width - r.width) < 3 && Math.abs(q.height - r.height) < 3) return v;
   }
   return null;
+}
+// A drawing's, the one it had if that still fits: looked for among all of
+// the page's only if not.
+function drawnFor(ed, page) {
+  const r = ed.div.getBoundingClientRect(), v = ed._llSvg && ed._llSvg.isConnected && ed._llSvg.closest('.page') === page ? ed._llSvg : null, q = v && v.getBoundingClientRect();
+  if (q && Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3 && Math.abs(q.width - r.width) < 3 && Math.abs(q.height - r.height) < 3) return v;
+  return (ed._llSvg = drawnSvg(page, r));
 }
 function strokeDistance(div, x, y) {
   const r = div.getBoundingClientRect(), page = div.closest('.page');
