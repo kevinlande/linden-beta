@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-30.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-30.14';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -2162,6 +2162,7 @@ function foldTabs() {
     el.setAttribute('aria-label', el.title);
   };
   set(L, LIB_OUT.left, 'left'); set(Rb, LIB_OUT.right, 'right');
+  box.classList.toggle('more-l', !!LIB_OUT.left.length); box.classList.toggle('more-r', !!LIB_OUT.right.length);
 }
 $('#tabScroll').addEventListener('scroll', () => requestAnimationFrame(foldTabs), { passive: true });
 function libTabsMenu(side) {

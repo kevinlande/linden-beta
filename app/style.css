@@ -1936,6 +1936,15 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-tabs-wrap { --newtab: calc(40px + env(safe-area-inset-right, 0px)); }
 .v-tabs-wrap .v-newtab { position: relative; width: 32px; height: 32px; margin: 0 calc(4px + env(safe-area-inset-right, 0px)) 0 4px; }
 .v-tabs-wrap .v-tabs-more.right { right: var(--newtab); padding-right: 4px; }
+/* (The tabs themselves fade out under a count, not the bar painted over
+   them: in Glass it showed as a dark block.) */
+.v-tabs-wrap .v-tabs-more, .tab-scroll-wrap .v-tabs-more { background: none; }
+:is(.v-tabs, .tab-scroll) { --fade-l: 0px; --fade-r: 0px; }
+:is(.v-tabs, .tab-scroll).more-l { --fade-l: 44px; }
+:is(.v-tabs, .tab-scroll).more-r { --fade-r: 44px; }
+:is(.v-tabs, .tab-scroll):is(.more-l, .more-r) {
+  -webkit-mask-image: linear-gradient(to right, transparent var(--fade-l), #000 calc(var(--fade-l) * 1.6), #000 calc(100% - var(--fade-r) * 1.6), transparent calc(100% - var(--fade-r)));
+  mask-image: linear-gradient(to right, transparent var(--fade-l), #000 calc(var(--fade-l) * 1.6), #000 calc(100% - var(--fade-r) * 1.6), transparent calc(100% - var(--fade-r))); }
 @media (pointer: coarse) { .v-tabs-wrap .v-newtab::after { content: ""; position: absolute; inset: -6px; } }
 .v-start { position: absolute; inset: 0; overflow-y: auto; padding: 28px 28px 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; align-content: start; background: var(--bg); }
 .v-start[hidden] { display: none; }
@@ -4971,6 +4980,8 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .ci-tight > .nv-cite span { display: none; }
 @media (pointer: fine) { .ci-tight > button { min-width: 28px; } .ci-tight > .rn-sep { margin-left: 2px; margin-right: 2px; } }
 /* A citation with its work, in notes or a report: dotted underneath. */
+/* The words a menu's up for, once the iPad has let go of them (quotePaint). */
+::highlight(passage) { background-color: rgba(60, 130, 255, .38); }
 ::highlight(ci-cited) { text-decoration: underline dotted; text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; }
 /* (A list to choose from, nearly solid, as the menus.) */
 :root[data-glass] .ci-list:not(.ci-strip), :root[data-glass] .ci-sel { background: color-mix(in srgb, var(--panel) 90%, transparent); }

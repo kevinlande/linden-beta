@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-30.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-30.14';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -482,7 +482,9 @@ function ccNumAt(hit) {
 // the part between semicolons the pointer's in, if that reads as a
 // reference. Its card as an entry's in a reference list.
 function ccNoteAt(hit, x, y) {
-  const pr = hit.layer.getBoundingClientRect(), lines = ccLines(hit.layer), px = x - pr.left, py = y - pr.top;
+  // (Never the line a publisher's site stamps at a page's foot, with the
+  // date it was downloaded: joined to what's above it, it read as a year.)
+  const pr = hit.layer.getBoundingClientRect(), lines = ccLines(hit.layer).filter(L => !CC_FOOT_JUNK.test(L.text)), px = x - pr.left, py = y - pr.top;
   const me = lines.find(L => py >= L.t - 1 && py <= L.b + 1 && px >= L.l - 2 && px <= L.r + 2);
   if (!me) return null;
   // (In the page's lower part; the notes below a gap wider than the lines'
@@ -515,6 +517,10 @@ function ccNoteAt(hit, x, y) {
   const hs2 = w.segs.find(q => q.node === hit.node);
   if (!hs2) return null;
   const pos = hs2.at + hit.off, text = w.text;
+  // (As large as the page's own type, in a paper that cites by number
+  // ("[111]"), it's a paragraph after a gap, under a heading or a figure:
+  // such a paper has no works in its notes.)
+  if (!small && /\[\d{1,3}(?:\s*[,\u2013-]\s*\d{1,3})*\]/.test(text)) return null;
   // (Its parts (see ccCuts); the one the pointer's in.)
   const cuts = ccCuts(text);
   let k = 0;
@@ -543,7 +549,7 @@ function ccNoteAt(hit, x, y) {
 // cites: in full, or a short note or "Ibid." taken back to an earlier
 // note's full citation. For a short note's card, and a note's number in
 // the text. (Built in the background; used once it's there.)
-const CC_FOOT_JUNK = /^(this content downloaded|all use subject|downloaded from|copyright|\u00a9)/i;
+const CC_FOOT_JUNK = /^\s*(authori[sz]ed licen[sc]ed use|this content downloaded|all use subject|downloaded from|copyright|\u00a9)/i;
 // (What comes after a paper's endnotes.)
 const CC_NOTES_END = /^\s*(?:references(?: cited)?|bibliography|works cited|literature cited|appendix(?:\s+[\dA-Z])?|acknowledge?ments?|open peer commentary|authors?['\u2019]?s? response)\s*:?\s*$/i;
 // The gap between a page's two columns: an upright strip near its middle

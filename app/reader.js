@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.13';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.14';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -1410,6 +1410,7 @@ function tabsMore() {
   const left = TABS_OUT.left.length, right = TABS_OUT.right.length;
   const chev = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   L.hidden = !left; R.hidden = !right;
+  nav.classList.toggle('more-l', !!left); nav.classList.toggle('more-r', !!right);
   if (left) { L.innerHTML = chev('M15 6l-6 6 6 6') + `<b>${left}</b>`; L.setAttribute('aria-label', left + ' more open paper' + (left > 1 ? 's' : '') + ', to the left'); L.title = L.getAttribute('aria-label'); }
   if (right) { R.innerHTML = `<b>${right}</b>` + chev('M9 6l6 6-6 6'); R.setAttribute('aria-label', right + ' more open paper' + (right > 1 ? 's' : '') + ', to the right'); R.title = R.getAttribute('aria-label'); }
 }
@@ -8209,7 +8210,19 @@ coarseMQ.addEventListener('change', toneMoreShown);
 toneMoreShown();
 document.addEventListener('pointerdown', ev => { if ($('#vTone') && !ev.target.closest('#vTone, #vDarkBtn, #vToneMore')) closeTone(); }, true);
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#vTone')) { ev.stopPropagation(); closeTone(); } }, true);
-function hideQuote() { if (QUOTE.el) { if (pageAskOpen() && QUOTE.el.contains(PAGE_ASK.by)) { PAGE_ASK.range = null; pageAskShut(); } QUOTE.el.hidden = true; if (QUOTE.row) QUOTE.row.open(false); } QUOTE.sel = null; }
+// The passage, marked by Linden Beta while its bar's up and the browser's own
+// selection is gone: the iPad lets go of it at a press on the bar (its
+// colours, or its page, are then chosen for words that no longer show).
+const QUOTE_HL = window.Highlight && window.CSS && CSS.highlights ? new window.Highlight() : null;
+if (QUOTE_HL) CSS.highlights.set('passage', QUOTE_HL);
+function quotePaint() {
+  if (!QUOTE_HL) return;
+  const r = QUOTE.sel && QUOTE.el && !QUOTE.el.hidden && !quoteSelection() ? QUOTE.sel.range : null;
+  if (r ? QUOTE_HL.has(r) : !QUOTE_HL.size) return;
+  QUOTE_HL.clear();
+  if (r) QUOTE_HL.add(r);
+}
+function hideQuote() { if (QUOTE_HL) QUOTE_HL.clear(); if (QUOTE.el) { if (pageAskOpen() && QUOTE.el.contains(PAGE_ASK.by)) { PAGE_ASK.range = null; pageAskShut(); } QUOTE.el.hidden = true; if (QUOTE.row) QUOTE.row.open(false); } QUOTE.sel = null; }
 // A passage highlighted (in a colour, or the highlighter's): the mark made,
 // or null. PDF.js highlights a selection only in its highlighting mode, so
 // that mode first, and back to reading after. (Add to notes, the Quote
@@ -8622,7 +8635,9 @@ async function showQuote() {
   // (Below it only with room for what comes out of it too, its colours or the
   // page: else they'd come out upwards, over the words.)
   let top = yBottom + (touch ? up ? 10 : 20 : 6);
-  const over = yTop - h - 6;
+  // (Above, it's over the whole passage, and on a touch screen over the iPad's
+  // own menu too, Copy and the rest, which would cover it; if there's room.)
+  const first = Math.min(yTop, ...Array.from(ends, r => r.top)), clear = first - h - (touch ? 74 : 6), over = clear >= barsNow() + 8 ? clear : yTop - h - 6;
   QUOTE.below = top + h + SHELF <= barFloor() || (top + h <= innerHeight - 8 && over - SHELF < barsNow() + 8);
   if (!QUOTE.below) top = Math.max(8, over);
   const [lo, hi] = barSpan({ width: w, top, bottom: top + h });
@@ -8712,6 +8727,7 @@ function quoteRest() {
   if (!QUOTE.down.size && !$('#viewer').hidden && !quoteEditing()) { clearTimeout(QUOTE.timer); QUOTE.timer = setTimeout(showQuote, 150); }
 }, true));
 document.addEventListener('selectionchange', () => {
+  quotePaint();
   // (Nor while the bar itself is pressed, its colours being pulled out.)
   if ($('#viewer').hidden || quoteEditing() || (QUOTE.pressed != null && QUOTE.row && QUOTE.row.isOpen())) return;
   clearTimeout(QUOTE.timer);
@@ -8723,6 +8739,7 @@ $('#vScroll').addEventListener('scroll', () => {
   if (!QUOTE.el || QUOTE.el.hidden || quoteEditing()) return;
   QUOTE.up = null;
   QUOTE.el.hidden = true;
+  quotePaint();
   clearTimeout(QUOTE.timer);
   QUOTE.timer = setTimeout(showQuote, 300);
 }, { passive: true });
