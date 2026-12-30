@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/addpages.js'] = '2026-12-30.12';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/addpages.js'] = '2026-12-30.13';
 /* ------------------------------------------------------------ add pages */
 // From the + in the Pages tab's "All pages" row (a window: what, which of
 // its pages, where), or PDFs dropped among the thumbnails (put in where the
@@ -183,7 +183,11 @@ async function insertPagesPdf(bytes, parts, at, names) {
 // takes the old one's place. What it was is given back, for Undo.
 // (c: a change, as apChange has it.)
 function apMoveKept(id, k, c) {
-  const was = { end: END_PAGES[id], pos: POS[id], prog: PROGRESS[k] };
+  const told = store.get('pageTold', []);
+  const was = { end: END_PAGES[id], pos: POS[id], prog: PROGRESS[k], told: told.find(x => x.f === id) };
+  // (A printed page you gave: counted from where that page was. The new PDF
+  // has each page's number written in it.)
+  if (was.told) apTold(id);
   if (END_PAGES[id] > 0) END_PAGES[id] = c.end(END_PAGES[id]);
   if (POS[id]) POS[id] = Object.assign({}, POS[id], { page: c.near(POS[id].page) });
   const x = PROGRESS[k];
@@ -192,7 +196,12 @@ function apMoveKept(id, k, c) {
   apKeptSave();
   return was;
 }
+function apTold(id, was) {
+  store.set('pageTold', store.get('pageTold', []).filter(x => x.f !== id).concat(was ? [was] : []));
+  TOLD.f = null;
+}
 function apKeptBack(id, k, was) {
+  apTold(id, was.told);
   [[END_PAGES, id, was.end], [POS, id, was.pos], [PROGRESS, k, was.prog]].forEach(([o, key, v]) => { if (v === undefined) delete o[key]; else o[key] = v; });
   if (PROGRESS[k]) PROGRESS[k] = Object.assign({}, PROGRESS[k], { at: Date.now() });
   apKeptSave();

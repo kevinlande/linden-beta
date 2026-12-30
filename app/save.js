@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-30.12';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-30.13';
 /* ---- saving markup */
 // A new mark isn't in the PDF's annotations until PDF.js commits it (on a
 // change of tool), so anything done with a tool counts as possibly
@@ -712,7 +712,8 @@ function localSaveSoon(wait) {
 async function localSave() {
   if (!gs || !V.doc || !V.file || !(V.dirty || V.bmDirty)) return;
   // (Not in the middle of a stroke, or of an upload or another copy: soon.)
-  if (AUTO.down || V.saving || LOCAL.busy) { localSaveSoon(1500); return; }
+  // (Leaving the app, whatever's down: there may be no later.)
+  if ((AUTO.down && !document.hidden) || V.saving || LOCAL.busy) { localSaveSoon(1500); return; }
   const doc = V.doc, file = V.file, base = V.md5, bm = Array.from(BM.pages), bmSame = sameSet(BM.pages, BM.orig), open = V.openBytes;
   LOCAL.busy = true;
   try {

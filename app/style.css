@@ -158,7 +158,14 @@
   -webkit-backdrop-filter: saturate(190%) blur(26px); backdrop-filter: saturate(190%) blur(26px);
   border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow);
 }
-/* (Menus nearly solid: their words read over a page's text behind them.) */
+/* (A mark's menu, the one for words, a comment: clear enough to see the page
+   through, not so clear that gray words are lost over a white page in the
+   dark.) */
+:root[data-glass] .v-comment, :root[data-glass] .quote-bar, :root[data-glass] #vPages .editToolbar { background: color-mix(in srgb, var(--panel) 88%, transparent); }
+:root[data-glass] .page-ask, :root[data-glass] #vPages .editToolbar > .ll-sws, :root[data-glass] .quote-bar > .ll-sws { border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow); }
+/* (Menus nearly solid: their words read over a page's text behind them. What
+   comes out of a mark's menu is solid: it can't blur the page, being in one
+   that does.) */
 :root[data-glass] .menu-list, :root[data-glass] .vp-panel { background: color-mix(in srgb, var(--panel) 94%, transparent); }
 :root[data-glass] .v-back { background: color-mix(in srgb, var(--panel) 62%, transparent); color: var(--accent);
   -webkit-backdrop-filter: saturate(190%) blur(26px); backdrop-filter: saturate(190%) blur(26px);
@@ -2237,7 +2244,7 @@ body.is-offline .fileicon:not(.saved), body.is-offline .pdf:not(.saved) { opacit
 .page-ask input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .page-ask button { height: 34px; margin: 4px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font: 600 13.5px var(--ui); cursor: pointer; }
 .quote-bar > button.asking, #vPages .editToolbar .buttons > button.has-icon.asking { background: var(--accent-soft); }
-@media (pointer: coarse) { .page-ask input { height: 38px; font-size: 16px; } .page-ask button { height: 38px; } }
+@media (pointer: coarse) { .page-ask input { height: 44px; font-size: 16px; } .page-ask button { height: 44px; } }
 .ms-group { display: grid; gap: 4px; margin: 4px 0 8px; }
 .ms-gh { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 4px 0 2px; }
 .ms-gh .i { width: 14px; height: 14px; }
@@ -2604,7 +2611,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .v-thumbs-acts .danger { color: var(--warn); }
 .v-thumbs-acts button:disabled { opacity: .4; }
 @media (hover: hover) { .v-thumbs-acts button:not(:disabled):hover { background: var(--side-hover); } }
-@media (pointer: coarse) { .v-thumbs-head .txt { min-height: 36px; } }
+@media (pointer: coarse) { .v-thumbs-head .txt { min-width: 44px; min-height: 44px; } }
 .v-thumb, .v-thumb * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .v-thumb-box { transition: opacity .15s; }
 .v-thumb-box[hidden] { display: none; }
@@ -3120,7 +3127,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 @media (pointer: coarse) {
   #vPages .editToolbar .buttons > button.has-icon { height: 46px; min-width: 50px; }
   .ll-sws button { width: 40px; height: 44px; }
-  :is(.editToolbar, .quote-bar) .ll-sws button { flex-basis: 44px; height: 46px; }
+  :is(.editToolbar, .quote-bar) .ll-sws button { flex-basis: 44px; width: 44px; height: 46px; }
   #vPages .editToolbar .ll-dot, .quote-hc .ll-dot { width: 20px; height: 20px; }
   :is(.editToolbar, .quote-bar) .ll-sws button::before { width: 22px; height: 22px; }
   .ll-oh { width: 13px; height: 13px; margin: -7px; }
@@ -4576,6 +4583,9 @@ button.rel-title, a.rel-title { cursor: pointer; }
   .rv-row > span:not(.c-title, .c-file) { flex: 0 1 auto; min-width: 0; font-size: 13.5px; }
   .rv-row > span:is(.c-due, .c-kind, .c-decision, .c-added) { flex: none; }
   .rv-row > span:empty { display: none; }
+  /* (No headings here to say what the date is.) */
+  .rv-row .c-due:not(:empty)::before { content: 'Due'; margin-right: .28em; text-transform: none; }
+  .rv-row .c-due.day { text-transform: lowercase; }
 }
 .rv-row .c-title { gap: 6px; }
 .rv-row .c-title .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -4980,6 +4990,7 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .news-list li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 10px 0; font-size: 14px; line-height: 1.45; }
 .news-list b { display: block; } .news-list div span { color: var(--muted); }
 .news-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+@media (pointer: coarse) { .news-foot .linkish { min-height: 44px; } }
 #sheet.os-mode .setup-card { width: min(1080px, 100%); }
 .os-set { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 4px 0 12px; }
 .os-set label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font: 13.5px var(--ui); }

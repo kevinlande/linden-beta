@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.12';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.13';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -98,6 +98,7 @@ addStreamIteration();
 //   after it's made, which takes the keyboard from it, and Safari doesn't
 //   give it back without a tap. Moved once it's written, instead
 //   (__llWriting).
+// - A stroke called off is kept: dropped, when it's a hand's (__llDrop).
 // - A drawing deleted and brought back by Undo was no longer told of zooming,
 //   and its line kept its old width on screen: told again, and set right.
 // Loaded as it is if a later PDF.js doesn't have that code, or the copy
@@ -150,6 +151,8 @@ function pdfJsFix(src) {
     const fresh = `{const _lk=${C}.#${sl};if(_lk&&typeof _lk.startNew!=="function"){if(${C}.#${rl}){${C}.#${rl}.abort();${C}.#${rl}=null}${C}.#${sl}=null;${C}.#${al}=null;${C}.#${ol}=null}}` +
       `if(!globalThis.__llOthersDown||!globalThis.__llOthersDown(${ev}.pointerId)){if(${C}.#${rl}){${C}.#${rl}.abort();${C}.#${rl}=null}CurrentPointers.clearPointerIds();CurrentPointers.clearPointerType();const _ll=${C}.#${sl};if(_ll&&(typeof _ll.startNew!=="function"||!this._currentParent)){${C}.#${sl}=null;${C}.#${al}=null;${C}.#${ol}=null}}`;
     out = out.slice(0, start.index + start[0].length) + fresh + out.slice(start.index + start[0].length);
+    // (A stroke called off for the Pencil: see handDrop.)
+    out = out.replace(/&&this\._endDrawingSession\(\)\}/, m => `&&(globalThis.__llDrop&&${C}.#${sl}&&${C}.#${sl}.removeLastElement(),this._endDrawingSession())}`);
   }
   return out;
 }
@@ -4211,6 +4214,14 @@ function fingerMode(on) {
 }
 // (A tool just picked on the toolbar: with what?)
 const pickedWith = () => { if (V.tool !== 'read') fingerMode(lastPointer === 'touch'); };
+// What a hand resting on the page had started, called off: not kept, as
+// PDF.js keeps a stroke that's called off (see pdfJsFix). (Not taken out once
+// it's kept: that moves the focus, which cuts the Pencil's own stroke short.)
+function handDrop() {
+  PAN.used = true;
+  window.__llDrop = true;
+  try { PAN.target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: PAN.pid, pointerType: 'touch', bubbles: true })); } finally { window.__llDrop = false; }
+}
 (() => {
   const sc = $('#vScroll');
   if (pencilKnown()) { V.pencil = true; $('#viewer').classList.add('pencil'); }
@@ -4221,7 +4232,7 @@ const pickedWith = () => { if (V.tool !== 'read') fingerMode(lastPointer === 'to
     if (V.pencil) return;
     // (A hand resting on the page as the Pencil comes down: what it had
     // started is dropped.)
-    if (FINGER.on && PAN.down.size && PAN.target && PAN.pid != null) PAN.target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: PAN.pid, pointerType: 'touch', bubbles: true }));
+    if (FINGER.on && PAN.down.size && PAN.target && PAN.pid != null) handDrop();
     FINGER.on = false;
     V.pencil = true;
     $('#viewer').classList.add('pencil');
@@ -4371,21 +4382,40 @@ function markAt(x, y) {
 // beside its first and last lines, and other highlights there: so it's by its
 // own shape, right on it first, then near it. (An underline or strike-through
 // is thin, its words pressed as often as its line: its box will do, if
-// nothing else is there.)
+// nothing else is there. A drawing's by its line; elsewhere in its box, a
+// ring round some words, say, only if nothing else is there either.)
 function markOf(els, x, y) {
   const near = els.reverse().map(el => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => (r.width || r.height) && x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4);
   if (!near.length) return null;
-  for (const m of near) m.on = markShape(m.el, m.r);
+  for (const m of near) { m.on = markShape(m.el, m.r); m.loose = m.el.matches('.inkEditor, .inkAnnotation') && !inkNear(m.el, x, y); }
   const size = m => m.r.width * m.r.height;
   const top = list => list.length ? (list[0].on ? list.filter(m => m.on).sort((a, b) => size(a) - size(b))[0] : list[0]).el : null;
   const reach = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]];
-  return top(near.filter(m => !m.on || m.on(x, y))) || top(near.filter(m => m.on && reach.some(([a, b]) => m.on(x + a, y + b)))) || top(near.filter(m => m.on && m.on.thin));
+  return top(near.filter(m => m.on ? m.on(x, y) : !m.loose)) || top(near.filter(m => m.on && reach.some(([a, b]) => m.on(x + a, y + b)))) || top(near.filter(m => m.on && m.on.thin)) || top(near.filter(m => m.loose));
+}
+// Whether a point's on a drawing's line, or close: one made since the PDF was
+// opened, or one in the PDF (by the unseen lines PDF.js has for it).
+function inkNear(el, x, y) {
+  if (el.classList.contains('inkEditor')) return strokeDistance(el, x, y) <= 14;
+  return Array.from(el.querySelectorAll('polyline')).some(l => {
+    const m = l.getScreenCTM && l.getScreenCTM(), p = m ? Array.from(l.points).map(q => q.matrixTransform(m)) : [];
+    return p.some((q, i) => {
+      const o = p[i - 1] || q, dx = q.x - o.x, dy = q.y - o.y, k = Math.max(0, Math.min(1, ((x - o.x) * dx + (y - o.y) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(x - o.x - k * dx, y - o.y - k * dy) <= 14;
+    });
+  });
 }
 // Whether a point's on a highlight's own shape, as a function; null for what
 // has none, or isn't drawn yet (its box is what there is).
 function markShape(el, r) {
   const inEditor = el.classList.contains('highlightEditor');
   let on = null;
+  // (Where in the shape a point on the screen is, as parts of its box: PDF.js
+  // keeps the shape as it is on the page unturned, and turns what's drawn.)
+  const part = (x, y, turned) => {
+    const a = (x - r.left) / r.width, b = (y - r.top) / r.height, t = +(turned && turned.dataset.mainRotation) || 0;
+    return t === 90 ? [b, 1 - a] : t === 180 ? [1 - a, 1 - b] : t === 270 ? [1 - b, a] : [a, b];
+  };
   if (inEditor && !el.classList.contains('free')) {
     const svg = Array.from(el.closest('.page').querySelectorAll('.canvasWrapper svg.highlight')).find(v => {
       const q = v.getBoundingClientRect();
@@ -4393,12 +4423,13 @@ function markShape(el, r) {
     }), path = svg && svg.querySelector('path');
     if (!path || !path.isPointInFill || !r.width || !r.height) return null;
     const vb = (svg.getAttribute('viewBox') || '0 0 1 1').split(/\s+/).map(Number);
-    on = (x, y) => path.isPointInFill(new DOMPoint(vb[0] + (x - r.left) / r.width * vb[2], vb[1] + (y - r.top) / r.height * vb[3]));
+    on = (x, y) => { const [a, b] = part(x, y, svg); return path.isPointInFill(new DOMPoint(vb[0] + a * vb[2], vb[1] + b * vb[3])); };
   } else if (!inEditor && r.width && r.height) {
     // (In the PDF: PDF.js clips it to its lines, in parts of its box.)
     const lines = Array.from(el.querySelectorAll('.quadrilateralsContainer clipPath rect')).map(q => ['x', 'y', 'width', 'height'].map(k => +q.getAttribute(k)));
     if (!lines.length) return null;
-    on = (x, y) => { const a = (x - r.left) / r.width, b = (y - r.top) / r.height; return lines.some(([l, t, w, h]) => a >= l && a <= l + w && b >= t && b <= t + h); };
+    const layer = el.closest('.annotationLayer');
+    on = (x, y) => { const [a, b] = part(x, y, layer); return lines.some(([l, t, w, h]) => a >= l && a <= l + w && b >= t && b <= t + h); };
   }
   if (!on) return null;
   const ed = inEditor && V.ui ? V.ui.getEditor(el.id) : null;
@@ -5134,7 +5165,8 @@ function commentSizeAt(list, ed) {
   const at = commentSpot(ed), f = V.file && V.file.id;
   let best = -1, least = 0.02;
   list.forEach((s, i) => {
-    if (s.f !== f || s.p !== ed.pageIndex) return;
+    // (Never the next line's: that's a line's height away.)
+    if (s.f !== f || s.p !== ed.pageIndex || Math.abs(s.at[1] - at[1]) > Math.max(0.002, at[3] / 3)) return;
     const d = s.at.reduce((sum, n, k) => sum + Math.abs(n - at[k]), 0);
     if (d < least) { least = d; best = i; }
   });
@@ -6201,7 +6233,7 @@ function pageAsk(by, at, word, done, keys) {
   const bar = by.closest('.quote-bar, .editToolbar'), el = document.createElement('form'), T = bar.getBoundingClientRect(), B = by.getBoundingClientRect(), gap = 8;
   if (!T.width) return;
   el.className = 'page-ask';
-  el.innerHTML = `<label class="ll-pull" for="pageAskIn">Page</label><input class="ll-pull" id="pageAskIn" type="text" inputmode="numeric" autocomplete="off" value="${esc(at.page)}" title="${at.sure ? 'The page it\u2019s quoted from' : 'A guess: check it'}"><button type="submit">${word}</button>`;
+  el.innerHTML = `<label class="ll-pull" for="pageAskIn">${at.sure ? 'Page' : 'Check page'}</label><input class="ll-pull" id="pageAskIn" type="text" inputmode="numeric" autocomplete="off" value="${esc(at.page)}" title="${at.sure ? 'The page it\u2019s quoted from' : 'A guess: check it'}"><button type="submit">${word}</button>`;
   document.body.append(el);
   const inp = el.querySelector('input');
   el.style.left = el.style.top = '0px';
@@ -7079,6 +7111,14 @@ function barUnder(tb, div) {
   requestAnimationFrame(() => fitMarkBar(tb));
   return true;
 }
+// The room a mark's toolbar needs beside it for what comes out of it (its
+// colours, or the page to check); and how far down either may go: to the
+// window's end, or the notes under the page.
+const SHELF = 68;
+function barFloor() {
+  const peek = $('#vPeek'), pr = peek && !peek.hidden ? peek.getBoundingClientRect() : null;
+  return Math.min(window.innerHeight, pr && pr.height ? pr.top : Infinity) - 8;
+}
 // How far left and right a mark's toolbar (or its colours) may go: beside the
 // sidebars, which would cover it, and beside the markup toolbar, docked at a
 // side, where they're level; as far as there's room.
@@ -7146,17 +7186,18 @@ function fitMarkBar(tb) {
     tb.style.translate = 'calc(' + (at.x != null ? '-50%' : '0px') + ' + ' + at.nx + 'px) 0';
   }
   if (at.y == null && !at.under) return;
-  const peek = $('#vPeek'), pr = peek && !peek.hidden ? peek.getBoundingClientRect() : null;
-  const floor = Math.min(window.innerHeight, pr && pr.height ? pr.top : Infinity) - 8;
+  const floor = barFloor();
   if (at.under) {
     // (Above it, clear of the knob that turns it; or, no room there either,
     // as low as it can be.)
     const roof = barsNow() + 8, boxed = at.under > 10, reach = boxed ? boxReach(div) : [r.top, r.bottom];
     const up = reach[0] - 10 - b.height, low = Math.max(r.bottom + at.under, boxed ? reach[1] + 8 : 0);
-    if (low + b.height > floor) tb.style.top = ((up >= roof ? up : floor - b.height) - r.top) / k + 'px';
+    if (low + b.height > floor || (low + b.height + SHELF > floor && up - SHELF >= roof)) tb.style.top = ((up >= roof ? up : floor - b.height) - r.top) / k + 'px';
     return;
   }
-  if (b.bottom > floor && at.y - 16 - b.height > 8) tb.style.top = (at.y - 16 - b.height - r.top) / k + 'px';
+  // (Above too if only what comes out of it hasn't room below.)
+  const over = at.y - 16 - b.height;
+  if ((b.bottom > floor && over > 8) || (b.bottom + SHELF > floor && over - SHELF >= barsNow() + 8)) tb.style.top = (at.y - 16 - b.height - r.top) / k + 'px';
 }
 const TB_SIZE = new ResizeObserver(list => {
   for (const e of list) if (e.contentRect.width) { toolbarAtTap(); fitMarkBar(e.target); }
@@ -8473,7 +8514,7 @@ async function stickyOn(sel) {
   const ed = await markRange(sel.range, MARK.hlColor);
   const s = getSelection();
   if (s) s.removeAllRanges();
-  if (!ed) { toast('Couldn\u2019t put a note there.', 3000); return; }
+  if (!ed) { toast('Couldn\u2019t add a comment there.', 3000); return; }
   COMMENT_MARKS.add(ed);
   // (Once back to reading: see markRange.)
   setTimeout(() => openComment(ed, true), 350);
@@ -8578,11 +8619,15 @@ async function showQuote() {
   const ends = sel.range.getClientRects(), last = ends.length ? ends[ends.length - 1] : sel.rect;
   const x = up ? up.x : last.right, yTop = up ? up.y - 10 : last.top, yBottom = up ? up.y + 14 : last.bottom;
   // (Clear of the blue handle there.)
+  // (Below it only with room for what comes out of it too, its colours or the
+  // page: else they'd come out upwards, over the words.)
   let top = yBottom + (touch ? up ? 10 : 20 : 6);
-  QUOTE.below = top + h <= innerHeight - 8;
-  if (!QUOTE.below) top = Math.max(8, yTop - h - 6);
+  const over = yTop - h - 6;
+  QUOTE.below = top + h + SHELF <= barFloor() || (top + h <= innerHeight - 8 && over - SHELF < barsNow() + 8);
+  if (!QUOTE.below) top = Math.max(8, over);
+  const [lo, hi] = barSpan({ width: w, top, bottom: top + h });
   QUOTE.el.style.top = top + 'px';
-  QUOTE.el.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + 'px';
+  QUOTE.el.style.left = Math.max(lo, Math.min(hi - w, x - w / 2)) + 'px';
   // (With Related open, its card for the passage: see related.js.)
   relPassage(sel.text, 'Highlight');
   return sel;
@@ -8656,6 +8701,8 @@ function quoteRest() {
   if (left > 0) { QUOTE.timer = setTimeout(quoteRest, left); return; }
   QUOTE.down.clear();
   QUOTE.up = null;
+  // (Auto-save waits for a finger to be lifted too: see save.js.)
+  autoUp();
   showQuote();
 }
 ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, ev => {
@@ -9001,7 +9048,9 @@ function inkReadAt(x, y) {
   }
   for (const el of Array.from(page.querySelectorAll('.annotationLayer section.inkAnnotation')).reverse()) {
     const r = el.getBoundingClientRect();
-    if (r.width && x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) return { page, id: el.dataset.annotationId || null };
+    // (In its box, and not on something else there, as words highlighted
+    // inside a ring.)
+    if (r.width && x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4 && (readMarkAt(x, y) || { el }).el === el) return { page, id: el.dataset.annotationId || null };
   }
   return null;
 }

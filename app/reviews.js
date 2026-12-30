@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-30.12';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reviews.js'] = '2026-12-30.13';
 /* ------------------------------------------------------------ Reviews */
 // See docs/reviews-plan.md. A third side of the switch (Reader | Library
 // | Reviews), there when Settings > Reviews is on. Each draft is kept in
@@ -1461,7 +1461,7 @@ function rvRenderList() {
     if (k === 'title') return '<span class="c-title">' + disc + '<span class="t">' + esc(x.title || 'Untitled draft') + '</span>' + (line.length > 1 ? '<span class="rv-step">' + esc(rvStepChip(x)) + '</span>' : '') + (up ? '<span class="rv-up">' + esc(up) + '</span>' : '') + '</span>';
     if (k === 'kind') return '<span class="c-kind">' + rvBadge(x.kind) + '</span>';
     if (k === 'name') return '<span class="c-name">' + esc(rvNameText(x)) + '</span>';
-    if (k === 'due') return '<span class="c-due' + (rvSoon(x) ? ' soon' : '') + '">' + esc(head ? rvDueText(x) : rvDueDate(x)) + '</span>';
+    if (k === 'due') return '<span class="c-due' + (rvSoon(x) ? ' soon' : '') + (head && /^To/.test(rvDueText(x)) ? ' day' : '') + '">' + esc(head ? rvDueText(x) : rvDueDate(x)) + '</span>';
     if (k === 'decision') return '<span class="c-decision">' + rvDec(x) + '</span>';
     if (k === 'added') return '<span class="c-added">' + esc(rvAddedText(x)) + '</span>';
     if (k === 'ms') return '<span class="c-x">' + esc(x.ms || '') + '</span>';
