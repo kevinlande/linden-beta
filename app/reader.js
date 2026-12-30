@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.08';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2563,7 +2563,7 @@ function placePanel() {
 function hidePanel() {
   const box = $('#vpPanel');
   if (!box) return;
-  pullDone();
+  if (PULL && PULL.of.box === box) pullDone();
   // (The focus, in it: back on its tool.)
   const at = box.contains(document.activeElement) && (PANEL_BY || $('#vPalette [data-tool][aria-pressed="true"]'));
   box.hidden = true;
@@ -2573,16 +2573,27 @@ function hidePanel() {
 // Pulled out of their tool, they come as far as the finger has: the chosen
 // one out of the toolbar, and the others one after another from it, each
 // where it stays, so there's nothing moving to aim at. Half way, one can be
-// chosen; let go before, they go back in (a flick opens them).
+// chosen; let go before, they go back in (a flick opens them). The markup
+// toolbar's panel, and a mark's own colours beside its toolbar (colourList):
+// `of` is what's pulled (box), what from (by), the edge that's at (dock: they
+// come out away from it), the chosen one (main), and how it's shut.
 let PULL = null;
+const PULL_PANEL = {
+  get box() { return $('#vpPanel'); },
+  get by() { return PANEL_BY || $('#vPalette'); },
+  get dock() { return paletteDock(); },
+  get main() { return panelMain()[PANEL_AT] || panelMain()[0] || $('#vpPanel').querySelector('button'); },
+  shut: () => hidePanel(),
+};
 const part = (p, a, b) => Math.max(0, Math.min(1, (p - a) / (b - a)));
-function pullStart(x, y, at) {
+function pullStart(x, y, at, of = PULL_PANEL) {
   if (LESS_MOTION.matches) return;
-  $('#vpPanel').getAnimations().forEach(a => a.cancel());
-  PULL = { x, y, want: 0, at: 0, seen: [[at, 0]], raf: 0, last: performance.now(), end: null };
+  pullDone();
+  of.box.getAnimations().forEach(a => a.cancel());
+  PULL = { of, x, y, want: 0, at: 0, seen: [[at, 0]], raf: 0, last: performance.now(), end: null };
 }
 function pullTo(x, y) {
-  const dock = paletteDock(), side = dock === 'left' || dock === 'right', dx = x - PULL.x, dy = y - PULL.y, now = performance.now();
+  const dock = PULL.of.dock, side = dock === 'left' || dock === 'right', dx = x - PULL.x, dy = y - PULL.y, now = performance.now();
   PULL.out = { left: dx, right: -dx, top: dy, bottom: -dy }[dock];
   PULL.along = Math.abs(side ? dy : dx);
   PULL.want = part(Math.max(PULL.out - 4, (PULL.along - 8) * 1.5), 0, 54);
@@ -2605,7 +2616,7 @@ function pullGo() {
     const d = PULL.want - PULL.at;
     PULL.at = Math.abs(d) < 0.01 ? PULL.want : PULL.at + d * (1 - Math.exp(-Math.max(8, now - PULL.last) / (PULL.end === null ? 22 : 45)));
     PULL.last = now;
-    if (PULL.at === PULL.want && PULL.end !== null) { if (PULL.end) pullDone(); else hidePanel(); return; }
+    if (PULL.at === PULL.want && PULL.end !== null) { if (PULL.end) pullDone(); else PULL.of.shut(); return; }
     pullDraw();
     if (PULL.at !== PULL.want) PULL.raf = requestAnimationFrame(step);
   };
@@ -2613,7 +2624,7 @@ function pullGo() {
   PULL.raf = requestAnimationFrame(step);
 }
 function pullClear() {
-  const box = $('#vpPanel');
+  const box = PULL ? PULL.of.box : $('#vpPanel');
   box.classList.remove('pulling', 'most');
   (PULL && PULL.items || []).forEach(({ el }) => ['transform', 'transformOrigin', 'opacity'].forEach(k => { el.style[k] = ''; }));
 }
@@ -2626,8 +2637,8 @@ function pullDone() {
 // (Where each one is, and the tool: from the middle of the chosen one.)
 function pullMeasure() {
   pullClear();
-  const box = $('#vpPanel'), B = box.getBoundingClientRect(), T = (PANEL_BY || $('#vPalette')).getBoundingClientRect();
-  const main = panelMain()[PANEL_AT] || panelMain()[0] || box.querySelector('button'), m = main.getBoundingClientRect(), named = main.classList.contains('named');
+  const box = PULL.of.box, B = box.getBoundingClientRect(), T = PULL.of.by.getBoundingClientRect();
+  const main = PULL.of.main, m = main.getBoundingClientRect(), named = main.classList.contains('named');
   const x = m.left - B.left + (named ? 17 : m.width / 2), y = m.top - B.top + m.height / 2, half = m.height / 2 + 4;
   const far = Math.max(x, B.width - x, y, B.height - y);
   Object.assign(PULL, { main, cx: x, cy: y, half, far, w: B.width, h: B.height, tx: T.left + T.width / 2 - B.left - x, ty: T.top + T.height / 2 - B.top - y, name: named ? 17 : 0 });
@@ -2637,7 +2648,7 @@ function pullMeasure() {
   });
 }
 function pullDraw() {
-  const box = $('#vpPanel'), p = PULL.at;
+  const box = PULL.of.box, p = PULL.at;
   if (!PULL.items || !PULL.main.isConnected) pullMeasure();
   if (p >= 1) { pullClear(); return; }
   box.classList.add('pulling');
@@ -4196,7 +4207,8 @@ const pencilRecent = () => Date.now() - store.get('pencilAt', Date.now()) < 3 * 
   $('#viewer').addEventListener('pointerdown', ev => { if (ev.pointerType === 'pen') pencilOn(); }, { capture: true, passive: true });
   sc.addEventListener('pointerdown', ev => {
     if (ev.pointerType === 'pen') pencilOn(ev);
-    else if (ev.pointerType === 'touch' && V.pencil && V.tool !== 'read') ev.stopPropagation();
+    // (Not on a mark's toolbar: a finger holds or pulls its colours out too.)
+    else if (ev.pointerType === 'touch' && V.pencil && V.tool !== 'read' && !(ev.target.closest && ev.target.closest('.editToolbar'))) ev.stopPropagation();
   }, { capture: true });
 })();
 // Stops the Pencil from scrolling while a tool is on. It's attached only
@@ -6129,11 +6141,11 @@ function hlNameHover(g, hex, sw) {
 document.addEventListener('pointerdown', () => hlSwTip(null), true);
 document.addEventListener('keydown', () => { if ($('#hlSwTip') && !$('#hlSwTip').hidden) hlSwTip(null); }, true);
 document.addEventListener('scroll', () => { if ($('#hlSwTip') && !$('#hlSwTip').hidden) hlSwTip(null); }, true);
-// A mark's toolbar shows the one colour it has, as a button: pressed, all of
-// them in the toolbar's place (and a drawing's thicknesses, or a text box's
-// sizes), and back once one's chosen; or held, slid to one and let go, as on
-// the markup toolbar. Style, or Colour where that's all it changes (or the
-// name you gave a highlight's colour).
+// A mark's toolbar shows the one colour it has, as a button: Style, or Colour
+// where that's all it changes (or the name you gave a highlight's colour).
+// Pressed, or pulled, its colours come out of it beside the toolbar, away
+// from the words, as the markup toolbar's do (pullStart), with a drawing's
+// thicknesses or a text box's sizes; or held, slid to one and let go.
 function colourList(tb) {
   if (tb.querySelector('.ll-sws')) return;
   const pickers = [...tb.querySelectorAll('input.basicColorPicker, .colorPicker')];
@@ -6165,18 +6177,48 @@ function colourList(tb) {
   };
   b.innerHTML = '<i class="ll-dot"></i><span></span>';
   say(now);
-  (tb.querySelector('.buttons') || first.parentElement).prepend(b, g);
+  (tb.querySelector('.buttons') || first.parentElement).prepend(b);
+  tb.append(g);
   g.dataset.now = now;
   const ring = () => {
     const at = sizes.length ? +((ed.propertiesToUpdate.find(x => x[0] === sizeP) || [])[1]) : 0;
     g.querySelectorAll('[data-size]').forEach(x => x.setAttribute('aria-pressed', String(Math.abs(x.dataset.size - at) < 0.3)));
   };
-  const open = on => {
+  // Beside the toolbar, away from the mark: under it, or over it where the
+  // toolbar's above; the other side where there's no room. Its own colour is
+  // level with the button, as far as the window lets it.
+  const main = () => g.querySelector('[data-color][aria-pressed="true"]') || g.firstElementChild;
+  const of = { box: g, by: b, dock: 'top', get main() { return main(); }, shut: () => open(false) };
+  const place = () => {
+    g.style.left = g.style.top = '0px';
+    const T = tb.getBoundingClientRect(), G = g.getBoundingClientRect(), B = b.getBoundingClientRect(), M = main().getBoundingClientRect(), k = T.width / (tb.offsetWidth || T.width) || 1;
+    const D = div.getBoundingClientRect(), at = tb.llTap && tb.llTap.y != null ? tb.llTap.y : D.top + D.height / 2, gap = 8;
+    const peek = $('#vPeek'), pr = peek && !peek.hidden ? peek.getBoundingClientRect() : null, floor = Math.min(window.innerHeight, pr && pr.height ? pr.top : Infinity) - 8;
+    const under = T.bottom + gap + G.height <= floor, over = T.top - gap - G.height >= barsNow() + 8;
+    const down = T.top + T.height / 2 >= at ? under || !over : !over && under;
+    of.dock = down ? 'top' : 'bottom';
+    const [lo, hi] = barSpan({ width: G.width, top: down ? T.bottom + gap : T.top - gap - G.height, bottom: down ? T.bottom + gap + G.height : T.top - gap });
+    const left = Math.max(lo, Math.min(hi - G.width, B.left + B.width / 2 - (M.left + M.width / 2 - G.left)));
+    g.style.left = (left - G.left) / k + 'px';
+    g.style.top = ((down ? T.bottom + gap : T.top - gap - G.height) - G.top) / k + 'px';
+  };
+  // (by: pulled out by a finger, which says how far; or else on its own.)
+  let shutting = 0;
+  const open = (on, by) => {
+    clearTimeout(shutting);
+    const was = tb.classList.contains('ll-picking');
+    if (PULL && PULL.of === of) pullDone();
     if (on) ring();
     tb.classList.toggle('ll-picking', on);
     b.setAttribute('aria-expanded', String(on));
-    refitBar(tb);
+    if (!on) { g.querySelectorAll('.over').forEach(o => o.classList.remove('over')); if (hl) hlSwTip(null); return; }
+    place();
+    if (was && !by) return;
+    pullStart(by ? by.x : 0, by ? by.y : 0, by ? by.at : 0, of);
+    if (PULL && !by) { PULL.end = PULL.want = 1; pullGo(); }
   };
+  // (Seen chosen, for an instant.)
+  const shutSoon = () => { clearTimeout(shutting); if (LESS_MOTION.matches) open(false); else shutting = setTimeout(() => open(false), 180); };
   if (hl) {
     g.addEventListener('pointerover', ev => { if (ev.pointerType === 'touch') return; const o = ev.target.closest('[data-color]'); hlNameHover(g, o ? o.dataset.color : null, o); });
     g.addEventListener('pointerleave', () => hlNameHover(g, null));
@@ -6186,25 +6228,57 @@ function colourList(tb) {
   b.addEventListener('click', ev => {
     ev.stopPropagation();
     if (Date.now() - heldAt < 700) return;
-    open(true);
+    open(!tb.classList.contains('ll-picking'));
     // (From the keyboard: on to the colours.)
-    if (!ev.detail) { const o = g.querySelector('[aria-pressed="true"]') || g.firstElementChild; o.focus(); }
+    if (!ev.detail && tb.classList.contains('ll-picking')) main().focus();
   });
+  // (Anything else on the toolbar pressed: put away. Not by the click that
+  // ends a pull.)
+  tb.addEventListener('click', ev => { if (Date.now() - heldAt >= 700 && g.isConnected && tb.classList.contains('ll-picking') && !g.contains(ev.target) && !b.contains(ev.target)) open(false); });
+  // Held, or pulled out at once: then slid to one and let go. As on the
+  // markup toolbar (slideEnd): along the button, by how far, or what's under
+  // the finger; pulled out quickly and let go, they stay.
   b.addEventListener('pointerdown', ev => {
     if (ev.button > 0) return;
-    let held = false, slid = false, over = null;
+    const x0 = ev.clientX, y0 = ev.clientY, t0 = performance.now();
+    let held = false, pulled = 0, slid = false, over = null, dead = false;
     const t = setTimeout(() => { held = true; heldAt = Date.now(); open(true); }, 320);
-    const mv = e => {
-      if (e.pointerId !== ev.pointerId || !held) return;
-      e.preventDefault();
-      slid = slid || Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) > 8;
-      const el = document.elementFromPoint(e.clientX, e.clientY), o = slid && el && el.closest('.ll-sws button');
-      const n = o && g.contains(o) ? o : null;
+    const mine = () => (PULL && PULL.of === of && PULL.end === null ? PULL : null);
+    const under = e => {
+      const el = document.elementFromPoint(e.clientX, e.clientY), o = el && g.contains(el) && el.closest('button');
+      if (o) return o;
+      const G = g.getBoundingClientRect(), list = [...g.querySelectorAll('[data-color]')];
+      if (!(of.dock === 'top' ? e.clientY < G.top : e.clientY > G.bottom) || list.length < 2) return null;
+      const step = list[1].offsetLeft - list[0].offsetLeft;
+      return list[Math.max(0, Math.min(list.length - 1, list.indexOf(main()) + Math.round((e.clientX - x0) / step)))];
+    };
+    const show = n => {
       if (n === over) return;
       if (over) over.classList.remove('over');
       over = n;
       if (over) over.classList.add('over');
       if (hl) hlSwTip(over);
+    };
+    const mv = e => {
+      if (e.pointerId !== ev.pointerId || dead) return;
+      const dx = e.clientX - x0, dy = e.clientY - y0, far = Math.hypot(dx, dy);
+      if (!held) {
+        if (far <= 10) return;
+        clearTimeout(t);
+        // (Which way they come out is known once they're placed.)
+        const was = tb.classList.contains('ll-picking');
+        if (!was) { tb.classList.add('ll-picking'); place(); tb.classList.remove('ll-picking'); }
+        const out = of.dock === 'top' ? dy : -dy, along = Math.abs(dx);
+        if (was || !(out >= along || (out > -along * 0.8 && performance.now() - t0 > 120))) { dead = true; return; }
+        held = true; pulled = performance.now(); heldAt = Date.now();
+        open(true, { x: x0, y: y0, at: t0 });
+      }
+      e.preventDefault();
+      slid = slid || far > 10;
+      if (!slid) return;
+      const p = mine();
+      if (p) pullTo(e.clientX, e.clientY);
+      show(p && p.want < 0.5 ? null : under(e));
     };
     const up = e => {
       if (e.pointerId !== ev.pointerId) return;
@@ -6212,16 +6286,24 @@ function colourList(tb) {
       ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.removeEventListener(n, i ? up : mv, true));
       if (!held) return;
       heldAt = Date.now();
-      if (hl) hlSwTip(null);
-      if (over) { over.classList.remove('over'); if (e.type === 'pointerup') choose(over); }
+      const p = mine(), drop = e.type !== 'pointerup';
+      if (p && !drop) pullTo(e.clientX, e.clientY);
+      const half = p && p.want < 0.5, to = slid && !drop && !half ? under(e) : null, since = pulled ? performance.now() - pulled : 1e4;
+      show(null);
+      if (p) pullEnd();
+      if (!slid || drop || half) return;
+      if (since < 500 && (!to || to === main())) return;
+      if (since < 250 && !(p && to.dataset.color && p.along > p.out * 0.2)) return;
+      if (to) choose(to); else open(false);
     };
     ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.addEventListener(n, i ? up : mv, true));
   });
   pickers.forEach(x => { x.hidden = true; x.style.display = 'none'; });
   const choose = o => {
-    open(false);
+    shutSoon();
     if (o.dataset.size) {
       ed.updateParams(sizeP, +o.dataset.size);
+      ring();
       if (ink) showBar(ed); else refitBar(tb);
       markDrawing();
       return;
@@ -6249,6 +6331,7 @@ function colourList(tb) {
       ed.updateParams(text ? P.FREETEXT_COLOR : P.INK_COLOR, c);
     }
     g.querySelectorAll('[data-color]').forEach(x => x.setAttribute('aria-pressed', String(x === o)));
+    refitBar(tb);
     useColour(kind, c);
     markDrawing();
   };
@@ -6265,7 +6348,7 @@ function refitBar(tb) {
   if (tb.llTap) { tb.llTap.nx = 0; tb.style.translate = tb.llTap.x != null ? '-50% 0' : ''; }
   requestAnimationFrame(() => fitMarkBar(tb));
 }
-// Escape with the colours showing: back to the toolbar.
+// Escape with the colours showing: they go, and the toolbar stays.
 document.addEventListener('keydown', ev => {
   const tb = ev.key === 'Escape' && document.querySelector('#vPages .bar-on > .ll-picking');
   if (!tb) return;
@@ -6273,7 +6356,6 @@ document.addEventListener('keydown', ev => {
   tb.classList.remove('ll-picking');
   const b = tb.querySelector('.ll-style');
   if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); }
-  refitBar(tb);
 }, true);
 // The colour ringed on it, looked at again.
 function barColours() {
@@ -6345,7 +6427,7 @@ function markQuoteButtons(tb) {
   // not after waiting for the page's text.)
   const words = { w: null };
   markWords(div.id).then(w => { words.w = w; }, () => {});
-  make('ll-mq-quote', 'Quote: copy the words as a quotation, with the citation', QUOTE_SVG, 'Quote', row.querySelector('.ll-sws + *') || row.firstElementChild).addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, 'copy', words.w); });
+  make('ll-mq-quote', 'Quote: copy the words as a quotation, with the citation', QUOTE_SVG, 'Quote', row.querySelector('.ll-style + *') || row.firstElementChild).addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, 'copy', words.w); });
   if (gs && V.entry && notesEntry()) make('ll-mq-note', toNotesWord() + ', as a quotation with its page', rpShown() ? REPORT_SVG : NOTE_SVG, rpShown() ? 'Report' : 'Notes').addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, 'notes', words.w); });
   if (gs && V.entry && notesEntry() && rpShown()) make('ll-mq-mine', 'Add to your own notes on this draft, not the report', NOTE_SVG, 'My notes').addEventListener('click', ev => { ev.stopPropagation(); markQuote(div.id, 'mine', words.w); });
   // (A draft's highlight quoted in its report: to that point, in place of
@@ -6857,6 +6939,20 @@ function barUnder(tb, div) {
   requestAnimationFrame(() => fitMarkBar(tb));
   return true;
 }
+// How far left and right a mark's toolbar (or its colours) may go: beside the
+// sidebars, which would cover it, and beside the markup toolbar, docked at a
+// side, where they're level; as far as there's room.
+function barSpan(b) {
+  let lo = 8, hi = window.innerWidth - 8;
+  const v = $('#viewer'), keep = (l, h) => { if (h - l >= b.width) { lo = l; hi = h; } };
+  if (v.classList.contains('side-open')) keep(Math.max(lo, $('#vSide').getBoundingClientRect().right + 8), hi);
+  if (v.classList.contains('fside-open')) keep(lo, Math.min(hi, $('#vFSide').getBoundingClientRect().left - 8));
+  const pal = $('#vPalette'), p = pal.getBoundingClientRect();
+  if (!pal.hidden && /left|right/.test(pal.dataset.dock || '') && p.top < b.bottom && p.bottom > b.top) {
+    if (pal.dataset.dock === 'left') keep(Math.max(lo, p.right + 8), hi); else keep(lo, Math.min(hi, p.left - 8));
+  }
+  return [lo, hi];
+}
 // While a picked mark is dragged or sized, its toolbar's away (at the page's
 // edge it pushed the page over), and then placed by where it was let go.
 (() => {
@@ -6903,16 +6999,7 @@ function fitMarkBar(tb) {
   if (!b.width) return;
   const r = div.getBoundingClientRect(), k = r.width / (div.offsetWidth || r.width) || 1;
   const at = tb.llTap || (tb.llTap = { x: null, y: null, nx: 0 });
-  // (Beside the sidebars, which would cover it, and beside the markup
-  // toolbar, docked at a side, where they're level; as far as there's room.)
-  let lo = 8, hi = window.innerWidth - 8;
-  const v = $('#viewer'), keep = (l, h) => { if (h - l >= b.width) { lo = l; hi = h; } };
-  if (v.classList.contains('side-open')) keep(Math.max(lo, $('#vSide').getBoundingClientRect().right + 8), hi);
-  if (v.classList.contains('fside-open')) keep(lo, Math.min(hi, $('#vFSide').getBoundingClientRect().left - 8));
-  const pal = $('#vPalette'), p = pal.getBoundingClientRect();
-  if (!pal.hidden && /left|right/.test(pal.dataset.dock || '') && p.top < b.bottom && p.bottom > b.top) {
-    if (pal.dataset.dock === 'left') keep(Math.max(lo, p.right + 8), hi); else keep(lo, Math.min(hi, p.left - 8));
-  }
+  const [lo, hi] = barSpan(b);
   const dx = b.left < lo || b.width > hi - lo ? lo - b.left : b.right > hi ? hi - b.right : 0;
   if (Math.abs(dx) >= 1) {
     at.nx += dx / k;

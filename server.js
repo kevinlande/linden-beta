@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-30.07';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-30.08';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -92,6 +92,9 @@
         const w = waiters; waiters = [];
         w.forEach(f => f(token.value));
         if (!email) whoAmI();
+        // (What gave up waiting for it: tried again now, as app/start.js's look
+        // for changes.)
+        window.dispatchEvent(new CustomEvent('liblande-signed-in'));
       },
       error_callback: err => {
         asking = false;
@@ -162,7 +165,9 @@
   function onTap(ev) {
     if (asking || !online() || !access || isDropbox()) return;
     const onPage = ev.target && ev.target.closest && ev.target.closest('#vPages, #vPeekPages');
-    if (waiters.length || (!onPage && token && age() > RENEW_AFTER)) ask();
+    // (Nothing waiting any more, but still not signed in: the bar's still up,
+    // asking for a tap anywhere.)
+    if (waiters.length || (!onPage && (token ? age() > RENEW_AFTER : window.LIBLANDE_SIGNIN_WAIT))) ask();
   }
   document.addEventListener('click', onTap, true);
   document.addEventListener('keydown', onTap, true);
@@ -658,7 +663,8 @@
     if (!r.ok) {
       let msg = '';
       try { msg = (await r.json()).error.message; } catch (e) { /* none */ }
-      const err = new Error('Google Drive answered ' + r.status + (msg ? ': ' + msg : ''));
+      // (Google's own words for a 401 are for programmers.)
+      const err = new Error(r.status === 401 ? 'Your sign-in to Google has run out. ' + TAP_RECONNECT() + '.' : 'Google Drive answered ' + r.status + (msg ? ': ' + msg : ''));
       err.status = r.status;
       throw err;
     }

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-30.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/start.js'] = '2026-12-30.08';
 // On GitHub Pages, every part of the app must be from the same version: a
 // part kept from an older one (the offline copy, served when the network
 // was slow) lacks what this page needs. Then the kept copies go, and the
@@ -991,6 +991,11 @@ if (RELOADING) {
       const known = window.liblandeKnownLists && window.liblandeKnownLists();
       if (known && known.reading && known.at) setReading(Object.assign({}, known.reading, { staleAt: known.at }));
     }
+    await look();
+  })().then(looked).catch(notLooked);
+
+  // What's in Drive now: your settings, and the library if it's newer.
+  async function look() {
     stage(gs ? 'Checking ' + STORE_NAME() : 'Loading');
     statusReq = callServer('getStatus');
     statusReq.catch(() => { statusReq = null; });
@@ -1052,10 +1057,18 @@ if (RELOADING) {
       await show(lib, false);
       cache.put(lib);
     }
-  })().then(seedReading).then(() => { setTimeout(uploadKept, 3000); fetchAheadSoon(20000); refreshSaved(); offerAddPapers(); zotAutoSoon(8000); setTimeout(pdfGo, 2500); }).catch(err => {
-    if (ENTRIES.length) toast('Couldn\u2019t check for updates: ' + errText(err), 5000);
+  }
+  async function looked() {
+    await seedReading();
+    setTimeout(uploadKept, 3000); fetchAheadSoon(20000); refreshSaved(); offerAddPapers(); zotAutoSoon(8000); setTimeout(pdfGo, 2500);
+  }
+  // (The sign-in run out, with the library shown: the bar at the top says so,
+  // and it looks again once you're signed in.)
+  function notLooked(err) {
+    if (ENTRIES.length && err && err.status === 401) window.addEventListener('liblande-signed-in', () => { look().then(looked).catch(notLooked); }, { once: true });
+    else if (ENTRIES.length) toast('Couldn\u2019t check for updates: ' + errText(err), 5000);
     else showError(err);
-  });
+  }
 
   // Refresh: look at the .bib now (rebuilding the library if it changed),
   // then load the library if it's newer than the copy on this page.

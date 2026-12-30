@@ -2970,8 +2970,8 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .vp-panel.col .vpp-edit { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 9px; font: 12.5px var(--ui); white-space: nowrap; }
 /* Pulled out of its tool (pullDraw): what's behind them opens from the
    chosen one, so it's drawn apart from the panel till it's all out. */
-.vp-panel.pulling { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-.vp-panel.pulling::before { content: ''; position: absolute; z-index: -1; top: calc(var(--pt) - 1px); right: calc(var(--pr) - 1px); bottom: calc(var(--pb) - 1px); left: calc(var(--pl) - 1px); opacity: var(--po); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+:is(.vp-panel, .ll-sws).pulling { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:is(.vp-panel, .ll-sws).pulling::before { content: ''; position: absolute; z-index: -1; top: calc(var(--pt) - 1px); right: calc(var(--pr) - 1px); bottom: calc(var(--pb) - 1px); left: calc(var(--pl) - 1px); opacity: var(--po); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
 :root[data-glass] .vp-panel.pulling::before { border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow); }
 .vp-panel.pulling:not(.most) > * + * { border-top-color: transparent; }
 .vp-panel.pulling:not(.most) .vp-sw.named.on { background: none; }
@@ -3078,12 +3078,13 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 #vPages .annotationEditorLayer > .freeTextEditor .editToolbar .buttons > button.deleteButton::after { display: none; }
 #vPages .editToolbar .buttons > button.deleteButton svg { color: var(--muted); }
 @media (hover: hover) { #vPages .editToolbar .buttons > button.deleteButton:hover svg { color: var(--warn); } }
-/* Its colour, as a button; pressed, the colours and sizes in its place. */
+/* Its colour, as a button; its colours and sizes come out of it, beside the
+   toolbar (colourList). */
 #vPages .editToolbar .ll-style { touch-action: none; -webkit-touch-callout: none; }
 #vPages .editToolbar .ll-dot { width: 18px; height: 18px; margin: -1px 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent); pointer-events: none; }
-#vPages .editToolbar .buttons > .ll-sws, #vPages .editToolbar .buttons > .ll-sws:hover { display: none; align-items: center; gap: 0; width: auto; height: auto; padding: 0; border: 0; border-radius: 0; background: none; }
-#vPages .editToolbar.ll-picking .buttons > .ll-sws { display: inline-flex; max-width: calc(100vw - 24px); }
-#vPages .editToolbar.ll-picking .buttons > button.has-icon { display: none; }
+#vPages .editToolbar > .ll-sws { display: none; position: absolute; z-index: 2; align-items: center; width: max-content; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+#vPages .editToolbar.ll-picking > .ll-sws { display: flex; }
+#vPages .editToolbar.ll-picking .buttons > button.ll-style { background: var(--accent-soft); }
 .editToolbar .ll-sws button { flex: 0 1 38px; height: 42px; border-radius: 11px; color: var(--text); }
 .editToolbar .ll-sws button.over { background: var(--accent-soft); }
 .editToolbar .ll-sws button.over::before { transform: scale(1.2); }
