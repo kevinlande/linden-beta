@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.10';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-29.11';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -2453,14 +2453,15 @@ function palStart() {
 // one is kept, so it stays where it is as others are chosen.)
 let PANEL_AT = 0, PANEL_BY = null;
 const panelMain = () => { const box = $('#vpPanel'), c = [...box.querySelectorAll('[data-color]')]; return c.length ? c : [...box.querySelectorAll('[data-ersize]')]; };
-function openPanel(by) {
+// (still: open already, and only drawn again.)
+function openPanel(by, still) {
   const box = $('#vpPanel');
   if (!hasOptions(V.tool) || $('#vPalette').hidden || !box.hidden) return;
   box.hidden = false;
   PANEL_AT = -1;
   PANEL_BY = by || $('#vPalette [data-tool][aria-pressed="true"]');
   optionsShow();
-  if (!LESS_MOTION.matches) box.animate([{ opacity: 0, transform: 'scale(.25)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, 1.2, .4, 1)' });
+  if (!still && !LESS_MOTION.matches) box.animate([{ opacity: 0, transform: 'scale(.25)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, 1.2, .4, 1)' });
 }
 function panelHTML(t, pencil, col) {
   // (A row has the chosen colour's name under it; a column, at the sides, the
@@ -2805,7 +2806,7 @@ function chooseOption(el) {
     if (V.ui) V.ui.unselectAll();
   }
   const kd = el.closest('[data-kind]');
-  if (kd) { if (kd.getAttribute('aria-pressed') !== 'true') { setKind(kd.dataset.kind); openPanel(PANEL_BY); } }
+  if (kd) { if (kd.getAttribute('aria-pressed') !== 'true') { setKind(kd.dataset.kind); openPanel(PANEL_BY, true); } }
   const c = el.closest('[data-color]');
   if (c) {
     const v = c.dataset.color;
