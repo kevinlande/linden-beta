@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-30.03';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -3565,8 +3565,9 @@ function prsSaved() {
 }
 // A saved PDF's drawings with pressures given their outline as their
 // look, and their pressures (/LLP). Any other PDF comes back as it was.
-async function prsBake(bytes) {
-  const want = prsSaved();
+// (want: from prsSaved; the copy kept on this device has it beside its
+// marks, and is given it as it's used: see JOURNAL.)
+async function prsBake(bytes, want = prsSaved()) {
   if (!want.length) return bytes;
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFNumber } = await loadPdfLib();
   let pdf;
@@ -3652,6 +3653,9 @@ function prsHook(doc) {
   if (!P || P._llPrs || typeof P.saveDocument !== 'function') return;
   const orig = P.saveDocument;
   P.saveDocument = async function (...a) { return prsBake(await orig.apply(this, a)); };
+  // (As PDF.js writes it, the marks added at the end, and the pressures to
+  // go with it: what's kept on this device every few seconds.)
+  P.llSaveApart = async function () { const press = prsSaved(); return { bytes: await orig.call(this), press }; };
   P._llPrs = true;
 }
 /* ---- hold to straighten */

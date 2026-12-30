@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-30.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/save.js'] = '2026-12-30.03';
 /* ---- saving markup */
 // A new mark isn't in the PDF's annotations until PDF.js commits it (on a
 // change of tool), so anything done with a tool counts as possibly
@@ -286,7 +286,7 @@ async function keptBookmarks(j) {
 function leftUpload(file, title, pages) {
   const id = file.id;
   const up = (async () => {
-    const j = await JOURNAL.load(id);
+    const j = await JOURNAL.load(id, true);
     if (!j || !j.bytes || !j.base) throw new Error('the copy on this device couldn\u2019t be read');
     // (Not said: asked once more, then left on this device, rather than
     // sent over a version that may be newer.)
@@ -351,7 +351,7 @@ async function uploadKept(back) {
         else if ((await saveMarkup(false, true, true)) === true) done++;
         continue;
       }
-      const j = await JOURNAL.load(id).catch(() => null);
+      const j = await JOURNAL.load(id, true).catch(() => null);
       if (!j || !j.bytes || !j.base) continue;
       const file = { id };
       const md5 = await pdfMd5(file).catch(() => null);
@@ -666,7 +666,16 @@ const JOURNAL = {
     return done;
   },
   // The changes as a whole file, put back together if kept in two parts.
-  async load(id) {
+  // (With the pen's pressures written in. If they can't be, for an upload
+  // it's an error, and it waits here; to open it, the lines without them.)
+  async load(id, toSend) {
+    const j = await this.whole(id);
+    if (!j || !j.press || !j.press.length) return j;
+    try { j.bytes = await prsBake(j.bytes, j.press); }
+    catch (err) { if (toSend) throw err; console.warn('The pen\u2019s pressures:', err); }
+    return j;
+  },
+  async whole(id) {
     const j = await this.get(id);
     if (!j) return null;
     if (j.bytes) return Object.assign({}, j, { bytes: new Uint8Array(j.bytes) });
@@ -709,16 +718,18 @@ async function localSave() {
   try {
     // PDF.js counts making a copy as saving; here it isn't (see onResetModified).
     LOCAL.making = true;
-    let bytes;
-    try { bytes = await doc.saveDocument(); } finally { LOCAL.making = false; }
+    let bytes, press = [];
+    try { if (doc.llSaveApart) ({ bytes, press } = await doc.llSaveApart()); else bytes = await doc.saveDocument(); } finally { LOCAL.making = false; }
     // Uploaded meanwhile (or the paper closed): nothing to keep.
     if (doc !== V.doc || V.md5 !== base || !(V.dirty || V.bmDirty)) return;
     // PDF.js adds the marks to the end of the file as opened: only that
     // part is kept each time (a few KB), with the file as opened kept once
     // alongside. (If it rewrote the file instead, the whole of it.)
     const appended = open && bytes.length > open.length && samePrefix(bytes, open);
+    // (The pen's pressures beside them: written in, they rewrite the whole
+    // file, each time.)
     const at = Date.now(), withOpen = appended && LOCAL.openKept !== doc;
-    const entry = appended ? { base, tail: bytes.slice(open.length), bm, bmSame, at } : { base, bytes, bm, bmSame, at };
+    const entry = appended ? { base, tail: bytes.slice(open.length), bm, bmSame, press, at } : { base, bytes, bm, bmSame, press, at };
     await JOURNAL.run('readwrite', st => {
       if (withOpen) st.put({ bytes: open }, 'open:' + file.id);
       else if (!appended) st.delete('open:' + file.id);

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-30.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-30.03';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -563,11 +563,24 @@ function ccNotes() {
   const doc = V.doc;
   if (!doc) return null;
   if (CC.ni && CC.ni.doc === doc) return CC.ni.ready ? CC.ni : null;
+  // (Reading every page is work: not begun for a pointer just passing, but
+  // once it rests; a tap begins it at once.)
+  const since = Date.now() - (CC.moved || 0);
+  if (since < 250) {
+    clearTimeout(CC.niT);
+    CC.niT = setTimeout(() => { if (V.doc === doc && !$('#viewer').hidden) ccNotes(); }, 260);
+    return null;
+  }
   const ni = CC.ni = { doc, ready: false, notes: [], works: [] };
   (async () => {
     let last = 0, inEnd = false;
     const pages = [], sizes = new Map();
     for (let n = 1; n <= doc.numPages && CC.ni === ni; n++) {
+      // (A page at a time, letting go in between; not while Linden Beta's out of
+      // sight, or a mark's being made.)
+      await new Promise(r => setTimeout(r, 0));
+      while (CC.ni === ni && V.doc === doc && (document.hidden || AUTO.down)) await new Promise(r => setTimeout(r, 300));
+      if (V.doc !== doc) { if (CC.ni === ni) CC.ni = null; return; }
       let tc, view;
       try { const pg = await doc.getPage(n); tc = await pg.getTextContent(); view = pg.view; } catch (err) { continue; }
       const H = view ? view[3] - view[1] : 792, Wd = view ? view[2] - view[0] : 612;
@@ -738,10 +751,11 @@ function ccNoteWork(part, page, num) {
 // raised, or against the word before ("represents.5"), that are a note on
 // this page (or an endnote). Its card has the works the note cites.
 function ccNoteNumAt(hit) {
-  const ni = ccNotes();
-  if (!ni || !ni.notes.length) return null;
+  // (Only for a digit: the paper's notes aren't read for any word passed.)
   const d = hit.node.data, o = hit.off;
   if (!/\d/.test(d[o] || '')) return null;
+  const ni = ccNotes();
+  if (!ni || !ni.notes.length) return null;
   let a = o, b = o + 1;
   while (a > 0 && /\d/.test(d[a - 1])) a--;
   while (b < d.length && /\d/.test(d[b])) b++;
@@ -1636,14 +1650,14 @@ function ccWant(t, x, y) {
 }
 $('#vScroll').addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch' || ev.buttons) return;
-  CC.px = ev.clientX; CC.py = ev.clientY;
+  CC.px = ev.clientX; CC.py = ev.clientY; CC.moved = Date.now();
   if (!CC.raf) CC.raf = requestAnimationFrame(ccMove);
 }, { passive: true });
 // The split screen: the same, hovered or tapped (any tool: nothing's
 // marked there); scrolled, the card's put away.
 $('#vPeekBody').addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch' || ev.buttons) return;
-  CC.px = ev.clientX; CC.py = ev.clientY;
+  CC.px = ev.clientX; CC.py = ev.clientY; CC.moved = Date.now();
   if (!CC.raf) CC.raf = requestAnimationFrame(ccMove);
 }, { passive: true });
 $('#vPeekBody').addEventListener('scroll', () => { if (CC.el) ccClose(); }, { passive: true });
