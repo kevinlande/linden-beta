@@ -1923,8 +1923,13 @@ details.d-sec[open] summary { margin-bottom: 8px; }
    pages of, but nothing moves from library to reader.) */
 .viewer.start #vSideBtn { opacity: .35; pointer-events: none; }
 .viewer.start .v-title { color: var(--muted); }
+/* (Always at the right end of the paper tabs, however many: the count of
+   those out of sight stands beside it, not over it.) */
 .v-newtab { flex: none; }
-@media (pointer: coarse) { .v-tabs-wrap .v-newtab { position: relative; } .v-tabs-wrap .v-newtab::after { content: ""; position: absolute; inset: -8px -12px -8px -4px; } }
+.v-tabs-wrap { --newtab: calc(40px + env(safe-area-inset-right, 0px)); }
+.v-tabs-wrap .v-newtab { position: relative; width: 32px; height: 32px; margin: 0 calc(4px + env(safe-area-inset-right, 0px)) 0 4px; }
+.v-tabs-wrap .v-tabs-more.right { right: var(--newtab); padding-right: 4px; }
+@media (pointer: coarse) { .v-tabs-wrap .v-newtab::after { content: ""; position: absolute; inset: -6px; } }
 .v-start { position: absolute; inset: 0; overflow-y: auto; padding: 28px 28px 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; align-content: start; background: var(--bg); }
 .v-start[hidden] { display: none; }
 @media (max-width: 899px) { .v-start { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 18px; } }
@@ -1951,7 +1956,11 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .viewer.tabs-in-bar .v-title-wrap { display: none; }
 .viewer.tabs-in-bar .v-tabs.single, .viewer.tabs-in-bar .v-tabs:empty { display: flex; }
 .viewer.tabs-in-bar .v-tabs-wrap { display: flex; align-items: center; }
-.viewer.tabs-in-bar .v-tabs { flex: 0 1 auto; min-width: 0; }
+.viewer.tabs-in-bar .v-tabs { flex: 1 1 0; min-width: 0; }
+/* (A line after the +: it's the tabs', not one of the tools beside it.) */
+.viewer.tabs-in-bar .v-tabs-wrap { --newtab: 46px; }
+.viewer.tabs-in-bar .v-tabs-wrap .v-newtab { margin: 0 10px 0 4px; }
+.viewer.tabs-in-bar:not(.start) .v-tabs-wrap::after { content: ""; position: absolute; right: 2px; top: 50%; width: 1px; height: 18px; margin-top: -9px; background: var(--line); }
 .viewer.tabs-in-bar .v-tabs-more { bottom: 0; }
 :root[data-glass] .viewer.tabs-in-bar .v-tabs { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* (An iPad upright: the tab row always, its + at the end; the bar without
@@ -1964,8 +1973,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 :root[data-glass] .viewer.tabs-row .v-tabs-wrap { background: linear-gradient(to bottom, color-mix(in srgb, var(--panel) 80%, transparent), color-mix(in srgb, var(--panel) 55%, transparent));
   -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); border-bottom-color: var(--glass-edge); }
 :root[data-glass] .viewer.tabs-row .v-tabs { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.viewer.tabs-row .v-tabs, .viewer.tabs-row .v-tabs.single, .viewer.tabs-row .v-tabs:empty { display: flex; flex: 0 1 auto; min-width: 0; border-bottom: 0; }
-.viewer.tabs-row .v-tabs-wrap .v-newtab { margin: 0 6px 0 2px; height: 28px; width: 28px; }
+.viewer.tabs-row .v-tabs, .viewer.tabs-row .v-tabs.single, .viewer.tabs-row .v-tabs:empty { display: flex; flex: 1 1 0; min-width: 0; padding-right: 0; border-bottom: 0; }
 .v-title { flex: 0 1 auto; min-width: 0; font: 600 14.5px/1.3 var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v-title-x { flex: none; width: 28px; height: 28px; opacity: .7; }
 .v-title-x .i { width: 14px; height: 14px; }
