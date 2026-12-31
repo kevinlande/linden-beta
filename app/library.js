@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-31.04';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-31.05';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -912,10 +912,9 @@ function syncReaderRL() {
   const L = $('#vRLList');
   // (Made once and then only changed: what's pressed stays, with its focus.)
   if (!L.firstChild) {
-    L.innerHTML = '<p class="vrl-cap"></p><div class="vrl-row"><div class="seg vrl-seg" role="radiogroup" aria-label="Reading list">' + btn('next', 'next', 'Up next', ' role="radio"') + btn('later', 'later', 'Later', ' role="radio"') + '</div>' + btn('remove', 'minus', 'Take off', ' title="Take it off the reading list"') + '</div>' +
-      '<div class="vrl-stars" role="group" aria-label="Rating">' + [1, 2, 3, 4, 5].map(i => `<button type="button" data-vstar="${i}" aria-label="${i} star${i > 1 ? 's' : ''}"></button>`).join('') + '</div><div class="vrl-acts"></div>';
+    L.innerHTML = '<div class="vrl-row"><div class="seg vrl-seg" role="radiogroup" aria-label="Reading list">' + btn('next', 'next', 'Up next', ' role="radio"') + btn('later', 'later', 'Later', ' role="radio"') + '</div>' + btn('remove', 'minus', 'Take off', ' title="Take it off the reading list"') + '<div class="vrl-acts"></div></div>' +
+      '<div class="vrl-stars" role="group" aria-label="Rating">' + [1, 2, 3, 4, 5].map(i => `<button type="button" data-vstar="${i}" aria-label="${i} star${i > 1 ? 's' : ''}"></button>`).join('') + '</div>';
   }
-  L.querySelector('.vrl-cap').textContent = x ? 'On your reading list' : 'Add to reading list';
   L.querySelector('[data-vrl="remove"]').hidden = !x;
   L.querySelectorAll('.vrl-seg button').forEach(c => c.setAttribute('aria-checked', String(!!x && (x.list === 'next') === (c.dataset.vrl === 'next'))));
   const stars = RL_RATE.key === e.k ? RL_RATE.to : e.rating || 0;
@@ -927,7 +926,7 @@ function syncReaderRL() {
   });
   const key = keyHint('done'), tip = t => ` title="${esc(t + (key ? ' (' + key + ')' : ''))}"${ready ? ' class="suggest"' : ''}`;
   const acts = x ? btn('done', 'check', 'Done', tip('Mark it read, and take it off the list'))
-    : read ? btn('unread', 'circle', 'Mark as unread') : btn('read', 'check', 'Mark as read', tip('Mark as read'));
+    : read ? btn('unread', 'check', 'Have read', ' class="have" aria-pressed="true" title="You\u2019ve read it: press to mark it unread"') : btn('read', 'check', 'Mark as read', tip('Mark as read'));
   const box = L.querySelector('.vrl-acts');
   if (box.vrlHtml !== acts) { box.innerHTML = acts; box.vrlHtml = acts; }
 }
