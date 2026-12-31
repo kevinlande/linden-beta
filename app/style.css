@@ -198,9 +198,15 @@
     border-right-color: var(--glass-edge); }
   :root[data-glass] .app.side-open .scrim { background: rgba(0, 0, 0, .12); }
 }
-:root[data-glass] .listwrap > :is(.rl-list-bar, .colhead) { position: relative; z-index: 2;
+:root[data-glass] .listwrap > :is(.rl-list-bar, .gn-bar, .colhead) { position: relative; z-index: 2;
   background: color-mix(in srgb, var(--panel) 68%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); }
+:root[data-glass] .listwrap > .gn-bar[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-soft) 80%, transparent); }
+@media (hover: hover) { :root[data-glass] .listwrap > .gn-bar[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--side-hover) 80%, transparent); } }
+/* (The sample library's bar: under the floating toolbar's edge, not
+   under it, and over the list.) */
+:root[data-glass] .main > .toolbar + .try-bar { position: relative; z-index: 2; margin-top: var(--tb-h, 0px); }
+:root[data-glass] .main > .toolbar + .try-bar ~ .listwrap { padding-top: 0; }
 :root[data-glass] .list { margin-top: calc(-1 * (var(--tb-h, 0px) + var(--bars-h, 0px))); padding-top: calc(var(--tb-h, 0px) + var(--bars-h, 0px)); }
 :root[data-glass] .pull { top: calc(var(--tb-h, 0px) + var(--bars-h, 0px) + 6px); }
 /* (The pages kept to their own layer, under the bars: in dark pages, a
