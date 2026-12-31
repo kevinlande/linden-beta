@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-31.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2026-12-31.04';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -1417,7 +1417,10 @@ async function ccShow(t, pinned) {
   // (A link: one to the reference list has a card, and one that's a
   // note's number its note.)
   if (t.kind === 'link') {
-    if (!t.where) t.where = await destWhere(t.dest).catch(() => null);
+    if (!t.where) {
+      t.where = await destWhere(t.dest).catch(() => null);
+      Object.assign(t, await destNote(t.dest, t.where, ccLinkNum(t), t.page).catch(() => null));
+    }
     if (my !== CC.seq) return;
     if (!ccIsRef(t.where) && !t.note) {
       t.note = await ccLinkNote(t).catch(() => null);

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-31.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-31.04';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -642,7 +642,7 @@ function pageInView(n) {
 function ensureViewer(lib, VL) {
   if (V.viewer) return;
   const bus = new VL.EventBus();
-  const link = new VL.PDFLinkService({ eventBus: bus, externalLinkTarget: VL.LinkTarget ? VL.LinkTarget.BLANK : 2 });
+  const link = new VL.PDFLinkService({ eventBus: bus, externalLinkTarget: VL.LinkTarget ? VL.LinkTarget.BLANK : 2, ignoreDestinationZoom: true });
   // (The find controller goes to a match's page only when none of it is on
   // screen, and leaves the match itself to revealFindMatch, which scrolls
   // only when it's out of sight: so going from one match to the next, both
@@ -10276,11 +10276,43 @@ async function destWhere(dest) {
   const kind = d[1] && d[1].name, top = kind === 'XYZ' ? d[3] : kind === 'FitH' || kind === 'FitBH' ? d[2] : kind === 'FitR' ? d[5] : null;
   return { page: index + 1, top: typeof top === 'number' ? top : null };
 }
+// A note's link that says only which page (LaTeX's footnotes, some: the whole
+// page, fitted): where the note is, the lowest small line that begins with
+// its number (n), at the foot of the link's own page (from), or on the page
+// named (often wrong: some papers' all say page 1). As it was if not found.
+async function destNote(dest, where, n, from) {
+  if (!where || where.top != null || !n) return { dest, where };
+  return from && await noteSpot(from, n, true) || await noteSpot(where.page, n) || { dest, where };
+}
+async function noteSpot(num, n, foot) {
+  const page = await V.doc.getPage(num), [, y0, , y1] = page.view;
+  const items = (await page.getTextContent()).items.filter(it => it.str && it.str.trim());
+  const size = it => Math.hypot(it.transform[2], it.transform[3]), all = [];
+  items.forEach(it => { for (let i = 0; i < it.str.length; i += 10) all.push(size(it)); });
+  const body = all.sort((a, b) => a - b)[all.length >> 1] || 0;
+  let best = null;
+  items.forEach((it, i) => {
+    const m = /^\s*(\d{1,3})(?!\d)\s*(\S?)/.exec(it.str);
+    if (!m || +m[1] !== n) return;
+    // (Its number alone, raised: the words after it. A page's number has none.)
+    const next = m[2] ? it : items.slice(i + 1, i + 3).find(o => /\p{L}/u.test(o.str) && Math.abs(o.transform[5] - it.transform[5]) < body && o.transform[4] >= it.transform[4] && o.transform[4] - it.transform[4] - (it.width || 0) < body * 2);
+    if (!next || size(next) > body * 0.95 || (foot && next.transform[5] > y0 + (y1 - y0) * 0.55)) return;
+    if (!best || next.transform[5] < best.y) best = { x: it.transform[4], y: next.transform[5], h: size(next) };
+  });
+  if (!best) return null;
+  const top = best.y + best.h * 1.6;
+  return { dest: [num - 1, { name: 'XYZ' }, best.x, top, null], where: { page: num, top } };
+}
 function closeLinkMenu() { const m = $('#linkMenu'); if (m) m.remove(); }
 async function linkChoice(dest, at) {
   closeLinkMenu();
   let where = null;
-  try { where = await destWhere(dest); } catch (err) { /* go there instead */ }
+  try {
+    where = await destWhere(dest);
+    const n = ccLinkNum({ rects: [new DOMRect(at.x - 6, at.y - 8, 12, 16)] });
+    const top = document.elementFromPoint(at.x, at.y), pg = top && top.closest('#vPages .page');
+    ({ dest, where } = await destNote(dest, where, n, pg ? +pg.dataset.pageNumber : 0));
+  } catch (err) { /* go there instead */ }
   if (!where) { pushBack(); V.link.goTo(dest); return; }
   // (A link to the reference list: the work's card, with these two in it;
   // see citecard.js. Otherwise, on a phone, there at once.)
@@ -10313,7 +10345,7 @@ const PEEK = { token: 0, dest: null, viewer: null, link: null, bus: null };
 function peekViewer() {
   if (PEEK.viewer) return PEEK.viewer;
   const VL = V.VL, bus = new VL.EventBus();
-  const link = new VL.PDFLinkService({ eventBus: bus, externalLinkTarget: VL.LinkTarget ? VL.LinkTarget.BLANK : 2 });
+  const link = new VL.PDFLinkService({ eventBus: bus, externalLinkTarget: VL.LinkTarget ? VL.LinkTarget.BLANK : 2, ignoreDestinationZoom: true });
   const viewer = new VL.PDFViewer({
     container: $('#vPeekBody'), viewer: $('#vPeekPages'), eventBus: bus, linkService: link,
     annotationEditorMode: V.lib.AnnotationEditorType.DISABLE,
