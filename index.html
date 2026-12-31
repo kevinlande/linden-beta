@@ -121,6 +121,7 @@ try {
         <button type="button" class="btn" id="smartEdit">Edit&#x2026;</button>
         <button type="button" class="btn" id="smartDel">Delete</button>
       </div>
+      <button type="button" class="gn-bar" id="gnBar" aria-pressed="false" hidden></button>
       <div class="rl-list-bar" id="forthBar" hidden>
         <span class="rl-count"></span>
         <button type="button" class="btn" id="forthCheck">Check for updates&#x2026;</button>
@@ -196,7 +197,7 @@ try {
       <button type="button" class="tb-btn" id="vCmBtn" aria-pressed="false" aria-label="Comments" title="Comments, beside the page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z"/></svg></button>
       <button type="button" class="tb-btn v-notes" id="vNotesBtn" aria-pressed="false" aria-label="Your notes" title="Your notes, beside the paper (&#x2325;N)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/><path d="M8.5 9h7M8.5 12.5h4"/></svg></button>
       <details class="menu" id="vShare"><summary class="tb-btn" aria-label="Share" title="Share a copy to another app"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></summary><div class="menu-list" role="menu"><a role="menuitem" class="mi" id="vDrive" href="#" target="_blank" rel="noopener" data-store-words><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span>Open in Google Drive</span></a></div></details>
-      <details class="menu right" id="vRLMenu" hidden><summary class="tb-btn" id="vRL" aria-label="Reading list" title="Reading list"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg></summary><div class="menu-list" role="menu" id="vRLList"></div></details>
+      <details class="menu right" id="vRLMenu" hidden><summary class="tb-btn" id="vRL" aria-label="Reading list and rating" title="Reading list"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg></summary><div class="menu-list" role="group" aria-label="Reading list and rating" id="vRLList"></div></details>
       <button type="button" class="tb-btn" id="vFindBtn" aria-label="Search this paper" title="Search this paper (&#x2318;F)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></button>
     </div>
   </header>
@@ -548,7 +549,7 @@ try {
     </div>
   </form>
 </div>
-<div class="loading" id="loading"><b>Linden Beta</b><span>Starting up&#x2026;</span><small id="version">Version 2026-12-30.15</small></div>
+<div class="loading" id="loading"><b>Linden Beta</b><span>Starting up&#x2026;</span><small id="version">Version 2026-12-31.01</small></div>
 <script>
 // Show any error that stops the page on the loading screen, including
 // syntax errors in the main script below; once the library is showing, in
@@ -563,7 +564,7 @@ try {
     if (l && !l.hidden) {
       l.innerHTML = '<b>The page hit an error</b><span></span><small></small>';
       l.querySelector('span').textContent = msg;
-      l.querySelector('small').textContent = 'Version 2026-12-30.15';
+      l.querySelector('small').textContent = 'Version 2026-12-31.01';
       return;
     }
     var bar = document.getElementById('errBar');
@@ -576,14 +577,14 @@ try {
       bar.addEventListener('click', function () { bar.remove(); });
       document.body.appendChild(bar);
     }
-    bar.firstChild.textContent = 'Linden Beta hit an error (version 2026-12-30.15): ' + msg;
+    bar.firstChild.textContent = 'Linden Beta hit an error (version 2026-12-31.01): ' + msg;
   }
   window.addEventListener('error', function (e) { report((e.message || 'Unknown error') + (e.lineno ? ' [line ' + e.lineno + ':' + (e.colno || 0) + ']' : '')); });
   window.addEventListener('unhandledrejection', function (e) { report((e.reason && e.reason.message) || String(e.reason)); });
 })();
 </script>
 
-<script id="appLoader" data-parts="app/files.js app/library.js app/apa.js app/csl.js app/marks.js app/reader.js app/figures.js app/save.js app/proof.js app/contents.js app/bookmarks.js app/pdflib.js app/editing.js app/cite.js app/ownstyle.js app/notes.js app/citecheck.js app/newpapers.js app/ocr.js app/split.js app/addpages.js app/outline.js app/findpdf.js app/titlesearch.js app/typed.js app/keywords.js app/chapters.js app/related.js app/marksindex.js app/inbox.js app/trash.js app/reviews.js app/citecard.js app/citein.js app/commentsview.js app/abstract.js app/pdfmatch.js app/tour.js app/zotero.js app/retractions.js app/tryit.js app/start.js">
+<script id="appLoader" data-parts="app/files.js app/library.js app/apa.js app/csl.js app/marks.js app/reader.js app/figures.js app/save.js app/proof.js app/contents.js app/bookmarks.js app/pdflib.js app/editing.js app/cite.js app/ownstyle.js app/notes.js app/citecheck.js app/newpapers.js app/ocr.js app/split.js app/addpages.js app/outline.js app/findpdf.js app/titlesearch.js app/typed.js app/keywords.js app/chapters.js app/related.js app/marksindex.js app/inbox.js app/groupnotes.js app/trash.js app/reviews.js app/citecard.js app/citein.js app/commentsview.js app/abstract.js app/pdfmatch.js app/tour.js app/zotero.js app/retractions.js app/tryit.js app/start.js">
 // The app's scripts (app/), fetched together and run joined as one script,
 // in one go, inside one function: so nothing else runs between them (a
 // timer one sets can't find the next not yet there), and their names stay

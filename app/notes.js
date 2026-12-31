@@ -1,8 +1,8 @@
 ﻿// Linden Beta: Notes: a publication's notes (the .bib's Notes field, written as Markdown) and its PDF's highlights and notes, in the details pane's Notes view and a large pop-out editor, both formatted as you type.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-30.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2026-12-31.01';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -454,9 +454,9 @@ function nvPara(ed, text) {
 function nvInsertMark(ed, r, m) {
   const pg = nvPage(r, m.page);
   if (m.text) {
-    nvQuote(ed, '\u201c' + m.text.replace(/[.,;:]+$/, '') + '\u201d (p. ' + pg + ')');
+    nvQuote(ed, '\u201c' + m.text.replace(/[.,;:]+$/, '') + '\u201d ' + (r.cite ? r.cite(pg) : '(p. ' + pg + ')'));
     if (m.note) nvPara(ed, m.note);
-  } else if (m.note) nvPara(ed, m.note + ' (p. ' + pg + ')');
+  } else if (m.note) nvPara(ed, m.note + ' ' + (r.cite ? r.cite(pg) : '(p. ' + pg + ')'));
 }
 
 // Your notes as you wrote them: the .bib has each & as \& (or BibDesk's
@@ -464,7 +464,7 @@ function nvInsertMark(ed, r, m) {
 // pages/edits.js); shown and edited, it's &.
 const notesOf = e => (NOTES.pendingMd && NOTES.pendingMd[e.k] != null ? NOTES.pendingMd[e.k] : notesRaw(e));
 // (As saved: see notesOf, which has the pop-out's while they're saved.)
-const notesRaw = e => e.review ? String((RV.items[e.review.id] || e.review).notes || '') : rawOf(e, 'annote').replace(/\\\{&\}|\\&/g, '&');
+const notesRaw = e => e.gnote ? gnMd(e.gnote) : e.review ? String((RV.items[e.review.id] || e.review).notes || '') : rawOf(e, 'annote').replace(/\\\{&\}|\\&/g, '&');
 // The paper in the reader whose notes they are: one in the library, or a
 // draft you're reviewing (its notes kept in reviews.json, never the .bib).
 const notesEntry = () => V.entry ? (BYKEY.get(V.entry.k) || rvByKey(V.entry.k)) : null;
@@ -479,6 +479,12 @@ function notesSave(key, md, quiet) {
     const x = RV.items[rvIdOfKey(key)];
     if (x && md !== String(x.notes || '').trim()) rvSet(x, { notes: md });
     return (NOTES.saving = NOTES.saving.then(() => !!x));
+  }
+  // (A static group's: kept beside the library, never in the .bib.)
+  if (String(key).startsWith(GN_PRE)) {
+    const there = !!gnByKey(key) && !!gnLib();
+    if (there) gnSet(key.slice(GN_PRE.length), md);
+    return (NOTES.saving = NOTES.saving.then(() => there));
   }
   NOTES.saving = NOTES.saving.then(async () => {
     const e = BYKEY.get(key);
@@ -637,13 +643,18 @@ function notesSegFit() {
 if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(notesSegFit)).observe(detailEl);
 const NVT = (k, title, icon) => `<button type="button" data-nvt="${k}" title="${esc(title)}" aria-label="${esc(title)}">${icon}</button>`;
 const NVI = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-function notesViewHTML(e) {
-  const pdf = readablePdfs(e).length;
-  return `<section class="d-sec nv"><h3 class="nv-h">Your notes` + (gs ? `<button type="button" class="nv-pop" data-nv-pop title="Pop out (${esc(keyHint('notesPop'))})">${POP_ICON}<span>Pop out</span></button>` : '') + `</h3>` +
+// (e: whose notes; pick: the choice of whose, if there's one.)
+function notesBoxHTML(e, title, pick) {
+  const label = e.gnote ? 'Notes on the group ' + e.gnote : 'Your notes', hint = !gs ? 'No notes.' : e.gnote ? 'Write notes on the whole group\u2026' : 'Write your notes\u2026';
+  return `<section class="d-sec nv"><h3 class="nv-h">${title}${pick}` + (gs ? `<button type="button" class="nv-pop" data-nv-pop title="Pop out (${esc(keyHint('notesPop'))})">${POP_ICON}<span>Pop out</span></button>` : '') + `</h3>` +
     (gs ? `<div class="rn-tools nv-tools">` + NV_BAR(NVT, NVI) + `<span class="rn-state nv-state" aria-live="polite" data-ok>Saved</span></div>` : '') +
-    `<div class="nv-wrap"><div class="nv-box notes-rich" data-nv-box role="textbox" aria-multiline="true" aria-label="Your notes" data-placeholder="${gs ? 'Write your notes\u2026' : 'No notes.'}" style="height:${NOTES.h}px"></div>` +
+    `<div class="nv-wrap"><div class="nv-box notes-rich" data-nv-box role="textbox" aria-multiline="true" aria-label="${esc(label)}" data-placeholder="${esc(hint)}" style="height:${NOTES.h}px"></div>` +
     (gs ? `<span class="nv-grip" data-nv-grip title="Drag to make the box taller or shorter"></span>` : '') + `</div>` +
-    `</section>` +
+    `</section>`;
+}
+function notesViewHTML(e) {
+  const pdf = readablePdfs(e).length, g = gnPaneOf(e);
+  return notesBoxHTML(g ? gnEntry(g) : e, 'Your notes', gnPick(gnWith(e), g, 'pane')) +
     `<section class="d-sec nv-pdf"><h3 class="nv-h">From the PDF` + (pdf ? `<button type="button" class="nv-pop" data-nv-reader>Open in the reader \u2192</button>` : '') + `</h3>` +
     `<div data-nv-marks>${pdf ? '<p class="nv-none">Reading the PDF\u2019s highlights\u2026</p>' : '<p class="nv-none">No PDF here, so no highlights to show.</p>'}</div>` +
     (pdf ? `<div class="nv-foot" data-nv-foot hidden><button type="button" class="btn" data-nv-copyall>${ICON.copy}<span>Copy all, with the citation</span></button>` +
@@ -654,12 +665,21 @@ function notesViewHTML(e) {
 function notesMount(e) {
   const box = detailEl.querySelector('[data-nv-box]');
   if (!box) return;
-  const st = detailEl.querySelector('.nv-state');
+  const st = detailEl.querySelector('.nv-state'), pdfOf = e;
+  if (!e.gnote && gnPaneOf(e)) e = gnEntry(gnPaneOf(e));
   NOTES.boxFor = e.k;
   let timer = 0;
-  const save = () => { clearTimeout(timer); if (st) rnState(st, 'Saving\u2026'); return notesSave(e.k, htmlToMd(box), true).then(ok => { if (st && st.isConnected) rnState(st, ok ? 'Saved' : 'Not saved'); }); };
+  const save = () => { clearTimeout(timer); if (st) rnState(st, 'Saving\u2026'); const md = htmlToMd(box); box._was = md; return notesSave(e.k, md, true).then(ok => { if (st && st.isConnected) rnState(st, ok ? 'Saved' : 'Not saved'); }); };
+  // (To another's notes, before they're saved: these shown as left, on coming back.)
+  box._save = () => {
+    const md = htmlToMd(box), all = (NOTES.pendingMd = NOTES.pendingMd || {});
+    if (box._was === md) return;
+    all[e.k] = md;
+    save().then(() => { if (all[e.k] === md) delete all[e.k]; });
+  };
   // (Saved a moment after you stop typing, and as you leave the box.)
   noteEditor(box, notesOf(e), () => { if (st) rnState(st, 'Edited'); clearTimeout(timer); timer = setTimeout(save, 2000); }, e.k);
+  box._was = htmlToMd(box);
   box.addEventListener('blur', ev => {
     // (Not when it's popping out: that editor takes over.)
     if (ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('[data-nv-pop]')) return;
@@ -706,7 +726,7 @@ function notesMount(e) {
       window.addEventListener('pointercancel', up);
     });
   }
-  nvShowMarks(e);
+  nvShowMarks(pdfOf);
 }
 async function nvShowMarks(e) {
   const slot = detailEl.querySelector('[data-nv-marks]');
@@ -727,7 +747,7 @@ function setDetailView(v) {
   if (v === NOTES.view) return;
   // (Notes being written: kept first.)
   const box = detailEl.querySelector('[data-nv-box]');
-  if (box && state.selKey) notesSave(state.selKey, htmlToMd(box));
+  if (box && (NOTES.boxFor || state.selKey)) notesSave(NOTES.boxFor || state.selKey, htmlToMd(box));
   NOTES.view = v;
   store.set('detailView', v);
   renderDetail();
@@ -736,13 +756,16 @@ detailEl.addEventListener('click', ev => {
   const e = state.selKey && BYKEY.get(state.selKey);
   const dv = ev.target.closest('[data-dview]');
   if (dv) { setDetailView(dv.dataset.dview); return; }
+  // (Of whose notes are in the box: a group's, or the paper's.)
+  const of = gnByKey(NOTES.boxFor) || e;
+  if (ev.target.closest('[data-nv-pop]') && of) { openNotesPop(of); return; }
   if (!e) return;
-  if (ev.target.closest('[data-nv-pop]')) { openNotesPop(e); return; }
   if (ev.target.closest('[data-nv-reader]')) { const fl = readablePdfs(e)[0]; if (fl) openPaper(e, fl); return; }
   const col = ev.target.closest('[data-nv-col]');
   if (col) { NOTES.colour = col.dataset.nvCol || null; nvShowMarks(e); return; }
   const r = readablePdfs(e)[0] && NOTES.marks.get(readablePdfs(e)[0].id);
-  const tag = ev.target.closest('[data-nv-box] .pl[data-pg]');
+  // (A page in a group's notes is its citation's paper's: see its card.)
+  const tag = !of.gnote && ev.target.closest('[data-nv-box] .pl[data-pg]');
   if (tag && !gs) { nvOpenAtLabel(e, tag.dataset.pg); return; }
   if (tag && (ev.metaKey || ev.ctrlKey || ev.detail === 0 || coarseMQ.matches)) { nvOpenAtLabel(e, tag.dataset.pg); return; }
   const go = ev.target.closest('[data-nv-open]');
@@ -757,7 +780,7 @@ detailEl.addEventListener('click', ev => {
 function openNotesPop(e) {
   if (!gs || NOTES.pop) return;
   // (What the box in the details had, unsaved, comes too.)
-  const box = rnFor(e) ? RN.ed : detailEl.querySelector('[data-nv-box]');
+  const box = rnFor(e) ? RN.ed : NOTES.boxFor === e.k && detailEl.querySelector('[data-nv-box]');
   const md = box ? htmlToMd(box) : notesOf(e);
   const year = (/\d{4}/.exec(e.f.year || '') || [''])[0], who = (e.a && e.a[0] && e.a[0][0]) || (e.e && e.e[0] && e.e[0][0]) || '';
   const b = (cmd, title, icon) => `<button type="button" data-np="${cmd}" title="${esc(title)}" aria-label="${esc(title)}">${icon}</button>`;
@@ -765,18 +788,19 @@ function openNotesPop(e) {
   const wrap = document.createElement('div');
   wrap.className = 'np-wrap';
   wrap.innerHTML = `<div class="np-scrim" data-np-close></div><div class="np" role="dialog" aria-modal="true" aria-label="Notes on ${esc(e.f.title || e.k)}">` +
-    `<div class="np-head"><h2>${esc(e.f.title || e.k)}<small>${esc([who.replace(/[{}]/g, ''), year].filter(Boolean).join(' ') + ' \u00b7 ' + e.k)}</small></h2>` +
+    `<div class="np-head"><h2>${esc(e.f.title || e.k)}<small>${esc(e.gnote ? 'Static group \u00b7 ' + gnCount(e.gnote) : [who.replace(/[{}]/g, ''), year].filter(Boolean).join(' ') + ' \u00b7 ' + e.k)}</small></h2>` +
     `<span class="np-state" aria-live="polite">Saved</span><button type="button" class="btn primary np-done" data-np-close title="Done (Esc)">Done</button></div>` +
     `<div class="np-tools">` +
     NV_BAR(b, I) +
     `</div><div class="np-body"><div class="np-edit notes-rich" role="textbox" aria-multiline="true" aria-label="Your notes" data-placeholder="Write your notes\u2026"></div>` +
     (readablePdfs(e).length ? `<aside class="np-side"><h4>From the PDF \u00b7 insert into your notes</h4><div class="np-marks"><p class="nv-none">Reading the PDF\u2019s highlights\u2026</p></div></aside>` : '') + `</div>` +
-    `<div class="np-foot"><span>Markdown, in the .bib\u2019s Notes field \u00b7 saved as you type</span><span></span></div></div>`;
+    `<div class="np-foot"><span>${e.gnote ? 'Saved as you type' : 'Markdown, in the .bib\u2019s Notes field \u00b7 saved as you type'}</span><span></span></div></div>`;
   document.body.appendChild(wrap);
   const ed = wrap.querySelector('.np-edit'), state_ = wrap.querySelector('.np-state');
   let timer = 0, range = null;
-  const save = () => { clearTimeout(timer); state_.textContent = 'Saving\u2026'; return notesSave(e.k, htmlToMd(ed), true).then(ok => { if (wrap.isConnected) state_.textContent = ok ? 'Saved' : 'Not saved'; }); };
+  const save = () => { clearTimeout(timer); state_.textContent = 'Saving\u2026'; const md = ed._was = htmlToMd(ed); return notesSave(e.k, md, true).then(ok => { if (wrap.isConnected) state_.textContent = ok ? 'Saved' : 'Not saved'; }); };
   noteEditor(ed, md, () => { state_.textContent = 'Edited'; clearTimeout(timer); timer = setTimeout(save, 2000); }, e.k);
+  ed._was = htmlToMd(ed);
   // (Where the caret was, for the buttons and insertions, which take the focus.)
   const keep = () => { const s = getSelection(); if (s.rangeCount && ed.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange(); };
   document.addEventListener('selectionchange', keep);
@@ -800,7 +824,7 @@ function openNotesPop(e) {
     // (Shown as left at once, in the details and the reader's notes, while
     // they're saved: so nothing typed meanwhile is lost under them.)
     (NOTES.pendingMd = NOTES.pendingMd || {})[e.k] = md;
-    if (state.selKey === e.k) renderDetail();
+    if (state.selKey === e.k || gnBoxKey() === e.k) renderDetail();
     if (rnFor(e)) { RN.ed = null; rnMount(RN.host, BYKEY.get(e.k) || e, RN.where); }
     notesSave(e.k, md, true).then(ok => {
       if (NOTES.pendingMd[e.k] === md) delete NOTES.pendingMd[e.k];
@@ -959,7 +983,8 @@ function rnHTML(e, where) {
     NV_BAR(b, I) +
     `<span class="rn-state" aria-live="polite" data-ok>Saved</span>` +
     (handheld() && where !== 'pane' ? `<button type="button" class="rn-done" data-rn="done">Done</button>` : '') + `</div>` : '') +
-    `<div class="rn-edit notes-rich" role="textbox" aria-multiline="true" aria-label="Your notes" data-placeholder="${!gs ? 'No notes.' : e.review ? 'Your own notes on the draft: never in the report\u2026' : 'Write your notes\u2026'}"></div>` +
+    (gs && where !== 'pane' && !e.review ? gnPick(gnOf(notesEntry()), e.gnote || '', 'reader') : '') +
+    `<div class="rn-edit notes-rich" role="textbox" aria-multiline="true" aria-label="${e.gnote ? esc('Notes on the group ' + e.gnote) : 'Your notes'}" data-placeholder="${!gs ? 'No notes.' : e.gnote ? 'Write notes on the whole group\u2026' : e.review ? 'Your own notes on the draft: never in the report\u2026' : 'Write your notes\u2026'}"></div>` +
     `<div class="rn-marks" hidden></div>` +
     (gs && where !== 'pane' ? `<div class="rn-foot">` +
       // (At the foot: where the notes are, not how they look.)
@@ -1030,7 +1055,7 @@ function rnClick(ev) {
   const ed = RN.ed, t = ev.target.closest('[data-rn]');
   if (t) {
     const k = t.dataset.rn;
-    if (k === 'pop') { const e = BYKEY.get(RN.e.k); if (e) openNotesPop(e); return; }
+    if (k === 'pop') { const e = gnByKey(RN.e.k) || BYKEY.get(RN.e.k); if (e) openNotesPop(e); return; }
     if (k === 'done') { closeReaderNotes(); return; }
     if (k === 'move') { rnMove(RN.where === 'bottom' ? 'side' : 'bottom'); return; }
     rnBack();
@@ -1040,6 +1065,8 @@ function rnClick(ev) {
   // (In Reviews' details pane, no paper open: its pages and drawings go
   // nowhere.)
   if (RN.where === 'pane' && ev.target.closest('.pl[data-pg], .ink-fig')) return;
+  // (A page in a group's notes is its citation's paper's: see its card.)
+  if (RN.e.gnote && ev.target.closest('.pl[data-pg]')) return;
   const tag = ev.target.closest('.rn-edit .pl[data-pg]');
   // (A page after a quotation: to its highlight, flashed, as in a report.)
   if (tag) { const q = rpQuoteBefore(tag); if (q) rpGoMark(tag.dataset.pg, q); else rnGo(tag.dataset.pg); return; }
@@ -1089,7 +1116,8 @@ async function rnMarks() {
     let labels = null;
     try { labels = await doc.getPageLabels(); } catch (err) { labels = null; }
     if (!box.isConnected) return;
-    RN.marks = { marks, labels };
+    // (Into a group's notes: with which paper they're from.)
+    RN.marks = { marks, labels, cite: RN.e.gnote ? rnCite : null };
     box.innerHTML = marks.length ? nvMarksHTML(RN.marks, true) : '<p class="nv-none">No highlights or comments in this PDF yet.</p>';
   } catch (err) { if (box.isConnected) box.innerHTML = `<p class="nv-none">Couldn\u2019t read them: ${esc(errText(err))}</p>`; }
 }
@@ -1148,7 +1176,7 @@ function rnBottom() {
     peekHeight(peekShare());
     peekIn();
   }
-  rnMount($('#vPeekNotes'), notesEntry(), 'bottom');
+  rnMount($('#vPeekNotes'), rnEntry(), 'bottom');
   showBack();
   peekRoom();
 }
@@ -1181,6 +1209,8 @@ function rnAddQuote(mine, ask) {
 }
 // (A highlight's words too: see markQuote; with its comment, under the
 // quotation; or a comment alone, text '', with its page.)
+// (In a group's notes, a page needs its paper: its citation, in your style.)
+const rnCite = pg => citeInText(V.entry, pg, citeWords()).text;
 function rnAddPassage(text, pg, note, mine) {
   if (!V.entry || !gs || !notesEntry()) return;
   // (A draft's report open: there instead, unless asked for your own
@@ -1189,16 +1219,12 @@ function rnAddPassage(text, pg, note, mine) {
   pg = String(pg || '').trim().replace(/-+/g, '\u2013');
   note = String(note || '').replace(/\s*\n\s*/g, ' ').trim();
   if (!text && !note) return;
-  const at = pg ? ' (p. ' + pg + ')' : '';
+  const to = rnShown() ? RN.e : rnEntry(), at = to.gnote ? ' ' + rnCite(pg) : pg ? ' (p. ' + pg + ')' : '';
   const q = text ? '\u201c' + text.replace(/[.,;:]+$/, '') + '\u201d' + at : '';
   const md = text ? '> ' + q + (note ? '\n\n' + note : '') : note + at;
   if ((handheld() || (mine && rpShown())) && !rnShown()) {
     // (After any save still going, so two in a row both stay.)
-    const k = V.entry.k;
-    NOTES.saving.then(() => {
-      const was = notesOf(BYKEY.get(k) || rvByKey(k)).trim();
-      return notesSave(k, (was ? was + '\n\n' : '') + md, true);
-    }).then(ok => { if (ok) toast('Added to your notes' + at, 2200); });
+    rnAppend(to, md, at);
     return;
   }
   // (Not open: on an iPad held upright, below the page, whatever the notes
@@ -1235,7 +1261,7 @@ async function inkFigs(el) {
     // (From that paper's own file, open now: the entry may have others,
     // and while a paper opens, the last one's PDF is still there.)
     const doc = V.doc;
-    if (!m || !doc || !V.entry || V.entry.k !== k || (m.file && m.file !== V.docOf) || m.page > doc.numPages) { f.classList.add('no-pic'); continue; }
+    if (!m || !doc || !V.entry || (V.entry.k !== k && !(m.file && String(k).startsWith(GN_PRE))) || (m.file && m.file !== V.docOf) || m.page > doc.numPages) { f.classList.add('no-pic'); continue; }
     try { f.prepend(await inkPicture(doc, m.page, m.rect, m.pad)); } catch (err) { f.classList.add('no-pic'); }
   }
 }
@@ -1260,17 +1286,24 @@ async function inkPicture(doc, n, rect, pad = 12) {
   await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: [1, 0, 0, 1, -x, -y], annotationMode: V.lib.AnnotationMode.ENABLE_STORAGE }).promise;
   return cv;
 }
+// At their end, not opened (a phone; a draft's, its report open).
+function rnAppend(to, md, at) {
+  const k = to.k;
+  NOTES.saving.then(() => {
+    const was = notesOf(gnByKey(k) || BYKEY.get(k) || rvByKey(k)).trim();
+    return notesSave(k, (was ? was + '\n\n' : '') + md, true);
+  }).then(ok => { if (ok) toast('Added to ' + gnWhose(to) + (to.gnote ? '' : at), 2200); });
+}
 // Add to notes, for a drawing: its picture on a line of its own (out of
 // any quotation), as a passage is.
 function rnAddFigure(md, at) {
   if (!V.entry || !gs || !notesEntry()) return;
+  // (Into a group's: with which paper it's from.)
+  const to = rnShown() ? RN.e : rnEntry();
+  if (to.gnote) md = md.replace(at, () => ' ' + rnCite((/p\. (.*)\)/.exec(at) || [])[1] || ''));
   // (A draft's report open: at your notes' end, the report left open.)
   if ((handheld() || rpShown()) && !rnShown()) {
-    const k = V.entry.k;
-    NOTES.saving.then(() => {
-      const was = notesOf(BYKEY.get(k) || rvByKey(k)).trim();
-      return notesSave(k, (was ? was + '\n\n' : '') + md, true);
-    }).then(ok => { if (ok) toast('Added to your notes' + at, 2200); });
+    rnAppend(to, md, at);
     return;
   }
   if (!rnShown()) {

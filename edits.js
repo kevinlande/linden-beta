@@ -19,7 +19,7 @@
  */
 (function (root) {
   'use strict';
-  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-30.15';
+  if (root.document) (root.LIBLANDE_PARTS = root.LIBLANDE_PARTS || {}).edits = '2026-12-31.01';
   const READING_FILE = 'reading-list.json',
     INBOX_FOLDER = 'Inbox', INBOX_FILE = 'LibLande inbox.bib', BACKUP_FOLDER = 'Backups';
   const READING_GROUP = '★ Reading List';
@@ -1032,6 +1032,30 @@
       d.items = d.items || {};
       let n = 0;
       Object.entries((req && req.items) || {}).forEach(([id, x]) => { if (x && (!d.items[id] || (d.items[id].at || 0) < (x.at || 0))) { d.items[id] = x; n++; } });
+      if (!n) return false;
+      d.at = Date.now();
+    }));
+    // Notes on static groups (LibLande/group-notes.json: app/groupnotes.js):
+    // each at its latest change; but one written over an older version than
+    // is here, from another device, is joined to it, so neither's lost.
+    const GNOTES_JSON = 'group-notes.json', blankGNotes = () => ({ v: 1, items: {} });
+    F.getGroupNotes = stamp => readIfNew(GNOTES_JSON, blankGNotes, stamp);
+    F.putGroupNotes = req => serial(async () => changeJson(GNOTES_JSON, blankGNotes, d => {
+      d.items = d.items || {};
+      let n = 0;
+      Object.entries((req && req.items) || {}).forEach(([id, x]) => {
+        const cur = d.items[id];
+        if (!x || (cur && (cur.at || 0) === (x.at || 0) && cur.by === x.by)) return;
+        const a = cur && !cur.gone ? String(cur.md || '').trim() : '', b = x.gone ? '' : String(x.md || '').trim();
+        const apart = cur && cur.by !== x.by && (cur.at || 0) !== (x.base || 0);
+        if (apart && a && b && a !== b) {
+          const [first, then] = (cur.at || 0) >= (x.at || 0) ? [a, b] : [b, a];
+          const md = first.includes(then) ? first : then.includes(first) ? then : first + '\n\n### Also written on another device\n\n' + then;
+          d.items[id] = Object.assign({}, x, { md, at: Math.max(cur.at || 0, x.at || 0) + 1, by: '' });
+        } else if (cur && (cur.at || 0) >= (x.at || 0)) return;
+        else d.items[id] = x;
+        n++;
+      });
       if (!n) return false;
       d.at = Date.now();
     }));

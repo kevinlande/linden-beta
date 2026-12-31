@@ -1,8 +1,8 @@
 ﻿// Linden Beta: Features (everything Linden Beta does, in one list) and the tour (played through the app itself).
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-30.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-31.01';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -33,6 +33,7 @@ const FEATURES = [
     ['Groups as tabs', 'The first tab is your library, by its name; its arrow (or resting the pointer on it) switches it to the Reading list, the Inbox or Recently viewed. Each group you open stays as a tab after it; close one with its \u00d7. The open one is green. On an iPhone, one button lists them.', 'The tabs in the toolbar', '#tabs', 'tabs lists bibliography home recently viewed history'],
     ['Reader and Library', 'The switch at the top left says which side of Linden Beta you\u2019re on: the reader, with your open papers (its count lists them), or the library, back at the list you were on. As you switch, that side\u2019s tabs (its papers, or your lists) slide in beside it.', 'Reader | Library, at the top left', '#readerPair', 'switch mode reader library'],
     ['Static groups', 'Make a group with +, and drag publications onto it (on an iPad, hold one and drag). Its \u22ef renames or deletes it; the publications stay.', 'Static groups in the sidebar', 'ICON:folder', 'collection folder group'],
+    ['Notes on a group', 'Write notes on a static group as a whole, citing its papers. Reading one of them, switch its notes to the group\u2019s, and what you quote goes there, cited.', 'The line above a group\u2019s papers; the \u22ef by its name', 'path:M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4', 'group notes literature review synthesis collection'],
     ['Several libraries', 'Add an existing library (a BibTeX .bib or a Zotero export) or make a new one, switch between them, and drag publications onto another to copy them with their PDFs.', 'Libraries in the sidebar; + beside it; Settings \u203a Library', 'ICON:lib', 'library switch copy add'],
     ['Select several', 'Give several publications keywords and groups at once, add them to your reading list, join versions, share them, or copy their citations; their PDFs show beside them.', 'Select in the toolbar, or \u2318-click and \u21e7-click', '#selectBtn', 'multiple batch bulk'],
     ['Share', 'The selected publications as a .bib and an .rtf of citations, with their PDFs as they are, clean, or none: to Google Drive or Dropbox, this device, or another app (Mail, AirDrop).', 'Select several, then Share', 'path:M12 3v12M8 11l4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2', 'export bibtex rtf zip share airdrop mail'],
@@ -142,7 +143,8 @@ function featIcon(spec) {
 // after an update that has them (and from Settings, beside Version).
 // Rewritten for each promotion to the public site, never for a beta alone:
 // a new id, and seven items at most, a sentence or two each.
-const NEWS = { id: '2026-12-30', items: [
+// (Its id left as the list before's: this one doesn't open by itself, and is only in Settings.)
+const NEWS = { id: '2026-12-29', items: [
   ['Move and delete pages', 'In the sidebar\u2019s Pages, hold a page and drag it to its new place, or use Select to pick several. Undo puts it all back.', 'path:M4 4h7v9H4zM13 11h7v9h-7zM15 4.5h2.5A1.5 1.5 0 0 1 19 6v2M17 6.5l2 2 2-2'],
   ['References at a glance', 'Rest on or tap a citation, or an entry in the list of references, to see the work. Numbered citations work too.', 'path:M4 5h16v14H4zM7.5 9h9M7.5 12h9M7.5 15h5'],
   ['Colours in one pull', 'Drag from a tool in the reader\u2019s toolbar to bring out its colours, and let go on the one you want.', 'path:M4 5h5v14H4zM12 12h7M16 9l3 3-3 3'],

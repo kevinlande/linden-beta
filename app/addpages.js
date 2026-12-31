@@ -1,8 +1,8 @@
 ﻿// Linden Beta: Add pages: another PDF's pages, or a blank one, put into the paper being read; and its pages moved and deleted.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/addpages.js'] = '2026-12-30.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/addpages.js'] = '2026-12-31.01';
 /* ------------------------------------------------------------ add pages */
 // From the + in the Pages tab's "All pages" row (a window: what, which of
 // its pages, where), or PDFs dropped among the thumbnails (put in where the
@@ -236,6 +236,8 @@ async function apMoveNotes(k, id, only, move) {
     if (Object.keys(r).some(f => next[f] !== r[f])) rvSet(x, { report: next });
     return true;
   }
+  // (Those in its groups' notes too, which always say which file.)
+  Object.values(GN.items).forEach(x => { if (x.gone || x.lib !== gnLib()) return; const md = String(x.md || '').replace(AP_FIG, (m, f, n) => (f === id ? 'linden:file=' + f + ';page=' + move(+n) : m)); if (md !== x.md) gnSet(x.name, md); });
   const e = BYKEY.get(k), md = e ? notesRaw(e) : '';
   return !e || text(md) === md ? true : notesSave(k, text(md), true);
 }

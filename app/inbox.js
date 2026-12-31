@@ -1,8 +1,8 @@
 ﻿// Linden Beta: the Inbox: works you're considering, kept apart from your library until you add them (or let them go).
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-30.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2026-12-31.01';
 /* ------------------------------------------------------------ the Inbox */
 // Works you came across (cited in a paper you're reading, say) and want to
 // look at before deciding to keep them: their details, where you found
@@ -97,8 +97,9 @@ function ibAgain() {
   if (document.hidden || !ENTRIES.length || window.LIBLANDE_SIGNIN_WAIT) return;
   ibLoad();
   rvLoad();
+  gnLoad();
 }
-window.addEventListener('liblande-signed-in', () => { INBOX.loadedAt = RV.loadedAt = 0; ibAgain(); });
+window.addEventListener('liblande-signed-in', () => { INBOX.loadedAt = RV.loadedAt = GN.loadedAt = 0; ibAgain(); });
 document.addEventListener('visibilitychange', ibAgain);
 window.addEventListener('focus', ibAgain);
 // (Left alone (see leftAlone): every ten minutes, and at once when it's

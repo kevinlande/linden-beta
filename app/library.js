@@ -1,8 +1,8 @@
 ﻿// Linden Beta: the library: data, the reading list, groups, search, the list and the details.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-30.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-31.01';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -333,6 +333,7 @@ function init(data, again) {
   npAuto();
   rwAuto();
   ibLoad();
+  gnLoad();
   trLoad();
   rvLoad();
   if (again) { renderGroups(); refresh(false); return; }
@@ -793,7 +794,9 @@ async function flushReading() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') scheduleReadingSave(true); });
 const upNextCount = () => READING.items.filter(x => x.list === 'next').length;
-function rlAdd(key) {
+function rlAdd(key, to) {
+  // (Asked for by name: there, however full.)
+  if (to) return rlOp({ op: 'add', key, list: to }, to === 'later' ? 'Added to Later' : upNextCount() < UP_NEXT ? 'Added to Up next' : 'Added to Up next, which now has more than ' + UP_NEXT + ': worth moving one to Later');
   const list = upNextCount() < UP_NEXT ? 'next' : 'later';
   return rlOp({ op: 'add', key, list }, list === 'next' ? 'Added to Up next' : 'Added to your reading list (Up next is full, so it\u2019s in Later)');
 }
@@ -891,8 +894,9 @@ $('#rlBar').addEventListener('click', ev => {
 });
 
 // Reader toolbar: the bookmark (filled while the paper's on your reading
-// list) opens a short menu: Up next or Later, Done (read, and off the
-// list), take it off; or, off the list, add it, and mark it read or unread.
+// list) opens a short menu, a row each: Up next | Later (off the list,
+// either adds it), your rating, and Done (read, and off the list) and Take
+// off, or, off the list, read or unread.
 function syncReaderRL() {
   const m = $('#vRLMenu'), b = $('#vRL');
   m.hidden = !gs || !V.entry || !!V.entry.inbox || !!V.entry.review;
@@ -904,15 +908,42 @@ function syncReaderRL() {
   b.classList.toggle('ready', !!ready);
   b.title = ready ? 'You\u2019ve read to the end: mark it ' + (x ? 'done' : 'read') + '?'
     : x ? 'On your reading list, in ' + (x.list === 'next' ? 'Up next' : 'Later') : read ? 'Reading list (you\u2019ve read this one)' : 'Reading list';
-  const item = (act, icon, label, checked) => `<button type="button" role="${checked == null ? 'menuitem' : 'menuitemradio'}" data-vrl="${act}"${checked == null ? '' : ` aria-checked="${checked}"`}>` +
-    (icon ? `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${RL_ICONS[icon]}</svg>` : '<svg class="i blank" viewBox="0 0 24 24" aria-hidden="true"></svg>') + `<span>${label}</span></button>`;
-  const kbd = `<kbd>${esc(keyHint('done'))}</kbd>`;
-  const suggest = h => (ready ? h.replace('<button type="button"', '<button type="button" class="suggest"') : h);
-  $('#vRLList').innerHTML = x
-    ? item('next', '', 'Up next', x.list === 'next') + item('later', '', 'Later', x.list !== 'next') + '<hr>' +
-      suggest(item('done', 'check', 'Done <span class="faint">(mark read, off the list)</span>').replace('</button>', kbd + '</button>')) + item('remove', 'minus', 'Take off the reading list')
-    : item('add', 'plus', 'Add to reading list') + '<hr>' +
-      (read ? item('unread', 'circle', 'Mark as unread') : suggest(item('read', 'check', 'Mark as read').replace('</button>', kbd + '</button>')));
+  const btn = (act, icon, label, more) => `<button type="button" data-vrl="${act}"${more || ''}><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${RL_ICONS[icon]}</svg><span>${label}</span></button>`;
+  const L = $('#vRLList');
+  // (Made once and then only changed: what's pressed stays, with its focus.)
+  if (!L.firstChild) {
+    L.innerHTML = '<p class="vrl-cap"></p><div class="seg vrl-seg" role="radiogroup" aria-label="Reading list">' + btn('next', 'next', 'Up next', ' role="radio"') + btn('later', 'later', 'Later', ' role="radio"') + '</div>' +
+      '<div class="vrl-stars" role="group" aria-label="Rating">' + [1, 2, 3, 4, 5].map(i => `<button type="button" data-vstar="${i}" aria-label="${i} star${i > 1 ? 's' : ''}"></button>`).join('') + '</div><div class="vrl-acts"></div>';
+  }
+  L.querySelector('.vrl-cap').textContent = x ? 'On your reading list' : 'Add to reading list';
+  L.querySelectorAll('.vrl-seg button').forEach(c => c.setAttribute('aria-checked', String(!!x && (x.list === 'next') === (c.dataset.vrl === 'next'))));
+  const stars = RL_RATE.key === e.k ? RL_RATE.to : e.rating || 0;
+  L.querySelectorAll('[data-vstar]').forEach(c => {
+    const n = +c.dataset.vstar;
+    c.textContent = n <= stars ? '\u2605' : '\u2606';
+    c.title = n === stars ? 'Clear the rating' : 'Rate ' + n + ' of 5';
+    c.setAttribute('aria-pressed', String(n === stars));
+  });
+  const key = keyHint('done'), tip = t => ` title="${esc(t + (key ? ' (' + key + ')' : ''))}"${ready ? ' class="suggest"' : ''}`;
+  const acts = x ? btn('done', 'check', 'Done', tip('Mark it read, and take it off the list')) + btn('remove', 'minus', 'Take off', ' title="Take it off the reading list"')
+    : read ? btn('unread', 'circle', 'Mark as unread') : btn('read', 'check', 'Mark as read', tip('Mark as read'));
+  const box = L.querySelector('.vrl-acts');
+  if (box.vrlHtml !== acts) { box.innerHTML = acts; box.vrlHtml = acts; }
+}
+// A rating given in the reader: shown at once, and saved one after another
+// (two stars pressed quickly: the later is kept). The one it has, pressed,
+// clears it.
+const RL_RATE = { key: '', to: 0, mine: null, last: Promise.resolve() };
+function readerRate(n) {
+  const e = BYKEY.get(V.entry.k) || V.entry, k = e.k, now = RL_RATE.key === k ? RL_RATE.to : e.rating || 0, to = n === now ? 0 : n, mine = {};
+  RL_RATE.key = k; RL_RATE.to = to; RL_RATE.mine = mine;
+  syncReaderRL();
+  RL_RATE.last = RL_RATE.last.then(() => {
+    const x = BYKEY.get(k);
+    // (Changed again since, for this paper: only the later one's saved.)
+    if ((RL_RATE.mine !== mine && RL_RATE.key === k) || !x || (x.rating || 0) === to) return;
+    return quickSet(x, { rating: to || x.f.rating != null ? String(to) : '' }, to ? 'Rated ' + to + ' of 5' : 'Rating cleared');
+  }).catch(() => {}).then(() => { if (RL_RATE.mine === mine) { RL_RATE.key = ''; if (V.entry) syncReaderRL(); } });
 }
 // The menu's icons: a bookmark with + or \u2212, a circled check, a circle.
 const RL_ICONS = {
@@ -950,14 +981,21 @@ function readerDone() {
   else if (e.f.read !== '1') { rlBurst('check'); quickSet(e, { read: '1' }, 'Marked as read').then(syncReaderRL); }
 }
 $('#vRLList').addEventListener('click', ev => {
+  if (!V.entry) return;
+  const star = ev.target.closest('[data-vstar]');
+  if (star) { readerRate(+star.dataset.vstar); return; }
   const b = ev.target.closest('[data-vrl]');
-  if (!b || !V.entry) return;
-  const e = BYKEY.get(V.entry.k) || V.entry, act = b.dataset.vrl;
+  if (!b) return;
+  const e = BYKEY.get(V.entry.k) || V.entry, act = b.dataset.vrl, x = RL.get(e.k);
+  // (The list and the stars leave it open, to do both; the rest is done with it.)
+  if (act === 'next' || act === 'later') {
+    if (!x) { rlAdd(e.k, act); rlBurst('plus', true); } else if (x.list !== act) rlMove(e.k, act);
+    syncReaderRL();
+    return;
+  }
   $('#vRLMenu').open = false;
-  if (act === 'next' || act === 'later') { if (RL.get(e.k).list !== act) rlMove(e.k, act); }
-  else if (act === 'done' || act === 'read') readerDone();
+  if (act === 'done' || act === 'read') readerDone();
   else if (act === 'remove') { rlRemove(e.k); rlBurst('minus', true); }
-  else if (act === 'add') { rlAdd(e.k); rlBurst('plus', true); }
   else if (act === 'unread') { rlBurst('circle'); quickSet(e, { read: '0' }, 'Marked as unread').then(syncReaderRL); }
   syncReaderRL();
 });
@@ -1598,10 +1636,10 @@ const gmHit = ev => {
   ev.stopPropagation();
   return b;
 };
-function groupMenu(name, btn, rename, del) {
+function groupMenu(name, btn, rename, del, notes) {
   if (btn.getAttribute('aria-expanded') === 'true') { rvMenuClose(true); return; }
-  rvMenu('groupMenu', name, [{ head: name }, { k: 'rename', icon: ICON.pencil, title: 'Rename\u2026' }, { k: 'delete', icon: ICON.trash, title: 'Delete group', danger: true }], btn,
-    k => { if (k === 'rename') rename(btn.closest('.grp')); else del(); }, { btn });
+  rvMenu('groupMenu', name, [{ head: name }].concat(notes ? [{ k: 'notes', icon: NOTE_ICON, title: 'Notes' }] : [], [{ k: 'rename', icon: ICON.pencil, title: 'Rename\u2026' }, { k: 'delete', icon: ICON.trash, title: 'Delete group', danger: true }]), btn,
+    k => { if (k === 'rename') rename(btn.closest('.grp')); else if (k === 'notes') notes(); else del(); }, { btn });
 }
 // Its row, made a box for its name: Return or leaving it keeps it, Esc
 // doesn't. done(the new name, or null). (A row drawn again meanwhile, as
@@ -1649,7 +1687,7 @@ function renameInRow(b, name, done, check) {
 function grpBtn(id, label, count, icon, own) {
   // (Recently viewed's count: click it to choose how many.)
   const ct = id === 'recent' ? ' recent-ct" title="How many to show: click to change' : '';
-  const inner = `${icon}<span class="nm">${esc(label)}</span><span class="ct${ct}">${count.toLocaleString()}</span>`;
+  const inner = `${icon}<span class="nm">${esc(label)}</span>${own && id.startsWith('s:') && gnMd(id.slice(2)).trim() ? '<span class="gn-has" title="Has notes">' + NOTE_ICON + '</span>' : ''}<span class="ct${ct}">${count.toLocaleString()}</span>`;
   // (A group of yours: a row holding its button and its \u22ef, side by
   // side, so each can be reached on its own.)
   if (own) return `<div class="grp grp-own${state.group === id ? ' on' : ''}" data-g="${esc(id)}"><button type="button" class="grp-go" aria-keyshortcuts="Shift+F10">${inner}</button>${GM_DOTS}</div>`;
@@ -1698,6 +1736,7 @@ function setLibraries(st) {
   LIBS.all = (st.allLibraries || []).filter(l => l.bibId).map(l => (l.bibId === st.bibId ? Object.assign({}, l, LIBS.current) : l));
   if (!LIBS.all.some(l => l.bibId === st.bibId)) LIBS.all.unshift(LIBS.current);
   if (ENTRIES.length) renderGroups();
+  gnLibNow();
 }
 // How many publications each library has: the open one's counted, the
 // others' as last seen (here or on another device, with your preferences).
@@ -1995,7 +2034,7 @@ let sideDragged = false;
 const gmOpen = b => {
   const name = b.closest('.grp').dataset.g.slice(2);
   groupMenu(name, b, row => renameInRow(row, name, to => { if (to) renameGroup(name, to); else renderGroups(); },
-    to => GROUPS.some(g => g.name === to) ? 'There\u2019s already a group called \u201c' + to + '\u201d.' : !balanced(to) ? 'That name has unbalanced braces { }.' : ''), () => deleteGroup(name));
+    to => GROUPS.some(g => g.name === to) ? 'There\u2019s already a group called \u201c' + to + '\u201d.' : !balanced(to) ? 'That name has unbalanced braces { }.' : ''), () => deleteGroup(name), gnLib() && (() => { closeDrawer(); gnShow(name); }));
 };
 $('#groups').addEventListener('click', ev => {
   const gm = gmHit(ev);
@@ -2368,6 +2407,7 @@ tabDrag($('#tabScroll'), '.tab', (from, to) => {
 });
 function setGroup(id) {
   state.group = id; store.set('group', id);
+  GN.open = null;
   // (The reading list and the Inbox share a tab: the one shown, kept.)
   if (id === 'toread' || id === 'inbox') store.set('rlWhich', id);
   // (Recently viewed has its own button, highlighted, instead of a tab.)
@@ -2536,6 +2576,7 @@ function refresh(resetSel) {
   renderForthBar();
   renderRwBar();
   renderSmartBar();
+  renderGnBar();
   $('#searchSave').hidden = !match;
   renderTabs();
 
@@ -2553,7 +2594,7 @@ function refresh(resetSel) {
   renderSortUI();
   lengthsWanted();
 
-  if (resetSel || !v.some(e => e.k === state.selKey)) {
+  if (resetSel || (!gnOpen() && !v.some(e => e.k === state.selKey))) {
     state.selKey = (!phoneMQ.matches && v.length) ? v[0].k : null;
     if (resetSel) listEl.scrollTop = 0;
   }
@@ -3495,7 +3536,7 @@ function renderDetail() {
   // saved; once you leave the box.)
   const nvBox = detailEl.querySelector('[data-nv-box]');
   // (Nor while citing in them: the Cite field has the focus.)
-  if (nvBox && (nvBox.contains(document.activeElement) || (CI.f && nvBox.contains(CI.f.ed))) && state.selKey === NOTES.boxFor) { NOTES.redraw = true; return; }
+  if (nvBox && (nvBox.contains(document.activeElement) || (CI.f && nvBox.contains(CI.f.ed))) && gnBoxKey() === NOTES.boxFor) { NOTES.redraw = true; return; }
   NOTES.redraw = false;
   // (Nor its abstract, being typed: see abstract.js.)
   if (absTyping()) return;
@@ -3504,6 +3545,15 @@ function renderDetail() {
     detailEl.dataset.wide = detailWide() ? '1' : '';
     fitSelActs();
     loadThumbs();
+    return;
+  }
+  // (A publication chosen: the group's own notes put away.)
+  if (state.selKey) GN.open = null;
+  renderGnBar();
+  if (gnOpen()) {
+    watchSeen(null);
+    if (phoneMQ.matches) $('#backLabel').textContent = app.dataset.view === 'detail' ? groupName(state.group) : 'Groups';
+    gnPaneDraw();
     return;
   }
   // (One in the Inbox: its own page; see inbox.js.)

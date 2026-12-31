@@ -17,7 +17,7 @@
   window.LIBLANDE_PAGES = true;
   // (Which version each part of the app is from: index.html checks they
   // match. build.py fills it in.)
-  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-30.15';
+  (window.LIBLANDE_PARTS = window.LIBLANDE_PARTS || {}).server = '2026-12-31.01';
   const CLIENT_ID = '789682218462-98mjugngb46ttd01ucp9dcj71ufspjgn.apps.googleusercontent.com';
   // Google Drive, in one of two ways (docs/drive-file-plan.md):
   // full: all of Drive (your .bib, papers and LibLande folder wherever
@@ -917,6 +917,9 @@
     // changes onto what's there, each item kept at its latest change.
     getInbox(stamp) { return edits.getInbox(stamp); },
     putInbox(changes) { return edits.putInbox(changes); },
+    // Notes on static groups (LibLande/group-notes.json: see groupnotes.js).
+    getGroupNotes(stamp) { return edits.getGroupNotes(stamp); },
+    putGroupNotes(changes) { return edits.putGroupNotes(changes); },
     // Reviews (LibLande/reviews.json: see reviews.js), and where their PDFs
     // are kept: LibLande/Reviews/Drafts (students' and colleagues'),
     // Reviews/Peer reviews, Reviews/Editorial.

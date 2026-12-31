@@ -1,8 +1,8 @@
 ﻿// Linden Beta: adding and editing, BibTeX pasted in, selecting several, updates, cite keys, versions, export, the keyboard.
 // (One of the app's scripts, which share one scope, loaded in order by
-// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
+// index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-30.15';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-31.01';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -1090,13 +1090,15 @@ async function deleteGroup(name) {
   if (TABS.includes(id)) closeTab(id);
   if (state.group === id) setGroup('all');
   if (i >= 0) DATA.groups.splice(i, 1);
+  const back = gnGone(name);
   init(DATA, true);
   afterWrite();
-  toast('Deleted the group \u201c' + name + '\u201d.' + (n ? ' Its ' + (n === 1 ? 'publication stays' : n.toLocaleString() + ' publications stay') + ' in your library.' : ''), 8000, { label: 'Undo', run: async () => {
+  toast('Deleted the group \u201c' + name + '\u201d.' + (n ? ' Its ' + (n === 1 ? 'publication stays' : n.toLocaleString() + ' publications stay') + ' in your library.' : '') + (back ? ' Its notes went with it.' : ''), 8000, { label: 'Undo', run: async () => {
     if (!groupReady()) return;
     try { await changeGroup({ op: 'restore', name, dict: res.dict, index: res.index }); } catch (err) { toast('Couldn\u2019t put the group back: ' + errText(err), 8000); return; }
     DATA.groups = DATA.groups || [];
     if (!DATA.groups.some(g => g.name === name)) DATA.groups.splice(Math.min(Math.max(i, 0), DATA.groups.length), 0, was);
+    if (back) back();
     init(DATA, true);
     afterWrite();
     if (open) setGroup(id);
@@ -1112,6 +1114,7 @@ async function renameGroup(name, to, undoing) {
   try { await changeGroup({ op: 'rename', name, to }); } catch (err) { toast('Couldn\u2019t rename the group: ' + errText(err), 8000); return; }
   const g = (DATA.groups || []).find(x => x.name === name);
   if (g) g.name = to;
+  gnRename(name, to);
   // (What's kept by its name: its tab, its place in the sidebar, papers
   // kept offline, and New papers' lists.)
   const a = 's:' + name, b = 's:' + to, swap = list => list.map(x => (x === a ? b : x));
@@ -3348,7 +3351,7 @@ function runPdfKey(id) {
   if (id === 'quote') showQuote().then(sel => { if (sel) quoteCopy(false, true); else toast('Select a passage to quote first', 1800); });
   else if (id === 'closeTab') { if (PTABS.active >= 0) closePaperTab(PTABS.active); }
   else if (id === 'notesView') toggleReaderNotes();
-  else if (id === 'notesPop') { const e = V.entry && BYKEY.get(V.entry.k); if (e && gs) openNotesPop(e); }
+  else if (id === 'notesPop') { const e = V.entry && BYKEY.get(V.entry.k) && rnEntry(); if (e && gs) openNotesPop(e); }
   else if (id === 'done') readerDone();
   else if (id === 'markup') { if (gs) setTool(V.tool === 'highlight' ? 'read' : 'markup'); }
   else if (id === 'lines') { if (gs) setTool(LINE_TOOLS.has(V.tool) ? 'read' : 'lines'); }

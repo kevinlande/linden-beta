@@ -968,6 +968,26 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
 .rl-tag.next { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .c-added.stale, .m .stale { color: var(--warn); }
 .rl-list-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 3px 8px 3px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; }
+/* A static group's notes: a line above its publications, how they begin. */
+.gn-bar { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); font: 13px var(--ui); text-align: left; cursor: pointer; }
+.gn-bar[hidden] { display: none; }
+.gn-bar .i { width: 16px; height: 16px; flex: none; color: var(--accent); }
+.gn-bar b { flex: none; font-weight: 600; }
+.gn-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.gn-bar[aria-pressed="true"] { background: var(--accent-soft); }
+.gn-bar:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .gn-bar[aria-pressed="false"]:hover { background: var(--side-hover); } }
+@media (pointer: coarse) { .gn-bar { min-height: 44px; } }
+.gn-has { flex: none; display: grid; color: var(--muted); }
+.gn-has .i { width: 13px; height: 13px; }
+/* Whose notes: a button with its name, for the choice. */
+.gn-which { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; min-height: 32px; padding: 0 8px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 600 13px var(--ui); letter-spacing: 0; text-transform: none; cursor: pointer; }
+.gn-which span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.gn-which .i { width: 15px; height: 15px; flex: none; color: var(--muted); transform: none; }
+.gn-which .i:last-child { width: 13px; height: 13px; }
+.rn > .gn-which { flex: none; margin: 10px 12px 0; }
+@media (hover: hover) { .gn-which:hover { background: var(--side-hover); } }
+@media (pointer: coarse) { .gn-which { min-height: 44px; } }
 .rl-list-bar .rl-count { flex: 1 1 auto; min-width: 0; font-weight: 600; }
 /* Continue reading: a card across the top of the reading list. */
 .rl-continue { flex: 1 1 100%; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
@@ -985,14 +1005,27 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
 #vRL, #vShare > summary { cursor: pointer; }
 #vRL.on { color: var(--accent); }
 #vRL.on svg { fill: currentColor; }
-#vRLMenu .menu-list { min-width: 230px; }
-#vRLMenu .menu-list button[aria-checked="true"]::after { content: '\2713'; float: right; margin-left: 14px; color: var(--accent); }
-#vRLMenu .faint { color: var(--faint); font-size: 12px; }
-#vRLMenu .menu-list button.suggest { color: var(--accent); }
-#vRLMenu .menu-list button { display: flex; align-items: center; gap: 9px; }
-#vRLMenu .menu-list button .i { width: 18px; height: 18px; flex: none; }
-#vRLMenu .menu-list button .i.blank { visibility: hidden; }
-#vRLMenu .menu-list kbd, #vRLMenu .menu-list button[aria-checked="true"]::after { margin-left: auto; }
+/* (A row each: the list it's in, your rating, what to do with it.) */
+#vRLMenu .menu-list { width: 256px; padding: 6px; }
+#vRLMenu .vrl-cap { margin: 2px 6px 5px; font-size: 12px; color: var(--muted); }
+#vRLMenu .vrl-seg { grid-template-columns: 1fr 1fr; }
+#vRLMenu .vrl-seg button, #vRLMenu .vrl-acts button { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 13.5px; white-space: nowrap; }
+#vRLMenu .vrl-seg button { border-radius: 0; min-height: 34px; color: var(--muted); }
+#vRLMenu .vrl-seg button[aria-checked="true"] { color: var(--accent); }
+#vRLMenu .menu-list .i { width: 17px; height: 17px; flex: none; }
+#vRLMenu .vrl-stars { display: grid; grid-template-columns: repeat(5, 1fr); margin: 5px 0; }
+#vRLMenu .vrl-stars button { padding: 0; height: 38px; text-align: center; font-size: 23px; line-height: 1; color: var(--star); }
+@media (hover: hover) { #vRLMenu .vrl-stars button:hover { background: none; transform: scale(1.12); } }
+#vRLMenu .vrl-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding-top: 5px; border-top: 1px solid var(--line); }
+#vRLMenu .vrl-acts button { min-height: 36px; padding: 0 6px; }
+#vRLMenu .vrl-acts .i { color: var(--muted); }
+#vRLMenu .vrl-acts .suggest, #vRLMenu .vrl-acts .suggest .i { color: var(--accent); }
+#vRLMenu .vrl-acts .suggest { font-weight: 600; }
+@media (pointer: coarse) {
+  #vRLMenu .menu-list { width: 276px; }
+  #vRLMenu .vrl-seg button, #vRLMenu .vrl-acts button { min-height: 44px; }
+  #vRLMenu .vrl-stars button { height: 46px; font-size: 26px; }
+}
 /* What was just done, shown at the bookmark: its icon grows in and fades
    (and the bookmark itself gives a small pop). */
 #vRL { position: relative; overflow: visible; }
@@ -1008,7 +1041,6 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
 #vRL.ready { color: var(--accent); box-shadow: 0 0 6px 1px color-mix(in srgb, var(--accent) 30%, transparent); animation: vrl-glow 2.4s ease-in-out 2; }
 @keyframes vrl-glow { 0%, 100% { box-shadow: 0 0 6px 1px color-mix(in srgb, var(--accent) 30%, transparent); } 50% { box-shadow: 0 0 10px 3px color-mix(in srgb, var(--accent) 45%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .vrl-burst { animation-duration: .01s; } #vRL.pop svg, #vRL.ready { animation: none; } }
-#vRLMenu .menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 /* Adding from the web: in Settings, and the note at the top of Add. */
 .web-add-row { margin: 2px 0 10px; }
 .btn.web-bm { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; cursor: grab; text-decoration: none; }
