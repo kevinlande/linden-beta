@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-31.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2026-12-31.07';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -522,6 +522,13 @@ const V = { token: 0, lib: null, viewer: null, bus: null, link: null, doc: null,
   dirty: false, drawing: false, saving: null, tool: 'read', selected: false, canUndo: false, canRedo: false, pencil: false };
 const PEN_COLORS = [['Black', '#1b1b1b'], ['Red', '#d92d20'], ['Blue', '#1f5fd6'], ['Green', '#138a4b'], ['Orange', '#e8780c']];
 const HL_COLORS = [['Yellow', '#FFFF98'], ['Green', '#53FFBC'], ['Blue', '#80EBFF'], ['Pink', '#FFCBE6'], ['Red', '#FF4F5F']];
+const HL_FIRST = HL_COLORS[0][1], PEN_FIRST = PEN_COLORS[0][1];
+// Their order in the pickers: yours, once you've dragged one (colourSort),
+// kept on this device. (One for the highlighter's, one for the pen's, which
+// lines and text boxes have too.)
+const colourOrder = (list, names) => { const at = x => { const i = names.indexOf(x[0]); return i < 0 ? names.length : i; }; list.sort((a, b) => at(a) - at(b)); };
+colourOrder(HL_COLORS, [].concat(store.get('hlOrder', [])));
+colourOrder(PEN_COLORS, [].concat(store.get('penOrder', [])));
 // Your names for the highlighter's colours (Claim, Objection, Look up):
 // one set for everything, kept with your account (hlNames, by the colour's
 // own name in lower case). Set in Settings > Appearance, or from the
@@ -573,9 +580,9 @@ function hlNamesForm() {
 hlNamesForm();
 const PEN_SIZES = [1, 2, 4];
 const MARK = {
-  penColor: store.get('penColor', PEN_COLORS[0][1]),
+  penColor: store.get('penColor', PEN_FIRST),
   penSize: store.get('penSize', 2),
-  hlColor: store.get('hlColor', HL_COLORS[0][1]),
+  hlColor: store.get('hlColor', HL_FIRST),
   // The highlighter: 'text' highlights the words dragged across, 'free' draws.
   hlMode: store.get('hlMode', 'text'),
   // The markup tool's kind: highlight, free (highlight), underline, strike.
@@ -583,7 +590,7 @@ const MARK = {
   // The underline button's kind: underline or strike.
   lineKind: store.get('lineKind', store.get('markKind', '') === 'strike' ? 'strike' : 'underline'),
   lineColor: store.get('lineColor', '#d92d20'),
-  textColor: store.get('textColor', PEN_COLORS[0][1]),
+  textColor: store.get('textColor', PEN_FIRST),
   textSize: store.get('textSize', 14),
   // The eraser: 'part' rubs out bits of strokes, 'whole' removes strokes;
   // its radius in screen pixels.
@@ -684,6 +691,7 @@ function ensureViewer(lib, VL) {
     // unless you've scrolled or gone elsewhere since: see below.)
     else if (r && r.page && !viewer.hasEqualPageSizes && !r.moved) viewer.scrollPageIntoView({ pageNumber: Math.min(r.page, viewer.pagesCount) });
   });
+  ['annotationeditormodechanged', 'pagerendered', 'annotationlayerrendered'].forEach(n => bus.on(n, hlUndoSoon));
   bus.on('scalechanging', e => {
     $('#vZoomLevel').textContent = Math.round(e.scale * 100) + '%';
     fitShown(e.presetValue);
@@ -828,11 +836,159 @@ function hlGroup(svg) {
 const HL_GROUPER = new MutationObserver(list => {
   for (const m of list) for (const n of m.addedNodes) {
     if (n.nodeType !== 1) continue;
-    if (n.matches('svg.highlight')) hlGroup(n);
+    if (n.matches('svg.highlight')) { hlGroup(n); hlUndoSoon(); }
     else if (n.matches('.canvasWrapper, .page')) n.querySelectorAll('.canvasWrapper > svg.highlight').forEach(hlGroup);
   }
 });
 ['#vPages', '#vPeekPages'].forEach(sel => { if ($(sel)) HL_GROUPER.observe($(sel), { childList: true, subtree: true }); });
+
+// The same for highlights that aren't being edited: PDF.js paints those saved
+// in the PDF onto the page's picture, each blended onto those before it, so
+// blue on yellow was green until it was picked up. Where a smaller one covers
+// another, the lower's colour is taken out again: the blend that divides by
+// it (color-dodge, with the colour's opposite) undoes the one that multiplied
+// by it, words and all. (Only our own colours, known to be drawn like that.)
+// list: { c: its colour, q: its quads, layer }, as they were made.
+function hlCovered(list) {
+  const seen = list.filter(x => x.q && x.q.length >= 8 && x.c).map((x, i) => {
+    const xs = [], ys = [];
+    for (let k = 0; k < x.q.length; k += 2) { xs.push(x.q[k]); ys.push(x.q[k + 1]); }
+    const b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    return Object.assign({ b, i, size: (b[2] - b[0]) * (b[3] - b[1]) }, x);
+  });
+  const over = (a, z) => (a.size < z.size * 0.98 || (a.size <= z.size / 0.98 && a.i > z.i)) && a.b[0] < z.b[2] && a.b[2] > z.b[0] && a.b[1] < z.b[3] && a.b[3] > z.b[1];
+  return seen.filter(z => hlBaseOfHex(rgbHex(z.c))).map(z => ({ low: z, tops: seen.filter(a => a !== z && over(a, z)) })).filter(x => x.tops.length);
+}
+// (Each quad the same way round, so where two meet it's still one shape.
+// more: how much larger all round, as PDF.js makes one in its layer.)
+function quadPath(q, at, more = 0) {
+  return quadBoxes(q).map(o => {
+    const l = o[0] - more, b = o[1] - more, r = o[2] + more, t = o[3] + more;
+    return [[l, t], [r, t], [r, b], [l, b]].map((p, i) => (i ? 'L' : 'M') + at(...p).map(v => v.toFixed(2)).join(' ')).join('') + 'Z';
+  }).join('');
+}
+// Each quad's left, bottom, right and top.
+function quadBoxes(q) {
+  const out = [];
+  for (let k = 0; k + 7 < q.length; k += 8) {
+    const xs = [q[k], q[k + 2], q[k + 4], q[k + 6]], ys = [q[k + 1], q[k + 3], q[k + 5], q[k + 7]];
+    out.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+  }
+  return out;
+}
+const oppositeOf = c => 'rgb(' + Array.from(c).slice(0, 3).map(v => 255 - Math.round(v)).join(',') + ')';
+// The highlights PDF.js paints on a page: those in the PDF (not ones changed
+// since), and, where it's asked for the marks not saved yet, those too.
+async function hlPainted(page, mode) {
+  const store_ = page._transport && page._transport.annotationStorage;
+  const all = (await page.getAnnotations({ intent: 'display' })).filter(a => a.subtype === 'Highlight' && a.quadPoints && (a.opacity == null || a.opacity > 0.9));
+  if (!store_ || !store_.size) return all.map(a => ({ c: a.color, q: a.quadPoints, id: a.id, rect: a.rect }));
+  const mine = mode === 3 ? [...(store_.serializable.map || new Map()).values()].filter(x => x && x.pageIndex === page.pageNumber - 1) : [];
+  const gone = new Set([...((store_.modifiedIds || {}).ids || []), ...mine.map(x => x.id).filter(Boolean)]);
+  return all.filter(a => !gone.has(a.id)).map(a => ({ c: a.color, q: a.quadPoints, id: a.id, rect: a.rect }))
+    .concat(mine.filter(x => !x.deleted && x.annotationType === 9 && x.quadPoints && !(x.opacity <= 0.9)).map(x => ({ c: x.color, q: x.quadPoints })));
+}
+// Every picture made of a page (on screen, its thumbnail, a print) goes
+// through here, so all of them have it.
+function hlPaintRight(page) {
+  const proto = Object.getPrototypeOf(page);
+  if (proto.llRender) return;
+  proto.llRender = proto.render;
+  proto.render = function (o) {
+    const ctx0 = o.canvasContext, base = ctx0 ? ctx0.getTransform() : null, task = this.llRender(o), mode = o.annotationMode == null ? 1 : o.annotationMode;
+    if (!mode || o.isEditing) return task;
+    const covered = hlPainted(this, mode).then(hlCovered).catch(() => []);
+    const done = task.promise.then(async r => {
+      const list = await covered, cv = o.canvas || (ctx0 && ctx0.canvas);
+      if (!list.length || !cv || !cv.width) return r;
+      const ctx = ctx0 || cv.getContext('2d'), at = (x, y) => o.viewport.convertToViewportPoint(x, y);
+      ctx.save();
+      if (base) ctx.setTransform(base); else ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (o.transform) ctx.transform(...o.transform);
+      for (const { low, tops } of list) {
+        ctx.save();
+        ctx.clip(new Path2D(quadPath(low.q, at)));
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'color-dodge';
+        ctx.fillStyle = oppositeOf(low.c);
+        ctx.fill(new Path2D(tops.map(t => quadPath(t.q, at)).join('')));
+        ctx.restore();
+      }
+      ctx.restore();
+      return r;
+    });
+    done.catch(() => {});
+    Object.defineProperty(task, 'promise', { value: done });
+    return task;
+  };
+}
+// And one made since the paper was opened, which stays a layer over the
+// page's picture, on or under one that's in the picture: the same, in a layer
+// of its own over both.
+let UNDO_T = 0;
+function hlUndoSoon() { clearTimeout(UNDO_T); UNDO_T = setTimeout(hlUndo, 30); }
+// (On dark pages each highlight's box also turns what's under it light again,
+// and where two met it was turned twice, dark once more: the lower one's box
+// is cut away where a smaller one covers it.)
+function hlCut(pv, list) {
+  const layer = pv.div.querySelector(':scope > .annotationLayer');
+  if (!layer) return;
+  let box = layer.querySelector(':scope > .ll-cuts'), defs = '';
+  const cut = new Map();
+  for (const { low, tops } of list) {
+    if (!low.id || !low.rect) continue;
+    const [x0, y0, x1, y1] = low.rect, w = x1 - x0, h = y1 - y0;
+    if (!(w > 0 && h > 0)) continue;
+    let left = quadBoxes(low.q);
+    for (const [l, b, r, t] of tops.flatMap(x => quadBoxes(x.q))) {
+      left = left.flatMap(o => {
+        if (l >= o[2] || r <= o[0] || b >= o[3] || t <= o[1]) return [o];
+        const lo = Math.max(b, o[1]), hi = Math.min(t, o[3]);
+        return [[o[0], hi, o[2], o[3]], [o[0], o[1], o[2], lo], [o[0], lo, l, hi], [r, lo, o[2], hi]].filter(p => p[2] - p[0] > 0.01 && p[3] - p[1] > 0.01);
+      });
+    }
+    const id = 'llc' + pv.id + '-' + cut.size;
+    cut.set(low.id, `url("#${id}")`);
+    defs += `<clipPath id="${id}" clipPathUnits="objectBoundingBox">${left.map(p => `<rect x="${(p[0] - x0) / w}" y="${(y1 - p[3]) / h}" width="${(p[2] - p[0]) / w}" height="${(p[3] - p[1]) / h}"/>`).join('')}</clipPath>`;
+  }
+  if (!cut.size && !box) return;
+  if (!box) { box = document.createElement('div'); box.className = 'll-cuts'; layer.append(box); }
+  if (box.llHtml !== defs) { box.llHtml = defs; box.innerHTML = defs ? `<svg width="0" height="0" aria-hidden="true"><defs>${defs}</defs></svg>` : ''; }
+  for (const el of layer.querySelectorAll(':scope > section.highlightAnnotation')) {
+    const c = cut.get(el.dataset.annotationId);
+    if (c) { if (el.llClip == null) el.llClip = el.style.clipPath; el.style.clipPath = c; }
+    else if (el.llClip != null) { el.style.clipPath = el.llClip; el.llClip = null; }
+  }
+}
+async function hlUndo() {
+  const v = V.viewer, doc = V.doc;
+  if (!v || !doc || !V.ui) return;
+  const idle = v.annotationEditorMode === V.lib.AnnotationEditorType.NONE;
+  for (let i = 0; i < v.pagesCount; i++) {
+    const pv = v.getPageView(i), wrap = pv && pv.div && pv.div.querySelector('.canvasWrapper');
+    if (!wrap) continue;
+    const was = wrap.querySelector(':scope > .ll-undo'), group = wrap.querySelector(':scope > .ll-hls');
+    let d = '';
+    if (idle && pv.pdfPage && ((group && group.children.length) || pv.div.querySelector('.annotationLayer > .highlightAnnotation'))) {
+      const layer = [...V.ui.getEditors(i)].filter(e => e.div && e.div.isConnected && e.div.classList.contains('highlightEditor') && !e.deleted)
+        .map(e => { try { return e.serialize(false); } catch (err) { return null; } }).filter(x => x && x.quadPoints && !(x.opacity <= 0.9)).map(x => ({ c: x.color, q: x.quadPoints, layer: true }));
+      const page = await hlPainted(pv.pdfPage, 2).catch(() => []);
+      if (V.doc !== doc) return;
+      const at = (x, y) => pv.viewport.convertToViewportPoint(x, y), more = x => (x.layer ? (pv.pdfPage.view[2] - pv.pdfPage.view[0]) * 0.001 : 0);
+      const covered = hlCovered(page.concat(layer));
+      hlCut(pv, covered);
+      covered.forEach(({ low, tops }, n) => {
+        const mix = tops.filter(t => !!t.layer !== !!low.layer);
+        if (mix.length) d += `<clipPath id="llu${i}-${n}"><path d="${quadPath(low.q, at, more(low))}"/></clipPath><path clip-path="url(#llu${i}-${n})" fill="${oppositeOf(low.c)}" d="${mix.map(t => quadPath(t.q, at, more(t))).join('')}"/>`;
+      });
+      if (d) d = `<svg viewBox="0 0 ${pv.viewport.width} ${pv.viewport.height}" preserveAspectRatio="none" aria-hidden="true">${d}</svg>`;
+    }
+    if (!d) { if (was) was.remove(); continue; }
+    const box = was || document.createElement('div');
+    if (box.llHtml !== d) { box.className = 'll-undo'; box.innerHTML = d; box.llHtml = d; }
+    if (group && box.previousElementSibling !== group) group.after(box);
+  }
+}
 
 // Every page PDF.js counts as on screen drawn (or none to draw).
 function screenDrawn() {
@@ -1001,6 +1157,8 @@ async function openReader(entry, file, pos) {
     vStatus('Opening\u2026');
     // PDF.js takes over the buffer it's given, so hand it a copy.
     let doc = await openPdf(lib, { data: data.slice(0), enableHWA: true }).promise;
+    if (my !== V.token) { closePdf(doc); return; }
+    hlPaintRight(await doc.getPage(1));
     if (my !== V.token) { closePdf(doc); return; }
     // September's underlines and strike-throughs made real (see
     // oldLineMarks): the paper opened again, with them. (Not in the tests,
@@ -2849,6 +3007,89 @@ document.addEventListener('pointerdown', ev => {
   if (!panelOpen() || ev.target.closest('#vpPanel, .vp-well')) return;
   hidePanel();
 }, true);
+// A picker's colours, with their names, put in another order: one dragged
+// along the row (or, focused, moved with Alt and the arrow keys). A press
+// that hardly moves still chooses it. (box: what holds them; its colours may
+// be drawn again.)
+function colourSort(box) {
+  const of = b => (HL_COLORS.some(x => x[1] === b.dataset.color) ? HL_COLORS : PEN_COLORS.some(x => x[1] === b.dataset.color) ? PEN_COLORS : null);
+  // (Not a mark's own colour that's none of these: it stays last.)
+  const row = b => { const list = of(b); return [...b.parentElement.children].filter(o => o.dataset.color && of(o) === list); };
+  const move = (b, to) => {
+    const list = of(b), names = list.map(x => x[0]), n = list.find(x => x[1] === b.dataset.color)[0];
+    names.splice(names.indexOf(n), 1);
+    names.splice(to, 0, n);
+    colourOrder(list, names);
+    store.set(list === HL_COLORS ? 'hlOrder' : 'penOrder', names);
+    coloursPlace();
+  };
+  let sortedAt = 0;
+  box.addEventListener('click', ev => { if (Date.now() - sortedAt < 400) { sortedAt = 0; ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
+  box.addEventListener('dragstart', ev => ev.preventDefault());
+  box.addEventListener('keydown', ev => {
+    const b = ev.altKey && ev.target.closest('[data-color]'), by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[ev.key];
+    if (!b || !by || !of(b)) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const all = row(b), to = all.indexOf(b) + by;
+    if (to < 0 || to >= all.length) return;
+    move(b, to);
+    b.focus({ preventScroll: true });
+  });
+  box.addEventListener('pointerdown', ev => {
+    sortedAt = 0;
+    const b = ev.target.closest('[data-color]');
+    if (!b || ev.button > 0 || PULL || !of(b)) return;
+    const all = row(b), from = all.indexOf(b), R = all.map(o => o.getBoundingClientRect()), k = R[from].width / (b.offsetWidth || 1) || 1;
+    if (all.length < 2) return;
+    const col = R[1].top > R[0].top + 4, C = R.map(r => (col ? r.top + r.height / 2 : r.left + r.width / 2));
+    let on = false, to = from, far = 0;
+    const put = (o, d) => { o.style.transform = d ? `translate${col ? 'Y' : 'X'}(${d / k}px)` : ''; };
+    const mv = e => {
+      if (e.pointerId !== ev.pointerId) return;
+      const d = col ? e.clientY - ev.clientY : e.clientX - ev.clientX;
+      far = Math.max(far, Math.abs(d));
+      if (!on) {
+        if (Math.abs(d) < (e.pointerType === 'mouse' ? 5 : 10) || !b.isConnected) return;
+        on = true;
+        box.classList.add('sorting');
+        b.classList.add('sorted');
+        hlSwTip(null);
+      }
+      e.preventDefault();
+      const at = Math.max(C[0], Math.min(C[C.length - 1], C[from] + d));
+      to = C.reduce((n, c, i) => (Math.abs(c - at) < Math.abs(C[n] - at) ? i : n), from);
+      all.forEach((o, i) => put(o, i === from ? at - C[from] : i > from && i <= to ? C[i - 1] - C[i] : i < from && i >= to ? C[i + 1] - C[i] : 0));
+    };
+    const up = e => {
+      if (e.pointerId !== ev.pointerId) return;
+      ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.removeEventListener(n, i ? up : mv, true));
+      if (!on) return;
+      box.classList.remove('sorting');
+      b.classList.remove('sorted');
+      all.forEach(o => put(o, 0));
+      const same = to === from || e.type !== 'pointerup';
+      // (Back where it was, and hardly moved: a press.)
+      if (!same || far > 16) sortedAt = Date.now();
+      if (!same) move(b, to);
+    };
+    ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => window.addEventListener(n, i ? up : mv, true));
+  });
+}
+// (Every picker there is now, and Settings' names, in the order they have.)
+function coloursPlace() {
+  document.querySelectorAll('#vpPanel .vpp-row, .ll-sws').forEach(g => {
+    const at = b => { const i = HL_COLORS.findIndex(x => x[1] === b.dataset.color); return i < 0 ? PEN_COLORS.findIndex(x => x[1] === b.dataset.color) : i; };
+    const all = [...g.children].filter(o => o.dataset.color && at(o) >= 0), want = all.slice().sort((a, b) => at(a) - at(b));
+    if (all.every((o, i) => o === want[i])) return;
+    const mark = document.createComment('');
+    g.insertBefore(mark, all[0]);
+    want.forEach(o => g.insertBefore(o, mark));
+    mark.remove();
+  });
+  const names = $('#hlNames');
+  if (names) HL_COLORS.forEach(([n]) => { const i = names.querySelector('[data-hl-name="' + n.toLowerCase() + '"]'); if (i) names.append(i.closest('.hl-name')); });
+}
+colourSort($('#vpPanel'));
 $('#vpPanel').addEventListener('click', ev => chooseOption(ev.target));
 function chooseOption(el) {
   const t = V.tool;
@@ -6332,6 +6573,7 @@ function pageHold(b, ask) {
 // unless there's no room, or it's pulled the other way.
 function pullRow({ bar, by, row: g, ring, names, choose, away }) {
   const main = () => g.querySelector('[data-color][aria-pressed="true"]') || g.firstElementChild, gap = 8;
+  colourSort(g);
   const of = { box: g, by, dock: 'top', get main() { return main(); }, shut: () => open(false) };
   const isOpen = () => bar.classList.contains('ll-picking');
   // (Room under the bar, and over it.)

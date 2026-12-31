@@ -2232,6 +2232,11 @@ body.is-offline .fileicon:not(.saved), body.is-offline .pdf:not(.saved) { opacit
    difference, as each was). */
 .canvasWrapper > .ll-hls { position: absolute; inset: 0; isolation: isolate; mix-blend-mode: multiply; pointer-events: none; }
 .canvasWrapper > .ll-hls > svg.highlight { mix-blend-mode: normal; }
+/* (And what puts the colours right between those in the page's picture and
+   those in that layer: hlUndo.) */
+.canvasWrapper > .ll-undo { position: absolute; inset: 0; mix-blend-mode: color-dodge; pointer-events: none; }
+.canvasWrapper > .ll-undo > svg { display: block; width: 100%; height: 100%; }
+.viewer.dark-pages #vPages .canvasWrapper > .ll-undo { display: none; }
 .viewer.dark-pages #vPages .canvasWrapper > .ll-hls { mix-blend-mode: difference; }
 .viewer.dark-pages #vPages .annotationLayer section:is(.highlightAnnotation, .underlineAnnotation, .squigglyAnnotation, .strikeoutAnnotation) {
   -webkit-backdrop-filter: invert(1) hue-rotate(180deg) brightness(.92); backdrop-filter: invert(1) hue-rotate(180deg) brightness(.92);
@@ -3020,6 +3025,13 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .vp-sw::after { transition: scale .15s var(--glide); }
 .vp-sw.at::after { scale: 1.3; }
 .vp-panel button.at:not(.vp-sw, .on, [aria-pressed="true"]), .vp-panel .vp-sw.named.at { background: var(--side-hover); }
+/* (One dragged to another place among them: colourSort.) */
+.vp-panel [data-color], .ll-sws [data-color] { touch-action: none; -webkit-touch-callout: none; }
+.sorting, .sorting button { cursor: grabbing; }
+.sorting [data-color]:not(.sorted) { transition: transform .16s var(--glide); }
+.vp-panel .sorted, .ll-sws .sorted { position: relative; z-index: 1; }
+.vp-panel .vp-sw.sorted::after { scale: 1.2; }
+.vp-panel .vp-sw.named.sorted, .vp-panel .vp-sw.named.on.sorted { background: var(--panel); box-shadow: var(--shadow); }
 .vp-size i { width: var(--d); height: var(--d); border-radius: 50%; background: currentColor; }
 .vp-size i.ring { background: none; border: 1.6px solid currentColor; }
 /* Colours, their name, then sizes or kinds: rows, or at the sides, columns. */

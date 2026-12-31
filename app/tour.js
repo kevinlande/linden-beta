@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-31.06';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-31.07';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -78,6 +78,7 @@ const FEATURES = [
     ['Highlight', 'Drag over the words, or select a passage and choose a colour. Drag from a highlight to lengthen it. Hold the highlighter for its colours and freehand.', 'The highlighter (H) in the markup toolbar; the colours beside a passage you select', '#vpMarkup', 'annotate mark color freehand colours lengthen'],
     ['Colour names', 'Give each highlighter colour a meaning (Claim, Objection): shown on its highlights, as a filter in Annotations and in what you copy. One set, on every device.', 'Settings \u203a Appearance, or Name colours in the highlighter\u2019s colours', '#vpMarkup', 'meaning label tag category colours highlight claim objection'],
     ['Proof corrections', 'Mark corrections on proofs or drafts: drag over words to replace or delete them, or tap between words to insert. Red and numbered; listed in Annotations.', 'The Proof button (R)', '[data-tool="proof"]', 'proofread copy-edit copyedit typo caret insert replace delete corrections editor typesetter'],
+    ['Order of the colours', 'Put the colours you use most first: with a picker open, drag one, with its name, to another place. One order for the highlighter and one for the pen, on each device.', 'Any colour picker in the reader', '#vpMarkup', 'reorder rearrange sort drag color colors picker'],
     ['Underline and strike through', 'Real underlines and strike-throughs, as other apps show them. With a passage selected, the underline button underlines it (strike-through, if that\u2019s the kind it\u2019s on), and you go on reading.', 'The underline button (U); hold it for its colours and strike-through', '#vpLines', 'annotate'],
     ['Pen and text boxes', 'Draw or write by hand on the page, each word a drawing to move, turn, recolour or erase; hold still at the end of a stroke to straighten it. Or type in a text box.', 'Pen (P) and Text box (T) in the markup toolbar; hold one for its colours and sizes', '#vPalette [data-tool="pen"]', 'draw ink text box sticky note comment pin handwriting straighten shape line oval arrow star pencil pressure'],
     ['Comments beside the page', 'All of a paper\u2019s comments open in its margin, each level with its words; click one to read it whole, change it or cite in it. On a phone, arrows go from one comment to the next.', 'Comments, in the reader\u2019s toolbar', '#vCmBtn', 'review margin sidebar google docs word all open next previous'],
