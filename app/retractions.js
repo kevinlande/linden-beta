@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, pdfmatch, tour, zotero, retractions, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/retractions.js'] = '2026-12-31.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/retractions.js'] = '2026-12-31.06';
 /* ------------------------------------------------------------ retractions */
 // Asked from this page, 50 DOIs a request (docs/retractions-plan.md:
 // Crossref's own records carry Retraction Watch's notices, so OpenAlex
@@ -99,7 +99,7 @@ function rwShow() {
   if (typeof renderGroups !== 'function' || !ENTRIES.length) return;
   renderGroups();
   if (state.group === 'rw') refresh(false);
-  else { renderRwBar(); if (state.selKey) renderDetail(); }
+  else { renderRwBar(); if (state.selKey) detailSoon(); }
 }
 // A little after Linden Beta opens: those not checked in 90 days.
 let rwAutoSet = false;

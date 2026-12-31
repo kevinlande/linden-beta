@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-31.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-31.06';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1700,6 +1700,7 @@ function grpBtn(id, label, count, icon, own) {
 }
 // Recently viewed's count, made a box to type how many to show in (Enter
 // or leaving it keeps it; Esc doesn't).
+let RECENT_EDIT = null;
 function editRecentCount(b) {
   const row = document.createElement('div');
   row.className = 'grp recent-edit' + (b.classList.contains('on') ? ' on' : '');
@@ -1708,10 +1709,12 @@ function editRecentCount(b) {
   b.replaceWith(row);
   const inp = row.querySelector('input');
   inp.focus(); inp.select();
+  RECENT_EDIT = inp;
   let done = false;
   const finish = keep => {
     if (done) return;
     done = true;
+    RECENT_EDIT = null;
     const n = Math.round(+inp.value);
     if (keep && n >= 1) store.set('recentShow', Math.min(RECENT_KEEP, n));
     renderGroups();
@@ -1895,6 +1898,8 @@ function toolsHTML() {
   return h + `</div>`;
 }
 function renderGroups() {
+  // (Recently viewed's count being typed: drawn once it's done with.)
+  if (RECENT_EDIT && RECENT_EDIT === document.activeElement) return;
   const inboxCount = ENTRIES.filter(e => e.ib).length;
   // (Signed in: the Libraries section, the open one's lists under it.
   // Otherwise, the one library as before.)
@@ -3353,14 +3358,16 @@ function editTitle(h1) {
   const finish = save => {
     if (done) return;
     done = true;
+    FIELD_EDIT = null;
     const v = box.value.replace(/\s*\n\s*/g, ' ').trim();
     if (!save || v === old) { renderDetail(); return; }
     if (!v) { toast('A publication needs a title, so it wasn\u2019t changed.', 3500); renderDetail(); return; }
     if (!balanced(v)) { toast('That has unbalanced braces { }, so it wasn\u2019t saved.', 4000); renderDetail(); return; }
     h1.classList.remove('editing');
     h1.textContent = shownValue(v);
-    quickSet(e, { title: v }, 'Changed the title');
+    quickSet(fieldNow(e, 'title', old), { title: v }, 'Changed the title');
   };
+  FIELD_EDIT = { box, key: e.k, leave: () => finish(true) };
   box.addEventListener('input', fit);
   box.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
@@ -3388,13 +3395,15 @@ function editCite(span) {
   const finish = save => {
     if (done) return;
     done = true;
+    FIELD_EDIT = null;
     const v = n === 'month' ? tidyMonth(input.value) : input.value.trim();
     if (!save || v === old) { renderDetail(); return; }
     if (!balanced(v)) { toast('That has unbalanced braces { }, so it wasn\u2019t saved.', 4000); renderDetail(); return; }
     span.classList.remove('editing');
     span.textContent = shownValue(v);
-    quickSet(e, { [n]: v });
+    quickSet(fieldNow(e, n, old), { [n]: v });
   };
+  FIELD_EDIT = { box: input, key: e.k, leave: () => finish(true) };
   input.addEventListener('input', fit);
   input.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
@@ -3536,7 +3545,20 @@ new ResizeObserver(() => {
   if (!!detailEl.dataset.wide !== detailWide()) { const top = detailEl.scrollTop; renderDetail(); detailEl.scrollTop = top; }
   else fitSelActs();
 }).observe(detailEl);
+// A field of the details being changed in place (the title, a piece of the
+// citation, the cite key): its box, whose it is, and what leaving it does.
+// (Drawn again under it, by a check that's just finished, say, the box went
+// as you typed, and what was in it was saved half done, or lost.)
+let FIELD_EDIT = null;
+// (The publication as it is now, if the library's been read again since;
+// not if that field has changed: then it's refused, as it should be.)
+const fieldNow = (e, n, old) => { const x = BYKEY.get(e.k); return x && rawOf(x, n).trim() === old ? x : e; };
 function renderDetail() {
+  if (FIELD_EDIT && FIELD_EDIT.box.isConnected) {
+    // (Still being written: drawn once it's done with.)
+    if (FIELD_EDIT.box === document.activeElement && FIELD_EDIT.key === state.selKey && !state.picking) return;
+    FIELD_EDIT.leave();
+  }
   // (Your notes being written here: not drawn again under you as they're
   // saved; once you leave the box.)
   const nvBox = detailEl.querySelector('[data-nv-box]');

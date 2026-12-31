@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-31.05';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-31.06';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -2389,12 +2389,14 @@ function editKey(e) {
   const finish = go => {
     if (over) return;
     over = true;
-    if (go && input.value.trim() && input.value.trim() !== e.k) renameEntry(e, input.value.trim()); else renderDetail();
+    FIELD_EDIT = null;
+    if (go && input.value.trim() && input.value.trim() !== e.k) renameEntry(BYKEY.get(e.k) || e, input.value.trim()); else renderDetail();
   };
   input.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
     else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(false); }
   });
+  FIELD_EDIT = { box: input, key: e.k, leave: () => finish(false) };
   input.addEventListener('blur', () => finish(false));
 }
 // Why a cite key won't do ('' if it will).
