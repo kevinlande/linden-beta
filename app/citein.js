@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2027-01-01.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citein.js'] = '2027-01-01.02';
 // Where you can cite: a report's sections, a publication's notes (in the
 // details, beside the paper, popped out) and your notes on a draft.
 const CI_ED = '.notes-rich[data-rp-sec], .notes-rich[data-notes-key], .rv-nedit';
@@ -638,9 +638,11 @@ const ciHideSoon = () => { clearTimeout(CI.hideT); CI.hideT = setTimeout(() => {
 function ciCardPlace() {
   const el = CI.card, a = CI.cardAt;
   if (!el || !a) return;
-  const w = el.offsetWidth, h = el.offsetHeight;
+  const w = el.offsetWidth, h = el.offsetHeight, end = seenBottom() - 8;
+  // (On the side it's on, with the pointer in it: as ccPlace.)
+  if (!CI.inCard || !el.dataset.side) el.dataset.side = a.bottom + 4 + h <= end ? 'below' : 'above';
   el.style.left = Math.max(8, Math.min(innerWidth - w - 8, a.left - 12)) + 'px';
-  el.style.top = (a.bottom + 4 + h <= seenBottom() - 8 ? a.bottom + 4 : Math.max(8, a.top - h - 4)) + 'px';
+  el.style.top = Math.max(8, el.dataset.side === 'below' ? Math.min(a.bottom + 4, end - h) : a.top - h - 4) + 'px';
 }
 const ciMeta = it => {
   if (it.e) return [ccNames({ e: it.e }), it.e.venue || it.e.f.journal || it.e.f.booktitle || it.e.f.publisher || '', it.e.f.year || ''].map(s => String(s).replace(/[{}]/g, '')).filter(Boolean).join(' \u00b7 ');

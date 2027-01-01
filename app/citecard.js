@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-01.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-01.02';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -1382,7 +1382,9 @@ function ccDraw() {
   }
 }
 // Beside what it's about: under it, or over it if there's no room below,
-// a few pixels away (close enough to move to without leaving).
+// a few pixels away (close enough to move to without leaving). With the
+// pointer in it, it stays on the side it's on as it grows or shrinks (its
+// work found, its abstract come), so it doesn't jump out from under it.
 function ccPlace() {
   const t = CC.t, el = CC.el;
   if (!t || !el || !t.rects.length) return;
@@ -1393,7 +1395,8 @@ function ccPlace() {
   if (t.kind === 'entry' && left + w < innerWidth - 8) { x = left; y = Math.max(8, Math.min(innerHeight - h - 8, top - 10)); }
   else {
     x = Math.max(8, Math.min(innerWidth - w - 8, t.kind === 'entry' ? t.rects[0].left : left - 12));
-    y = bottom + 4 + h <= innerHeight - 8 ? bottom + 4 : Math.max(8, top - h - 4);
+    if (!CC.inCard || !CC.side) CC.side = bottom + 4 + h <= innerHeight - 8 ? 'below' : 'above';
+    y = Math.max(8, CC.side === 'below' ? Math.min(bottom + 4, innerHeight - 8 - h) : top - h - 4);
   }
   el.style.left = x + 'px';
   el.style.top = y + 'px';
@@ -1435,7 +1438,8 @@ async function ccShow(t, pinned) {
     if (my !== CC.seq) return;
     if (!t.entry) { if (CC.el) ccClose(); return; }
   }
-  CC.t = t; CC.key = t.key; CC.pinned = !!pinned; CC.at = 0; CC.doc = V.doc; CC.noteOpen = false;
+  CC.t = t; CC.key = t.key; CC.pinned = !!pinned; CC.at = 0; CC.doc = V.doc; CC.noteOpen = false; CC.side = '';
+  if (CC.el) CC.el.style.translate = '';
   // (Asked for, with a click or tap: its first button takes the focus, given
   // back on closing.)
   if (pinned) { CC.focusNext = true; CC.back = document.activeElement; }
@@ -1446,8 +1450,13 @@ async function ccShow(t, pinned) {
     CC.el.setAttribute('role', 'dialog');
     CC.el.setAttribute('aria-label', 'The work cited');
     document.body.appendChild(CC.el);
-    CC.el.addEventListener('pointerenter', () => { CC.inCard = true; clearTimeout(CC.hideT); clearTimeout(CC.awayT); CC.awayT = 0; });
-    CC.el.addEventListener('pointerleave', () => { CC.inCard = false; if (!CC.pinned) ccHideSoon(); });
+    CC.el.addEventListener('pointerenter', ccIn);
+    CC.el.addEventListener('pointerleave', ev => {
+      // (The card got smaller, the pointer still where it was: not left.)
+      if (ccDist(CC.px, CC.py) > 0 && Math.hypot(ev.clientX - CC.px, ev.clientY - CC.py) < 1) return;
+      CC.px = ev.clientX; CC.py = ev.clientY;
+      ccOut();
+    });
     CC.el.addEventListener('click', ccClick);
   }
   ccLight(t.rects);
@@ -1520,10 +1529,26 @@ async function ccShowAt(i, my) {
     ccDraw();
   }
 }
+// The pointer come to the card: it stays, and a citation crossed on the way
+// there isn't shown instead. And gone from it.
+function ccIn() {
+  CC.inCard = true; CC.want = null; CC.leave = null;
+  clearTimeout(CC.hideT); clearTimeout(CC.showT); clearTimeout(CC.awayT); CC.awayT = 0;
+}
+function ccOut() { CC.inCard = false; if (!CC.pinned) ccHideSoon(); }
 function ccHideSoon() {
   clearTimeout(CC.hideT);
-  CC.hideT = setTimeout(() => { if (!CC.inCard && !CC.pinned) ccClose(); }, 320);
+  // (Over it after all, though it wasn't told so: it stays.)
+  CC.hideT = setTimeout(() => { if (!CC.inCard && !CC.pinned && ccDist(CC.px, CC.py) > 0) ccClose(); }, 320);
 }
+// (Where the pointer is, told by its moves too: Safari doesn't always say
+// that it has come to a card that opened, or was drawn again, under it.)
+document.addEventListener('pointermove', ev => {
+  if (!CC.el || ev.pointerType === 'touch') return;
+  CC.px = ev.clientX; CC.py = ev.clientY;
+  const on = CC.el.contains(ev.target);
+  if (on && !CC.inCard) ccIn(); else if (!on && CC.inCard) ccOut();
+}, { passive: true, capture: true });
 function ccClose() {
   CC.seq++;
   const back = CC.back, had = CC.el && CC.el.contains(document.activeElement);
@@ -1641,8 +1666,8 @@ function ccMove() {
   if (ccHoverOn()) { try { t = ccTargetAt(x, y); } catch (err) { t = null; } }
   ccWant(t, x, y);
 }
-// (Within 40px of the citation, lit.)
-const ccNearLit = (x, y) => CC.lit.some(d => { const r = d.getBoundingClientRect(); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) < 40; });
+// (Within 40px, or n, of the citation, lit.)
+const ccNearLit = (x, y, n = 40) => CC.lit.some(d => { const r = d.getBoundingClientRect(); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) < n; });
 function ccWant(t, x, y) {
   if (CC.pinned) {
     // (Kept: put away after the pointer rests elsewhere on the page a while.)
@@ -1651,7 +1676,9 @@ function ccWant(t, x, y) {
     return;
   }
   const showing = !!CC.el;
-  if (t && t.key === CC.key) { clearTimeout(CC.hideT); CC.leave = null; return; }
+  if (showing && CC.inCard) return;
+  // (Between two of its words, or at its edge, is still on it.)
+  if (showing && (t ? t.key === CC.key : ccNearLit(x, y, 2))) { clearTimeout(CC.hideT); CC.leave = null; return; }
   if (showing && !CC.leave) CC.leave = { t: Date.now(), d: ccDist(x, y) };
   // (On the way to the card: what's crossed doesn't count.)
   if (showing && CC.leave && Date.now() - CC.leave.t < 600) {
@@ -1703,7 +1730,8 @@ $('#vScroll').addEventListener('pointerleave', ev => { if (ev.pointerType !== 't
 $('#vScroll').addEventListener('scroll', () => {
   if (!CC.el && !CC.want) return;
   const sc = $('#vScroll'), dy = sc.scrollTop - CC.st0, dx = sc.scrollLeft - CC.sl0;
-  if (CC.el && CC.pinned && Math.abs(dy) < 30 && Math.abs(dx) < 30) {
+  // (A little, as a scroll comes to rest: it goes with the page.)
+  if (CC.el && Math.abs(dy) < 30 && Math.abs(dx) < 30) {
     [CC.el, ...CC.lit].forEach(el => { el.style.translate = (-dx) + 'px ' + (-dy) + 'px'; });
     return;
   }
