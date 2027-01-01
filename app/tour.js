@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2026-12-31.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/tour.js'] = '2027-01-01.01';
 /* -------------------------------------------------------------- features */
 // What Linden Beta does, by area: each feature, what it's for, where to find
 // it, its icon (see featIcon), and other words it's found by (as "tag"
@@ -50,7 +50,7 @@ const FEATURES = [
     ['Add a publication', 'Search by title and author, or give a DOI, ISBN or arXiv ID, or paste BibTeX; or take a photo of a paper\u2019s first page or a book\u2019s cover, its DOI or ISBN looked up.', '+ in the toolbar; on an iPad or iPhone, hold + to paste or take a photo', '#addBtn', 'import new doi isbn arxiv photo camera bibtex'],
     ['Adding from the web', 'One click on a paper\u2019s page opens Add, filled in, with Find PDF ready: a Safari button (Safari 27 or later), or a bookmark for other browsers.', 'Settings \u203a Extensions', 'ICON:link', 'browser extension bookmarklet import'],
     ['Find a PDF', 'Its free copy (via OpenAlex and Unpaywall), or the article through your library\u2019s proxy, in a new tab; save it, then drop it on the publication. Paywalled articles need a proxy.', 'Find PDF in the details; proxies in Settings \u203a Library', 'path:M7 3.5h7l4 4V13M14 3.5v4h4M7 3.5a1.5 1.5 0 0 0-1.5 1.5v14A1.5 1.5 0 0 0 7 20.5h4M16.5 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18.7 19.2l2 2', 'download open access proxy ezproxy'],
-    ['Add PDFs', 'A folder of PDFs, or several at once: each is attached to its publication, or looked up and added as a new one, in your library or the Inbox. You check them first.', 'The arrow beside +, or drop several on the list', '#addMore', 'import folder bulk many drop match batch pdfs'],
+    ['Add from PDFs', 'Choose a PDF and its details are filled in, to check and add. Or choose several, or a folder: each is attached to its publication or added as a new one, once you\u2019ve checked them.', 'The arrow beside +, or drop them on the list', '#addMore', 'import folder bulk many drop match batch pdfs'],
     ['Attach a PDF', 'Drop a PDF on a publication, or use Attach. A book\u2019s PDF is read for its ISBN. Several PDFs form a carousel beside the details.', 'The details pane', 'ICON:clip', 'file attachment link'],
     ['Edit the details', 'Every field, from authors to rating; or click the title or a piece of the citation line to change it in place. In the reader, Edit opens beside the paper.', 'Edit, in the details or the reader\u2019s Citation tab', 'ICON:pencil', 'fields cite key rating'],
     ['Find an abstract', 'For a publication without one: read from its PDF, or looked up online. You check and correct it before it\u2019s saved.', '+ Find abstract in the details; Find, beside Abstract in Add and Edit', 'ICON:search', 'summary missing abstract pdf openalex'],

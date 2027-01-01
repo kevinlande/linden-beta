@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2026-12-31.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2027-01-01.01';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1311,8 +1311,9 @@ document.addEventListener('drop', ev => {
   const folder = dropMany(t, 2) !== t ? paDropped(ev.dataTransfer) : null;
   if (folder || dropMany(t, files.filter(isPdf).length) !== t) {
     PA.to = addToInboxHere() ? 'inbox' : 'lib';
-    PA.group = addHere().group; PA.noGroup = false;
-    if (folder) folder.then(paStart); else paStart(files);
+    const here = addHere();
+    PA.group = here.group; PA.noGroup = false;
+    if (folder) folder.then(f => paTake(f, PA.to === 'inbox', here)); else paStart(files);
     return;
   }
   const file = files.find(isPdf);
@@ -1332,42 +1333,78 @@ document.addEventListener('drop', ev => {
 function clearAddPdf() {
   if (!sheet || sheet.mode !== 'add') return;
   sheet.pdf = null;
+  sheet.pdfBy = '';
   $('#addPdf').value = '';
-  const note = $('#addPdfName');
-  note.hidden = true;
-  note.textContent = '';
+  $('#addPdfCard').hidden = true;
+  $('#addPdfCard').textContent = '';
+  $('#sheet').classList.remove('has-pdf');
   if ($('#chPdf')) $('#chPdf').hidden = false;
-  if (/DOI or ISBN in the PDF/.test($('#sheetStatus').textContent)) sheetMsg('');
+  addHave(sheet.have);
   ibAddPdfNote();
 }
+// On the PDF's card in Add: how reading it is going (busy), how it was
+// found (ok), or what's wrong (bad).
+function pdfSay(text, kind) {
+  const el = $('#addPdfState');
+  if (!el) return;
+  el.className = 'add-pdf-state' + (kind ? ' ' + kind : '');
+  el.innerHTML = (kind === 'ok' ? ICON.check : '') + '<span>' + esc(text) + '</span>';
+}
 
-// A PDF for the Add form: shown by name, and its DOI (if its first pages
-// have one) or, for a book, its ISBN (on the copyright page, in the first
-// ten pages or the last two) looked up to fill in the details.
+// A PDF for the Add form, chosen or dropped: shown at its top, and its DOI
+// (if its first pages have one) or, for a book, its ISBN (on the copyright
+// page, in the first ten pages or the last two) looked up to fill in the
+// details; or else its title searched, to choose from.
 async function setAddPdf(file) {
   if (!sheet || sheet.mode !== 'add') return;
-  sheet.pdf = file;
+  const s = sheet, card = $('#addPdfCard'), box = $('#doiLookup');
+  s.pdf = file;
+  s.pdfBy = '';
   try { const dt = new DataTransfer(); dt.items.add(file); $('#addPdf').files = dt.files; } catch (err) { /* shown below instead */ }
-  const note = $('#addPdfName');
-  note.hidden = false;
-  note.innerHTML = '<span>PDF: ' + esc(file.name) + '</span><button type="button" class="add-pdf-x" data-add-pdf-x title="Don\u2019t add this PDF" aria-label="Don\u2019t add this PDF">' + ICON.x + '</button>';
+  $('#addPdfName').hidden = true;
+  $('#sheet').classList.add('has-pdf');
+  card.hidden = false;
+  card.innerHTML = '<span class="add-pdf-pic">' + ICON.doc + '</span><div class="add-pdf-what"><b>' + esc(file.name) + '</b><p class="add-pdf-state" id="addPdfState" role="status"></p></div>' +
+    '<button type="button" class="btn" data-add-pdf-other>Change\u2026</button>' +
+    '<button type="button" class="add-pdf-x" data-add-pdf-x title="Don\u2019t add this PDF" aria-label="Don\u2019t add this PDF">' + ICON.x + '</button>';
+  const here = () => sheet === s && s.pdf === file;
+  pmPicture(file, 44).then(url => { if (here()) card.querySelector('.add-pdf-pic').innerHTML = '<img src="' + url + '" alt="">'; }).catch(() => {});
   // (A chapter's: the book's details stay.)
-  if (sheet.chapterOf) { chPdfGiven(file); return; }
-  if ($('#doiLookup').value.trim()) return;
-  sheetMsg('Looking for a DOI or ISBN in the PDF\u2026');
-  let id = null;
-  try { id = await idFromPdf(file); } catch (err) { id = null; }
-  if (!sheet || sheet.mode !== 'add' || sheet.pdf !== file) return;
-  if (!id) { sheetMsg('There\u2019s no DOI or ISBN in the PDF\u2019s first pages. Paste one, or fill in the details yourself.'); return; }
+  if (s.chapterOf) { chPdfGiven(file); return; }
+  // (Another PDF instead: what the last one filled in goes, what you typed stays.)
+  if (s.pdfPut && box.value === s.pdfPut) {
+    box.value = '';
+    tsClose();
+    addHave(null);
+    const typed = addTyped();
+    s.pdfFilled = null;
+    renderAddFields(typed);
+  }
+  s.pdfPut = '';
+  if (box.value.trim()) { addHave(s.have); return; }
+  pdfSay('Reading it\u2026', 'busy');
+  let id = null, bad = false;
+  try { id = await idFromPdf(file); } catch (err) { bad = true; }
+  // (No DOI, ISBN or title in its details: the title printed on it.)
+  if (!id && !bad && here()) {
+    const p = await pmOpen(file, file.name).catch(() => null), t = p && !p.scan ? p.title : '';
+    if (t.length >= 12 && /\S\s+\S/.test(t)) id = { query: 'title: ' + t.replace(/\b(title|author):/gi, '$1').slice(0, 200) };
+  }
+  if (!here()) return;
+  // (Something looked up, or searched for, by you meanwhile.)
+  if (box.value.trim()) { pdfSay(''); addHave(s.have); return; }
+  if (bad) { pdfSay('This PDF couldn\u2019t be read. Fill in the details yourself.', 'bad'); return; }
+  if (!id) { pdfSay('No DOI, ISBN or title found in it. Fill in the details yourself.', 'bad'); return; }
   if (id.query) {
-    // (No DOI or ISBN, but a title (and author) in the PDF's own details:
-    // searched as one typed would be, to choose from.)
-    $('#doiLookup').value = id.query;
-    sheetMsg('No DOI in the PDF; searched by the title' + (/author:/.test(id.query) ? ' and author' : '') + ' it gives. Choose the match.');
-    tsSearch(id.query);
+    box.value = s.pdfPut = id.query;
+    pdfSay('No DOI in it. Searching by its title\u2026', 'busy');
+    await tsSearch(id.query);
+    if (!here() || box.value !== id.query) return;
+    pdfSay(TS.list.length ? 'No DOI in it. Is it one of these?' : 'No DOI in it, and nothing found by its title. Fill in the details yourself.', TS.list.length ? '' : 'bad');
     return;
   }
-  $('#doiLookup').value = id.doi || 'ISBN ' + id.isbn;
+  box.value = s.pdfPut = id.doi || 'ISBN ' + id.isbn;
+  s.pdfBy = id.doi ? 'DOI' : 'ISBN';
   lookupIntoForm();
 }
 // A valid ISBN in some text (its check digit right), 13 digits preferred.

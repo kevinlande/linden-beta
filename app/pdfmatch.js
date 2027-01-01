@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2026-12-31.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2027-01-01.01';
 /* ------------------------------------------------------------ what a PDF says it is */
 // Letters and digits only, in one string: a title broken over lines, with
 // ligatures, accents or odd dashes, still the same.
@@ -459,7 +459,7 @@ if (typeof document !== 'undefined' && $('#sheetBody')) {
 }
 
 /* ------------------------------------------------------------ several PDFs added to the library */
-// + 's menu > Add PDFs (a folder, or several), or several dropped on the
+// Several PDFs, or a folder of them, chosen from + 's menu or dropped on the
 // library: each read here as above and matched to a publication you have
 // (attached to it), or looked up online by its DOI or title (a new one, in
 // the library or the Inbox), or else asked about. One whose publication
@@ -478,18 +478,31 @@ function paSheet(html, s) {
   $('#sheet').classList.add('head-mode');
   sheet = Object.assign({ mode: 'pdfadd' }, s);
 }
-function paOpen() {
-  if (sheet) return;
-  if (PA.job) { paProgress(); return; }
-  PA.to = addToInboxHere() ? 'inbox' : 'lib';
-  // (With a group open, the new ones go in it too, unless unticked.)
-  PA.group = addHere().group; PA.noGroup = false;
-  const lib = ENTRIES.filter(e => !e.ib), none = lib.filter(e => !paHasPdf(e.k)).length;
-  paSheet(paHead('Add PDFs') + `<div class="pm"><p class="hint">Each PDF is attached to its publication if you have it, or added as a new one if you don\u2019t. ${none ? none.toLocaleString() + ' of your ' + pmN(lib.length, 'publication') + ' ' + (none === 1 ? 'has' : 'have') + ' no PDF.' : ''}</p>` +
-    '<div class="pa-pick"><button type="button" class="btn" data-pa-pick="paDirIn">Folder of PDFs\u2026</button><button type="button" class="btn" data-pa-pick="paFilesIn">Choose PDFs\u2026</button></div>' +
-    '<input type="file" id="paDirIn" webkitdirectory multiple hidden><input type="file" id="paFilesIn" accept="application/pdf,.pdf" multiple hidden>' +
-    '<p class="hint">They\u2019re read on this device; one you don\u2019t have is looked up online by its DOI or title. Nothing changes until you\u2019ve seen what goes where, and your own files stay as they are.</p></div>', { step: 'pick' });
+// + 's menu > From a PDF, or its Folder: the browser's chooser at once.
+function paPick(folder) {
+  const old = $('#paPickIn');
+  if (old) old.remove();
+  const el = document.createElement('input'), inbox = addToInboxHere(), here = addHere();
+  el.type = 'file'; el.id = 'paPickIn'; el.hidden = true; el.multiple = true;
+  if (folder) el.webkitdirectory = true; else el.accept = 'application/pdf,.pdf';
+  el.addEventListener('change', () => { const f = Array.from(el.files); el.remove(); paTake(f, inbox, here); });
+  el.addEventListener('cancel', () => el.remove());
+  document.body.appendChild(el);
+  el.click();
 }
+// The files chosen: one opens Add, filled in from it, as one dropped on the
+// library does; several, or a folder's, go in the list to check. (here: from
+// addHere. With a group open, the new ones go in it too, unless unticked.)
+function paTake(files, inbox, here) {
+  if (sheet) return;
+  const list = paPdfs(files);
+  if (list.length === 1) { openAdd(list[0], inbox, here); return; }
+  if (PA.job) { paProgress(); return; }
+  PA.to = inbox ? 'inbox' : 'lib';
+  PA.group = here.group; PA.noGroup = false;
+  paStart(list);
+}
+const paPdfs = files => Array.from(files || []).filter(f => isPdf(f) && !/(^|\/)\./.test(f.webkitRelativePath || f.name));
 // Files dropped, folders among them opened. (Their entries are taken at
 // once: the drop's own list is gone a moment later.)
 function paDropped(dt) {
@@ -564,7 +577,7 @@ async function paFound(x, refs, c) {
 }
 async function paStart(files) {
   if (PA.job) { toast('Still adding the last PDFs.', 3000); return; }
-  const list = Array.from(files || []).filter(f => isPdf(f) && !/(^|\/)\./.test(f.webkitRelativePath || f.name));
+  const list = paPdfs(files);
   if (!list.length) { toast('There are no PDFs there.', 3000); return; }
   if (sheet && sheet.mode !== 'pdfadd') return;
   const mine = ++PA.run, refs = paLib(), items = list.map(f => ({ file: f, name: f.name, path: f.webkitRelativePath || f.name, at: '', to: '', list: [], why: '' }));
@@ -774,7 +787,7 @@ function paClosed() {
 }
 window.addEventListener('beforeunload', ev => { if (!window.LIBLANDE_TRY && PA.job && !PA.job.all) { ev.preventDefault(); ev.returnValue = ''; } });
 if (typeof document !== 'undefined' && $('#sheetBody')) {
-  $('#sheetBody').addEventListener('change', ev => { if (ev.target.id === 'paGroup') PA.noGroup = !ev.target.checked; if (ev.target.id === 'paDirIn' || ev.target.id === 'paFilesIn') paStart(ev.target.files); });
+  $('#sheetBody').addEventListener('change', ev => { if (ev.target.id === 'paGroup') PA.noGroup = !ev.target.checked; });
   $('#sheetBody').addEventListener('input', ev => {
     if (!sheet || sheet.mode !== 'pdfadd' || !PA.st || !ev.target.classList.contains('pm-find')) return;
     const words = norm(ev.target.value).split(/\s+/).filter(Boolean), refs = PA.st.refs;
@@ -783,8 +796,7 @@ if (typeof document !== 'undefined' && $('#sheetBody')) {
   });
   $('#sheetBody').addEventListener('click', ev => {
     if (!sheet || sheet.mode !== 'pdfadd') return;
-    const on = s => ev.target.closest(s), pick = on('[data-pa-pick]');
-    if (pick) { $('#' + pick.dataset.paPick).click(); return; }
+    const on = s => ev.target.closest(s);
     if (on('[data-pa-copy]')) { copy(sheet.job.out.map(x => x.path).join('\n'), 'Copied'); return; }
     if (on('[data-pa-stuck]')) { closeSheet(); openWaiting(); return; }
     if (on('[data-pa-none]')) { closeSheet(); setGroup('all'); openSearch(true); $('#q').value = '-has:pdf'; $('#q').dispatchEvent(new Event('input', { bubbles: true })); return; }

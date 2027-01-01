@@ -450,7 +450,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .sheet.in-side.compact .fld, .sheet.in-side.compact .fld.short, .sheet.in-side.compact .fld.short.lead { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
 .sheet.in-side.compact .fld > label, .sheet.in-side.compact .fld > .lbl { padding-top: 4px; }
 .sheet.in-side.compact #sheetBody > .check { margin-left: 0; }
-.sheet.in-side.compact .fld > .kw-sugs, .sheet.in-side.compact .fld > .add-pdf-name { grid-column: auto; }
+.sheet.in-side.compact .fld > .kw-sugs, .sheet.in-side.compact .fld > .dup-note, .sheet.in-side.compact .fld > .add-pdf-name { grid-column: auto; }
 /* On a desktop, Edit fills the details pane under the list instead. */
 .sheet-note { font-size: 13px; }
 /* Adding and editing: the title between Cancel and Add (or Save), in a row
@@ -945,9 +945,24 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
 .add-pdf-x { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; }
 @media (hover: hover) { .add-pdf-x:hover { color: var(--text); background: var(--side-hover); } }
 .add-pdf-x .i { width: 14px; height: 14px; }
+/* The PDF chosen, at the top of Add. */
+.add-pdf-card:not([hidden]) { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.add-pdf-pic { flex: none; display: grid; place-items: center; width: 46px; height: 60px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: #8b9692; overflow: hidden; }
+.add-pdf-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.add-pdf-what { flex: 1; min-width: 0; }
+.add-pdf-what b { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-pdf-state { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.add-pdf-state.bad { color: var(--warn); }
+.add-pdf-state > .i { flex: none; width: 15px; height: 15px; color: var(--accent); }
+.add-pdf-state.busy::before { content: ""; flex: none; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: ts-spin .8s linear infinite; }
+.add-pdf-card > .btn { flex: none; min-height: 32px; height: 32px; padding: 0 12px; font-size: 13.5px; }
+.sheet.has-pdf .add-pdf-fld { display: none; }
+.sheet.to-attach [inert] { opacity: .45; }
+.ts-none { margin: 2px 0 4px 10px; }
+.dup-note [data-have-new] { margin-left: 8px; }
 /* (In the compact form, beside the PDF box, not under its name.) */
 .sheet.compact .fld > .add-pdf-name { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
-.sheet.compact .fld > .ts-list { grid-column: 2; }
+.sheet.compact .fld > .ts-list, .sheet.compact .fld > .dup-note { grid-column: 2; }
 .rl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 0 2px; font-size: 13px; }
 .rl-bar .btn { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
 .rl-bar.on { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
@@ -2464,6 +2479,11 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 #readerBtn, #addBtn, .icon-menu button, .add-menu { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .menu-list.add-menu button.mi { display: flex; align-items: center; gap: 11px; }
 .add-menu .mi > .i { width: 20px; height: 20px; flex: none; }
+.add-menu .mi-pair { display: flex; align-items: center; gap: 6px; }
+.add-menu .mi-pair > .mi { flex: 1; min-width: 0; }
+.menu-list.add-menu .mi-side { flex: none; width: auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; min-height: 32px; margin-right: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.add-menu .mi-side .i { width: 16px; height: 16px; }
+@media (pointer: coarse) { .menu-list.add-menu .mi-side { height: 40px; min-height: 40px; } .add-pdf-card > .btn { height: 40px; min-height: 40px; } }
 .recent-menu .rc-none { margin: 0; padding: 8px 10px; font-size: 13px; color: var(--muted); }
 .link-menu button { display: flex; align-items: center; gap: 10px; }
 .v-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
@@ -3637,7 +3657,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
   .sheet.compact .fld, .sheet.compact .fld.short, .sheet.compact .fld.short.lead { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
   .sheet.compact .fld > label, .sheet.compact .fld > .lbl { padding-top: 4px; }
   .sheet.compact #sheetBody > .check { margin-left: 0; }
-  .sheet.compact .fld > .add-pdf-name, .sheet.compact .fld > .ts-list, .sheet.compact .fld > .kw-sugs { grid-column: auto; }
+  .sheet.compact .fld > .add-pdf-name, .sheet.compact .fld > .ts-list, .sheet.compact .fld > .dup-note, .sheet.compact .fld > .kw-sugs { grid-column: auto; }
   .v-title, .v-bar .btn span, .v-lib span { display: none; }
   /* Edit as just the pencil. */
   .d-edit span { display: none; }
@@ -4005,7 +4025,6 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .pm-more { margin: 12px auto 0; }
 .pm > .hint { margin-top: 12px; }
 /* Several PDFs added (_test/mock-pdf-match-library.html). */
-.pa-pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 4px; }
 .pa-to { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 13.5px; }
 .pa-to .seg { grid-template-columns: repeat(2, auto); }
 .pa-to .seg button { padding: 4px 14px; }

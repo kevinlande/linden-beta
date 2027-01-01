@@ -5,7 +5,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/titlesearch.js'] = '2026-12-31.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/titlesearch.js'] = '2027-01-01.01';
 /* ------------------------------------------------------------ title search */
 // A title (with an author or a year, if you like) typed in Add's lookup
 // box, instead of a DOI: candidates from Crossref (articles, chapters, and
@@ -268,7 +268,7 @@ function tsRender(more, failed) {
     `<span class="ts-title">${esc(c.title)}</span>` +
     `<span class="ts-meta">${[names(c), c.year, c.venue && c.venue !== c.title ? '<i>' + esc(c.venue) + '</i>' : ''].filter(Boolean).map(s => s.startsWith('<i>') ? s : esc(s)).join(' \u00b7 ')}</span>` +
     `<span class="ts-tags"><span class="ts-kind">${c.review ? 'Book review' : TS_KINDS[c.type] || 'Other'}</span>${c.doi ? '' : '<span class="ts-kind">No DOI</span>'}${c.have ? '<span class="ts-have">In your library</span>' : ''}</span>` +
-    `</button>`).join('') + (note ? `<p class="ts-note${more ? ' busy' : ''}">${esc(note)}</p>` : '');
+    `</button>`).join('') + (TS.list.length && !more && sheet && sheet.pdf && sheet.pdfPut === TS.q ? '<button type="button" class="linkish ts-none" data-ts-none>None of these: fill it in myself</button>' : '') + (note ? `<p class="ts-note${more ? ' busy' : ''}">${esc(note)}</p>` : '');
   box.hidden = false;
 }
 function tsClose() {
@@ -283,17 +283,20 @@ function tsClose() {
 // One chosen: through the DOI lookup if it has a DOI (Crossref's details,
 // abstract and all), or else from what the search found.
 function tsChoose(c) {
+  // (One offered for the PDF chosen: said on its card, and what you've
+  // typed kept.)
+  const s = sheet, mine = !!s.pdf && !!s.pdfPut && $('#doiLookup').value === s.pdfPut;
   tsClose();
-  if (c.doi) { $('#doiLookup').value = c.doi; lookupIntoForm(); return; }
+  if (c.doi) { if (mine) { s.pdfPut = c.doi; s.pdfBy = 'title'; } $('#doiLookup').value = c.doi; lookupIntoForm(); return; }
   sheet.extra = {};
-  const sel = $('#addType');
+  const sel = $('#addType'), typed = mine ? addTyped() : {};
   sel.value = TYPE_CHOICES.some(([v]) => v === c.type) ? c.type : 'misc';
   const f = {};
   Object.keys(c.fields).forEach(n => { if (c.fields[n]) f[n] = c.fields[n]; });
-  renderAddFields(f);
+  if (mine) addFill(f, typed); else renderAddFields(f);
   $('#doiLookup').value = '';
   addHave(c.have);
-  sheetMsg('Filled in from ' + c.src + '.');
+  if (mine) pdfSay('Found by its title', 'ok'); else sheetMsg('Filled in from ' + c.src + '.');
 }
 
 // In the box: searched on a pause in typing (or Return, in fillFromBox);
@@ -309,6 +312,14 @@ if (TS_PAGE) $('#sheetBody').addEventListener('input', ev => {
   TS.t = setTimeout(() => tsSearch(q), TS_PAUSE);
 });
 if (TS_PAGE) $('#sheetBody').addEventListener('click', ev => {
+  if (ev.target.closest('#tsList [data-ts-none]')) {
+    tsClose();
+    $('#doiLookup').value = sheet.pdfPut = '';
+    pdfSay('');
+    const el = $('#addFields [data-field="title"]');
+    if (el) el.focus();
+    return;
+  }
   const b = ev.target.closest('#tsList [data-ts]');
   if (b && TS.list[+b.dataset.ts]) tsChoose(TS.list[+b.dataset.ts]);
 });

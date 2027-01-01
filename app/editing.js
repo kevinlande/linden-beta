@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2026-12-31.07';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2027-01-01.01';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -308,7 +308,7 @@ function showSheet(html, saveLabel) {
   sheetBusy(false);
   // (On an iPad or computer, a panel over the library; a phone's fills the
   // screen.)
-  $('#sheet').classList.remove('head-mode', 'compact', 'join-sheet', 'pr-sheet-mode', 'os-mode', 'news-mode');
+  $('#sheet').classList.remove('has-pdf', 'to-attach', 'head-mode', 'compact', 'join-sheet', 'pr-sheet-mode', 'os-mode', 'news-mode');
   $('#sheet').classList.add('pop');
   sheetBodyHTML(html);
   $('#sheetSave').textContent = saveLabel;
@@ -325,17 +325,45 @@ function showSheet(html, saveLabel) {
 }
 // Add: a work found that's already in the library, said above the form
 // until another is looked up (not in a toast, gone before you reach Add).
+// (With a PDF chosen, and that one without any: the main button attaches
+// it there, unless you say it's to be another entry.)
 function addHave(have) {
   const old = $('#addHave');
   if (old) old.remove();
+  const add = !!sheet && sheet.mode === 'add';
+  if (add) sheet.have = have || null;
+  const to = add && have && gs && sheet.pdf && !sheet.chapterOf && !sheet.inboxId && !have.ib && sheet.separate !== have.k && !paHasPdf(have.k);
+  if (add) addAttaches(to ? have : null);
   if (!have) return;
   const n = document.createElement('div');
   n.id = 'addHave';
   n.className = 'dup-note';
-  n.innerHTML = `${ICON.dups}<span>Already in your library: \u201c${esc(have.f.title || have.k)}\u201d. You can still add it.</span>`;
+  n.innerHTML = to ? `${ICON.dups}<span><b>Already in your library, without a PDF:</b> \u201c${esc(have.f.title || have.k)}\u201d. <button type="button" data-have-show>Show it</button> <button type="button" data-have-new>Add as a separate entry instead</button></span>`
+    : `${ICON.dups}<span>Already in your library: \u201c${esc(have.f.title || have.k)}\u201d. You can still add it.</span>`;
   const row = $('#doiLookup') && ($('#doiLookup').closest('.doi-row') || $('#doiLookup').parentElement);
   if (row) row.after(n);
 }
+// Add's button, to attach its PDF to e (one you have), or as it was (null);
+// the form below is set aside meanwhile.
+function addAttaches(e) {
+  const go = [$('#sheetSave'), $('#sheetBody .sheet-go')];
+  if (!!sheet.attachTo !== !!e) go.forEach(b => { if (e) b.dataset.was = b.textContent; b.textContent = e ? 'Attach PDF to it' : b.dataset.was; });
+  sheet.attachTo = e ? e.k : '';
+  $('#sheet').classList.toggle('to-attach', !!e);
+  const find = $('#doiLookup').closest('.fld');
+  for (let el = find.nextElementSibling; el; el = el.nextElementSibling) if (el.matches('.fld, .fields-grid, .check')) el.inert = !!e;
+}
+$('#sheetBody').addEventListener('click', ev => {
+  if (!sheet || sheet.mode !== 'add' || !sheet.have) return;
+  const have = sheet.have;
+  if (ev.target.closest('[data-have-new]')) { sheet.separate = sheet.dupWarned = have.k; addHave(have); $('#sheetBody .sheet-go').focus({ preventScroll: true }); }
+  else if (ev.target.closest('[data-have-show]')) {
+    const pdf = sheet.pdf, inbox = sheet.toInbox, here = addHere();
+    closeSheet();
+    if ($('#viewer').hidden) addShown(have.k);
+    toast('The PDF isn\u2019t attached yet', 10000, { label: 'Go back', run: () => { if (!sheet) openAdd(pdf, inbox, here); } });
+  }
+});
 function sheetMsg(msg, isError) {
   const e = $('#sheetError'), s = $('#sheetStatus');
   e.hidden = !(isError && msg); e.textContent = isError ? msg : '';
@@ -544,6 +572,8 @@ function openAdd(pdf, inbox, here) {
   sheet = { mode: 'add', pdf: null, toInbox: !!inbox };
   const save = inbox ? 'Add to Inbox' : 'Add to library';
   const h = sheetHead(inbox ? 'Add to your Inbox' : 'Add a publication', save) +
+    // (Its PDF, once there's one: see setAddPdf. Else chosen at the foot.)
+    '<div class="add-pdf-card" id="addPdfCard" hidden></div>' +
     `<div class="fld"><label for="doiLookup">Find</label><div class="doi-row">` +
     `<input id="doiLookup" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Title, DOI, ISBN, arXiv ID or BibTeX" aria-controls="tsList">` +
     `<button type="button" class="btn" id="doiGo" title="Look it up and fill in the form" aria-label="Search">${ICON.search}<span>Search</span></button>` +
@@ -556,7 +586,7 @@ function openAdd(pdf, inbox, here) {
     `<div class="fields-grid" id="addFields"></div>` + keywordEditor([]) +
     // (Not for the Inbox: its works aren't in the library, to be grouped.)
     (inbox ? '' : groupField()) +
-    `<div class="fld"><label for="addPdf">PDF <span class="opt">(optional)</span></label><div class="add-pdf-row"><input type="file" id="addPdf" accept="application/pdf,.pdf" hidden><label class="btn add-pdf-pick" for="addPdf" tabindex="0" role="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V4"/><path d="M14 3.5v4h4"/></svg><span>Choose PDF\u2026</span></label>` +
+    `<div class="fld add-pdf-fld"><label for="addPdf">PDF <span class="opt">(optional)</span></label><div class="add-pdf-row"><input type="file" id="addPdf" accept="application/pdf,.pdf" hidden><label class="btn add-pdf-pick" for="addPdf" tabindex="0" role="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V4"/><path d="M14 3.5v4h4"/></svg><span>Choose PDF\u2026</span></label>` +
     // (Its free copy, or the article through your library: see findpdf.js.)
     `<details class="menu" id="addFind"><summary class="btn" title="Its free copy, or the article through your library">${FIND_ICON}<span>Find PDF</span>${ICON.chev}</summary><div class="menu-list" role="menu" id="addFindList"></div></details></div>` +
     `<p class="add-pdf-name" id="addPdfName" hidden></p></div>` +
@@ -569,7 +599,10 @@ function openAdd(pdf, inbox, here) {
   // (A PDF chosen here is read for its DOI or ISBN too, as one dropped is.)
   $('#sheetBody .add-pdf-pick').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('#addPdf').click(); } });
   $('#addPdf').addEventListener('change', ev => { const f = ev.target.files[0]; if (f && sheet && f !== sheet.pdf) setAddPdf(f); });
-  $('#addPdfName').addEventListener('click', ev => { if (ev.target.closest('[data-add-pdf-x]')) clearAddPdf(); });
+  $('#addPdfCard').addEventListener('click', ev => {
+    if (ev.target.closest('[data-add-pdf-x]')) clearAddPdf();
+    else if (ev.target.closest('[data-add-pdf-other]')) $('#addPdf').click();
+  });
   if (pdf) setAddPdf(pdf);
 }
 // Adding from a paper's web page: a link to Linden Beta ending
@@ -905,27 +938,49 @@ async function pasteIntoForm(read) {
 
 async function lookupIntoForm() {
   addHave(null);
-  if (sheet) sheet.extra = {};
+  const s = sheet, by = (s && s.pdf && s.pdfBy) || '';
+  if (s) { s.extra = {}; s.pdfBy = ''; }
   const doi = $('#doiLookup').value.trim();
   if (!doi) { sheetMsg('Type a title, or paste a DOI or ISBN, first.', true); return; }
+  // (From its PDF: said on the PDF's card.)
+  const say = (m, bad) => { if (by) pdfSay(m, bad ? 'bad' : /\u2026$/.test(m) ? 'busy' : 'ok'); else sheetMsg(m, bad); };
   $('#doiGo').disabled = true;
-  sheetMsg(/^\s*(isbn|\d{9})/i.test(doi) ? 'Looking up the ISBN\u2026' : 'Looking up the DOI\u2026');
+  say(/^\s*(isbn|\d{9})/i.test(doi) ? 'Looking up the ISBN\u2026' : 'Looking up the DOI\u2026');
   try {
     const r = await callServer('lookupDoi', doi);
+    if (sheet !== s) return false;
+    const typed = by ? addTyped() : {};
     $('#addType').value = TYPE_CHOICES.some(([v]) => v === r.type) ? r.type : 'misc';
-    renderAddFields(r.fields);
+    if (by) addFill(r.fields, typed); else renderAddFields(r.fields);
     const digits = v => String(v || '').replace(/[^\dXx]/g, '').toUpperCase();
     const have = (r.fields.doi && ENTRIES.find(x => (x.f.doi || '').toLowerCase() === r.fields.doi.toLowerCase())) ||
-      (r.fields.isbn && ENTRIES.find(x => String(x.f.isbn || '').split(/[,;\s]+/).map(digits).includes(r.fields.isbn)));
+      (r.fields.isbn && ENTRIES.find(x => String(x.f.isbn || '').split(/[,;\s]+/).map(digits).includes(r.fields.isbn))) ||
+      (by && paInLib(r));
     addHave(have);
-    sheetMsg('Filled in from ' + (r.source || 'Crossref') + '.');
+    say(by ? 'Found by its ' + by : 'Filled in from ' + (r.source || 'Crossref') + '.');
     return true;
   } catch (err) {
-    sheetMsg(errText(err), true);
+    if (sheet === s) say(errText(err), true);
     return false;
   } finally {
-    $('#doiGo').disabled = false;
+    if ($('#doiGo')) $('#doiGo').disabled = false;
   }
+}
+// What you've typed in Add's fields yourself (not what a PDF filled in).
+function addTyped() {
+  const was = sheet.pdfFilled || {}, out = {};
+  Object.entries(sheetValues()).forEach(([n, v]) => { if (v && v !== was[n]) out[n] = v; });
+  return out;
+}
+// The fields filled in from a PDF, what you've typed kept, and the one
+// you're typing in still yours.
+function addFill(fields, typed) {
+  const a = document.activeElement, n = a && a.closest('#addFields') && a.dataset.field, at = n ? [a.selectionStart, a.selectionEnd] : null;
+  renderAddFields(fields);
+  sheet.pdfFilled = sheetValues();
+  renderAddFields(Object.assign({}, fields, typed));
+  const el = n && $('#addFields [data-field="' + n + '"]');
+  if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(at[0], at[1]); } catch (err) { /* not a text box */ } }
 }
 
 // (A PDF of this name in the folder, made since `since`: one that arrived
@@ -1290,6 +1345,14 @@ function newEntry(type, key, vals, now, inbox) {
   return e;
 }
 async function saveAdd() {
+  const to = sheet.attachTo && BYKEY.get(sheet.attachTo);
+  if (to && sheet.pdf) {
+    const pdf = sheet.pdf;
+    closeSheet();
+    if ($('#viewer').hidden) addShown(to.k);
+    attachFile(to, pdf, true);
+    return;
+  }
   $('#sheetBody').querySelectorAll('[data-field="author"], [data-field="editor"]').forEach(el => namesTidy(el, false));
   const type = $('#addType').value, vals = sheetValues();
   if (!vals.title) { sheetMsg('A publication needs a title.', true); return; }
@@ -1470,7 +1533,7 @@ function reopenAdd(snap, why) {
   kws.forEach(addKeyword);
   if ($('#grpEdit')) grpSet($('#grpEdit'), snap.groups || []);
   $('#addRL').checked = snap.toRead;
-  sheet.dupWarned = snap.dup;
+  sheet.dupWarned = sheet.separate = snap.dup;
   if (snap.inboxId) { sheet.inboxId = snap.inboxId; sheet.inboxPdf = snap.inboxPdf; ibAddPdfNote(); }
   sheetMsg(why, true);
 }
@@ -1578,7 +1641,11 @@ function openAddMenu(btn) {
     (addToInboxHere()
       ? `<button type="button" role="menuitem" class="mi" data-add="library">${ICON.lib}<span class="op-text"><span class="rc-title">Add to library</span><span class="rc-sub">Straight into your .bib</span></span></button>`
       : `<button type="button" role="menuitem" class="mi" data-add="inbox">${ICON.inbox}<span class="op-text"><span class="rc-title">Add to Inbox</span><span class="rc-sub">To read and decide on, not in your library yet</span></span></button>`) +
-    (gs ? `<button type="button" role="menuitem" class="mi" data-add="pdfs">${ICON.doc}<span class="op-text"><span class="rc-title">Add PDFs</span><span class="rc-sub">A folder, or several at once</span></span></button>` : '') +
+    // (A folder has its own button: a browser's file chooser takes files or
+    // a folder, not both. While several are being added, how that's going.)
+    (gs ? `<div class="mi-pair" role="none"><button type="button" role="menuitem" class="mi" data-add="pdfs">${ICON.doc}<span class="op-text"><span class="rc-title">From a PDF</span><span class="rc-sub">Choose one, or several</span></span></button>` +
+      (PA.job ? '<button type="button" role="menuitem" class="btn mi-side" data-add="progress">Progress</button>'
+        : 'webkitdirectory' in HTMLInputElement.prototype ? `<button type="button" role="menuitem" class="btn mi-side" data-add="folder" title="Add a folder of PDFs">${ICON.folder}<span>Folder</span></button>` : '') + '</div>' : '') +
     (book ? `<button type="button" role="menuitem" class="mi" data-add="chapter">${ICON.addChapter}<span class="op-text"><span class="rc-title">Add a chapter</span><span class="rc-sub">To ${esc(shortTitle(book.f.title || book.k))}</span></span></button>` : '');
   document.body.appendChild(m);
   $('#addMore').setAttribute('aria-expanded', 'true');
@@ -1596,7 +1663,8 @@ function openAddMenu(btn) {
     const b = ev.target.closest('[data-add]');
     if (!b) return;
     closeAddMenu();
-    if (b.dataset.add === 'pdfs') { paOpen(); return; }
+    if (b.dataset.add === 'progress') { if (PA.job) paProgress(); return; }
+    if (b.dataset.add === 'pdfs' || b.dataset.add === 'folder') { paPick(b.dataset.add === 'folder'); return; }
     if (b.dataset.add === 'chapter') { if (book) openAddChapter(book, null, addHere()); return; }
     if (b.dataset.add === 'inbox' || b.dataset.add === 'library') { openAdd(undefined, b.dataset.add === 'inbox', addHere()); return; }
     if (b.dataset.add === 'paste') {
