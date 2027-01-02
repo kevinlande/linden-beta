@@ -1985,7 +1985,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-title-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
 /* The start page, with no paper open: three lists of papers to open,
    the reader's tools put away meanwhile. */
-.viewer.start .v-tools, .viewer.start .v-palrow, .viewer.start #vPalette, .viewer.start .v-scroll, .viewer.start .v-rail, .viewer.start .v-pagepill, .viewer.start .v-side, .viewer.start .v-fside { display: none !important; }
+.viewer.start .v-tools, .viewer.start .v-palrow, .viewer.start #vPalette, .viewer.start .v-scroll, .viewer.start .v-rail, .viewer.start .v-pagepill, .viewer.start .v-pagetag, .viewer.start .v-side, .viewer.start .v-fside { display: none !important; }
 /* (The sidebar button left in its place, grayed out: no paper to show
    pages of, but nothing moves from library to reader.) */
 .viewer.start #vSideBtn { opacity: .35; pointer-events: none; }
@@ -2056,7 +2056,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 @media (hover: hover) { .v-title-x:hover { opacity: 1; } }
 .v-tools { display: flex; align-items: center; gap: 2px; }
 /* Page and zoom: a panel from the bar. */
-.menu-list.v-view { width: 232px; padding: 6px; font-size: 13.5px; }
+.menu-list.v-view { width: 258px; padding: 6px; font-size: 13.5px; }
 .vv-row { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 6px; }
 .vv-row > :first-child { flex: 1; }
 .vv-row input { width: 48px; height: 28px; padding: 0 4px; text-align: center; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font: 13.5px var(--ui); font-variant-numeric: tabular-nums; }
@@ -2543,6 +2543,25 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .viewer.side-open .v-pagepill { left: calc(50% + var(--side-w, 200px) / 2); }
 .viewer.fside-open .v-pagepill { left: calc(50% - var(--fside-w, 300px) / 2); }
 .viewer.side-open.fside-open .v-pagepill { left: calc(50% + (var(--side-w, 200px) - var(--fside-w, 300px)) / 2); }
+/* The page number kept showing (Page and zoom): quiet in the bottom left
+   corner, beside the sidebar; darker as the pages go by. */
+.v-pagetag { position: absolute; z-index: 4; left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px) + var(--peek-h, 0px)); display: flex; align-items: center; height: 26px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 90%, transparent); box-shadow: 0 0 0 1px var(--line); color: var(--muted); font: 500 12px var(--ui); font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .25s, color .25s, box-shadow .25s; }
+.v-pagetag[hidden], .v-pagetag [hidden] { display: none; }
+.viewer.side-open .v-pagetag { left: calc(10px + var(--side-w, 200px)); }
+.v-pagetag button { position: relative; height: 100%; padding: 0 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; cursor: pointer; }
+.v-pagetag button::before { content: ""; position: absolute; inset: -4px; }
+.v-pagetag b { font-weight: 600; }
+.v-pagetag.stir { background: rgba(27, 35, 33, .85); color: #fff; box-shadow: none; transition: background .12s, color .12s; }
+@media (hover: hover) { .v-pagetag:not(.stir) button:hover { color: var(--text); } }
+.v-pagetag input { width: 44px; height: 20px; margin: 0 3px 0 4px; padding: 0 3px; text-align: center; border: 1px solid var(--accent); border-radius: 999px; background: var(--bg); color: var(--text); font: 600 12px var(--ui); outline: 0; }
+.v-pagetag.typing { background: var(--panel); color: var(--muted); }
+.v-pagetag.typing button { order: 2; padding-left: 2px; pointer-events: none; }
+.v-pagetag.typing b { display: none; }
+@media (pointer: coarse) { .v-pagetag button::before { inset: -9px; } .v-pagetag.typing { height: 40px; } .v-pagetag input { width: 60px; height: 32px; font-size: 16px; } }
+@media print { .v-pagetag { display: none; } }
+.vv-keep { cursor: pointer; }
+.vv-keep .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.vv-keep .switch { transform: scale(.82); transform-origin: right center; }
 .v-back { position: absolute; z-index: 6; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; border-radius: 999px; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow); }
 .v-back button { border: 0; background: none; color: inherit; display: flex; align-items: center; }
 .v-back.fwd .v-back-go svg { transform: scaleX(-1); }

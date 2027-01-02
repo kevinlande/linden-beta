@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-02.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-02.02';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -3229,6 +3229,7 @@ function peekTaken() { const p = $('#vPeek'); return p && !p.hidden && !p.classL
 function peekRoom() { $('#viewer').style.setProperty('--peek-h', peekTaken() + 'px'); placePalette(); }
 // The page area, within .v-body: clear of the panels at its sides (L and R
 // are their widths), the bars above (T) and the panel below (H).
+const PTAG = { on: !!store.get('pageKeep', false), typing: false, n: 0, total: 0, t: 0 };
 function pageArea() {
   const b = $('.v-body'), cl = $('#viewer').classList;
   return { W: b.clientWidth, H: b.clientHeight - peekTaken(), T: topH(),
@@ -3277,6 +3278,7 @@ function placePalette() {
   optionsShow();
   backSoon();
   pinsFit();
+  tagPlace();
 }
 // Moved to an edge: it glides there from where it was.
 function dockTo(d, from) {
@@ -10856,6 +10858,7 @@ function showBack() {
     }
   });
   if (bottom != null) el.style.bottom = bottom + 'px';
+  tagPlace();
 }
 // The browser's own scroll bar (on a computer): dragging it to another
 // page offers Back too.
@@ -11053,6 +11056,8 @@ const bareTap = el => !el.closest('button, a, input, select, textarea, summary, 
 // (above the markup toolbar if that's in the way). Not while dragging the scroll bar, which shows it.
 function showPagePill(n, total) {
   const pill = $('#vPagePill');
+  // (Kept in the corner: it darkens there instead.)
+  if (total && PTAG.on) { tagStir(); return; }
   if (RAIL.drag || $('#viewer').hidden || (total != null && !total)) return;
   pill.textContent = total == null ? n : n + ' / ' + total;
   pill.style.bottom = '';
@@ -11476,7 +11481,79 @@ function pageShown(n, total) {
   const inp = $('#vPageNo');
   $('#vPage').textContent = total ? 'of ' + total : '';
   if (document.activeElement !== inp) inp.value = total ? n : '';
+  tagShow(n, total);
 }
+// The page number kept showing, in the corner at the bottom left (Page and
+// zoom has the switch; kept on each device). Pressed, a page is typed there.
+function tagShow(n, total) {
+  const el = $('#vPageTag'), was = el.hidden;
+  PTAG.n = n; PTAG.total = total;
+  el.hidden = !PTAG.on || !total;
+  if (el.hidden) { if (PTAG.typing) tagType(false); return; }
+  el.querySelector('b').textContent = n;
+  el.querySelector('span').textContent = ' / ' + total;
+  $('#vTagBtn').setAttribute('aria-label', 'Page ' + n + ' of ' + total + ': go to another');
+  if (was) tagPlace();
+}
+function tagStir() {
+  const el = $('#vPageTag');
+  el.classList.add('stir');
+  clearTimeout(PTAG.t);
+  PTAG.t = setTimeout(() => el.classList.remove('stir'), 900);
+}
+// Clear of the markup toolbar (beside it at the left, else over it), of
+// Back, and, while typing, of the keyboard.
+function tagPlace() {
+  const el = $('#vPageTag');
+  if (el.hidden) return;
+  el.style.left = el.style.bottom = '';
+  const body = $('.v-body').getBoundingClientRect();
+  if (PTAG.typing && body.bottom - seenBottom() > 60) { el.style.bottom = body.bottom - seenBottom() + 10 + 'px'; return; }
+  [$('#vPalette'), $('#vpShow'), $('#vBack')].forEach(o => {
+    if (o.hidden) return;
+    const q = o.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (!q.width || q.left >= r.right + 6 || q.right <= r.left - 6 || q.top >= r.bottom + 6 || q.bottom <= r.top - 6) return;
+    if (o.dataset.dock === 'left') el.style.left = q.right - body.left + 8 + 'px';
+    else el.style.bottom = body.bottom - q.top + 10 + 'px';
+  });
+}
+function tagType(on) {
+  const el = $('#vPageTag'), inp = $('#vTagNo');
+  if (PTAG.typing === on) return;
+  PTAG.typing = on;
+  el.classList.toggle('typing', on);
+  el.classList.remove('stir');
+  inp.hidden = !on;
+  if (on) { inp.value = PTAG.n; inp.focus({ preventScroll: true }); inp.select(); }
+  tagPlace();
+}
+// A page typed (here or in Page and zoom): gone to, with a way back. Said
+// if the paper has no such page.
+function pageTyped(inp, close) {
+  if (!V.doc) return;
+  const n = parseInt(inp.value, 10);
+  if (!(n >= 1 && n <= V.viewer.pagesCount)) { toast('This paper has pages 1 to ' + V.viewer.pagesCount + '.', 2500); inp.select(); return; }
+  close();
+  if (n === V.viewer.currentPageNumber) return;
+  pushBack();
+  V.viewer.currentPageNumber = n;
+}
+(() => {
+  const inp = $('#vTagNo'), box = $('#pageKeepBox');
+  box.checked = PTAG.on;
+  box.addEventListener('change', () => {
+    PTAG.on = box.checked; store.set('pageKeep', PTAG.on);
+    $('#vPagePill').classList.remove('show');
+    if (V.doc && V.viewer) tagShow(V.viewer.currentPageNumber, V.viewer.pagesCount);
+  });
+  $('#vTagBtn').addEventListener('click', () => tagType(true));
+  inp.addEventListener('blur', () => tagType(false));
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); pageTyped(inp, () => { inp.blur(); tagType(false); }); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); inp.blur(); tagType(false); }
+  });
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (PTAG.typing) tagPlace(); });
+})();
 function zoomPill() {
   if (V.doc && !$('#vView').open) showPagePill(Math.round(V.viewer.currentScale * 100) + '%');
 }
@@ -11501,13 +11578,7 @@ $('#vPageNo').addEventListener('focus', ev => ev.target.select());
 $('#vPageNo').addEventListener('keydown', ev => {
   if (ev.key !== 'Enter' || !V.doc) return;
   ev.preventDefault();
-  const n = parseInt(ev.target.value, 10);
-  if (!(n >= 1 && n <= V.viewer.pagesCount)) { toast('This paper has pages 1 to ' + V.viewer.pagesCount + '.', 2500); ev.target.select(); return; }
-  ev.target.blur();
-  $('#vView').open = false;
-  if (n === V.viewer.currentPageNumber) return;
-  pushBack();
-  V.viewer.currentPageNumber = n;
+  pageTyped(ev.target, () => { ev.target.blur(); $('#vView').open = false; });
 });
 
 // Search in the paper with PDF.js's find controller: every match is

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-02.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-02.02';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -1224,7 +1224,9 @@ async function ccDestText(dest, where, fam, num) {
   for (let i = 1; i < rows.length && i < 7; i++) {
     const r = rows[i];
     if (rows[i - 1].y - r.y > 30) break;
-    if (r.x <= xs + (own ? 8 : 1) && (/^\s*(\[\d+\]|\d+\.)\s/.test(r.text) || (/\.\s*$/.test(rows[i - 1].text) && CC_ENTRY_START.test(r.text)))) break;
+    // (Its lines after the first set in from the margin: one back at it is the next.)
+    if (i > 1 && r.x <= xs + 1 && rows.slice(1, i).every(q => q.x > xs + 5)) break;
+    if (r.x <= xs + (own ? 8 : 1) && (/^\s*(\[\d+\]|\d+\.)\s/.test(r.text) || (/(?:\.|https?:\/\/\S+|\b10\.\d{4,9}\/\S+)\s*$/.test(rows[i - 1].text) && CC_ENTRY_START.test(r.text)))) break;
     out.push(r.text);
   }
   return out.join(' ').replace(/-\s+(?=\p{Ll})/gu, '');

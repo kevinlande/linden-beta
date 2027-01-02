@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/groupnotes.js'] = '2027-01-02.01';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/groupnotes.js'] = '2027-01-02.02';
 /* ------------------------------------------------------------ group notes */
 // A group stands in for a publication where notes are shown and saved
 // (notes.js): an entry with gnote, its name, and a key starting gn:. So it
