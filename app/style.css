@@ -158,10 +158,10 @@
   -webkit-backdrop-filter: saturate(190%) blur(26px); backdrop-filter: saturate(190%) blur(26px);
   border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow);
 }
-/* (A mark's menu, the one for words, a comment: clear enough to see the page
+/* (A mark's menu, the one for words, a comment, a citation's card: clear enough to see the page
    through, not so clear that gray words are lost over a white page in the
    dark.) */
-:root[data-glass] .v-comment, :root[data-glass] .quote-bar, :root[data-glass] #vPages .editToolbar { background: color-mix(in srgb, var(--panel) 88%, transparent); }
+:root[data-glass] .v-comment, :root[data-glass] .quote-bar, :root[data-glass] .cc-card, :root[data-glass] #vPages .editToolbar { background: color-mix(in srgb, var(--panel) 88%, transparent); }
 :root[data-glass] .page-ask, :root[data-glass] #vPages .editToolbar > .ll-sws, :root[data-glass] .quote-bar > .ll-sws { border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 .5px var(--glass-rim), var(--shadow); }
 /* (Menus nearly solid: their words read over a page's text behind them. What
    comes out of a mark's menu is solid: it can't blur the page, being in one
@@ -959,7 +959,7 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
 .sheet.has-pdf .add-pdf-fld { display: none; }
 .sheet.to-attach [inert] { opacity: .45; }
 .ts-none { margin: 2px 0 4px 10px; }
-.dup-note [data-have-new] { margin-left: 8px; }
+.dup-acts { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 4px; }
 /* (In the compact form, beside the PDF box, not under its name.) */
 .sheet.compact .fld > .add-pdf-name { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
 .sheet.compact .fld > .ts-list, .sheet.compact .fld > .dup-note { grid-column: 2; }
@@ -2066,7 +2066,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
 .v-view .mi::before { content: ''; flex: none; width: 14px; color: var(--accent); }
 .v-view .mi[aria-checked="true"]::before { content: '\2713'; }
 @media (hover: hover) { .menu-list .vv-z:hover { background: var(--side-hover); } }
-@media (pointer: coarse) { .vv-row input { width: 56px; height: 36px; font-size: 16px; } .menu-list .vv-z { width: 44px; height: 44px; } }
+@media (pointer: coarse) { .vv-row { min-height: 44px; } .vv-row input { width: 56px; height: 44px; font-size: 16px; } .menu-list .vv-z { width: 44px; height: 44px; } }
 .v-bar .btn { min-height: 30px; padding: 4px 10px; }
 .v-bar .btn:disabled { opacity: .5; }
 .v-bar .menu-list { top: calc(100% + 6px); }
@@ -2483,7 +2483,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .add-menu .mi-pair > .mi { flex: 1; min-width: 0; }
 .menu-list.add-menu .mi-side { flex: none; width: auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; min-height: 32px; margin-right: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
 .add-menu .mi-side .i { width: 16px; height: 16px; }
-@media (pointer: coarse) { .menu-list.add-menu .mi-side { height: 40px; min-height: 40px; } .add-pdf-card > .btn { height: 40px; min-height: 40px; } }
+@media (pointer: coarse) { .menu-list.add-menu .mi-side { height: 44px; min-height: 44px; } .add-pdf-card > .btn { height: 44px; min-height: 44px; } }
 .recent-menu .rc-none { margin: 0; padding: 8px 10px; font-size: 13px; color: var(--muted); }
 .link-menu button { display: flex; align-items: center; gap: 10px; }
 .v-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
@@ -2558,6 +2558,8 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .v-pagetag.typing button { order: 2; padding-left: 2px; pointer-events: none; }
 .v-pagetag.typing b { display: none; }
 @media (pointer: coarse) { .v-pagetag button::before { inset: -9px; } .v-pagetag.typing { height: 40px; } .v-pagetag input { width: 60px; height: 32px; font-size: 16px; } }
+/* (On a phone, where the page fills the screen: fainter at rest, over its words.) */
+@media (max-width: 699px) { .v-pagetag:not(.stir, .typing) { opacity: .55; } }
 @media print { .v-pagetag { display: none; } }
 .vv-keep { cursor: pointer; }
 .vv-keep .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -3088,6 +3090,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
 .vp-panel .vp-sw.named.on { background: var(--accent-soft); font-weight: 600; }
 .vp-panel .vpp-edit:not(.vpp-name), .vpp-name .i { color: var(--muted); }
 .vp-panel.col .vpp-edit { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 9px; font: 12.5px var(--ui); white-space: nowrap; }
+@media (pointer: coarse) { .vp-panel.col .vpp-edit { height: 44px; } }
 /* Pulled out of its tool (pullDraw): what's behind them opens from the
    chosen one, so it's drawn apart from the panel till it's all out. */
 :is(.vp-panel, .ll-sws, .page-ask).pulling { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
@@ -3579,7 +3582,7 @@ body.is-offline .op-row:not(.kept):not(.on) :is(.op-thumb, .rc-title) { opacity:
   .set-file a { display: inline-block; min-height: 36px; line-height: 36px; }
   .kw-chip button { min-width: 32px; min-height: 32px; }
   .kw-sugs-x { width: 36px; height: 36px; }
-  .add-pdf-x { width: 36px; height: 36px; }
+  .add-pdf-x { width: 44px; height: 44px; }
   .add-pdf-row .menu > summary.btn, .add-pdf-row .add-pdf-pick { min-height: 40px; height: 40px; }
   .sheet.compact .sheet-head .btn, .sheet.compact .sheet-head .tb-btn, .sheet.compact .doi-row .btn { height: 40px; min-height: 40px; }
   .setup-card .check { min-height: 44px; }
@@ -4305,7 +4308,7 @@ button.rel-title, a.rel-title { cursor: pointer; }
 @media (hover: hover) { .access-opt:hover { background: var(--side-hover); } }
 .access-links { display: flex; gap: 14px; font-size: 12.5px; }
 .access-links a { color: var(--accent); }
-@media (pointer: coarse) { .access-links a, .dup-note button { display: inline-block; min-height: 44px; line-height: 44px; } .dup-note { align-items: center; } }
+@media (pointer: coarse) { .access-links a, .dup-note button { display: inline-block; min-height: 44px; line-height: 44px; } .dup-note { align-items: center; } .dup-note:has(.dup-acts) { align-items: flex-start; } .dup-acts { margin-top: 0; } }
 /* Dropbox: Linden Beta's own browser of its folders (server.js, dbxPick),
    in the sign-in card's look. Rows 36px, 44px on touch. */
 .dbx-card { width: min(440px, 100%); max-height: min(560px, calc(100dvh - 32px)); grid-template-rows: auto auto minmax(0, 1fr) auto; }
@@ -4425,7 +4428,7 @@ button.rel-title, a.rel-title { cursor: pointer; }
 .cc-nt.open { max-height: min(240px, 40vh); overflow: auto; overscroll-behavior: contain; }
 .cc-nn { margin-right: 3px; font: 600 11px var(--serif); color: var(--muted); }
 .cc-nt mark { background: none; color: inherit; border-bottom: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); }
-.cc-work { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 55%, var(--panel)); }
+.cc-work { border-radius: 0 0 9px 9px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 55%, var(--panel)); }
 .cc-work .cc-acts { border-top: 0; padding-top: 0; }
 .cc-work .cc-t { font-size: 14.5px; }
 .cc-work .cc-abs { -webkit-line-clamp: 2; }

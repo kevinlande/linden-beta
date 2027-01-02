@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2027-01-02.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2027-01-02.03';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -669,7 +669,16 @@ function notesMount(e) {
   if (!e.gnote && gnPaneOf(e)) e = gnEntry(gnPaneOf(e));
   NOTES.boxFor = e.k;
   let timer = 0;
-  const save = () => { clearTimeout(timer); if (st) rnState(st, 'Saving\u2026'); const md = htmlToMd(box); box._was = md; return notesSave(e.k, md, true).then(ok => { if (st && st.isConnected) rnState(st, ok ? 'Saved' : 'Not saved'); }); };
+  let going = 0;
+  const save = () => {
+    clearTimeout(timer);
+    const md = htmlToMd(box), was = box._was;
+    // (Not changed: left, as they may have been changed elsewhere since.)
+    if (was === md) { if (st && !going) rnState(st, 'Saved'); return Promise.resolve(true); }
+    if (st) rnState(st, 'Saving\u2026');
+    box._was = md; going++;
+    return notesSave(e.k, md, true).then(ok => { going--; if (!ok && box._was === md) box._was = was; if (st && st.isConnected) rnState(st, ok ? 'Saved' : 'Not saved'); });
+  };
   // (To another's notes, before they're saved: these shown as left, on coming back.)
   box._save = () => {
     const md = htmlToMd(box), all = (NOTES.pendingMd = NOTES.pendingMd || {});
@@ -996,13 +1005,13 @@ function rnState(st, text) { st.textContent = text; st.toggleAttribute('data-ok'
 function rnFlush() {
   clearTimeout(RN.timer);
   if (!RN.ed || !RN.e || !gs) return Promise.resolve(true);
-  const ed = RN.ed, k = RN.e.k, st = RN.host && RN.host.querySelector('.rn-state'), md = htmlToMd(ed);
+  const ed = RN.ed, k = RN.e.k, st = RN.host && RN.host.querySelector('.rn-state'), md = htmlToMd(ed), was = ed._was;
   // (Not changed since they were shown: nothing to save, though they come
   // back out of the editor written a little differently.)
   if (ed._was === md) return Promise.resolve(true);
   const last = RN.last = { k, md };
   return notesSave(k, md, true).then(ok => {
-    if (ok) ed._was = md;
+    if (ok && ed._was === was) ed._was = md;
     if (ok && RN.last === last) RN.last = null;
     if (st && st.isConnected && RN.ed === ed) rnState(st, ok ? 'Saved' : 'Not saved');
     return ok;

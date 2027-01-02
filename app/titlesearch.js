@@ -5,7 +5,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/titlesearch.js'] = '2027-01-02.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/titlesearch.js'] = '2027-01-02.03';
 /* ------------------------------------------------------------ title search */
 // A title (with an author or a year, if you like) typed in Add's lookup
 // box, instead of a DOI: candidates from Crossref (articles, chapters, and
@@ -295,7 +295,7 @@ function tsChoose(c) {
   Object.keys(c.fields).forEach(n => { if (c.fields[n]) f[n] = c.fields[n]; });
   if (mine) addFill(f, typed); else renderAddFields(f);
   $('#doiLookup').value = '';
-  addHave(c.have);
+  addHave(c.have, c);
   if (mine) pdfSay('Found by its title', 'ok'); else sheetMsg('Filled in from ' + c.src + '.');
 }
 

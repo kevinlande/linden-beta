@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-02.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-02.03';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -879,9 +879,14 @@ function quadBoxes(q) {
 const oppositeOf = c => 'rgb(' + Array.from(c).slice(0, 3).map(v => 255 - Math.round(v)).join(',') + ')';
 // The highlights PDF.js paints on a page: those in the PDF (not ones changed
 // since), and, where it's asked for the marks not saved yet, those too.
+// (Read from the PDF once: they don't change while it's open.)
+function hlAnnots(page) {
+  if (!page.llAnnots) { page.llAnnots = page.getAnnotations({ intent: 'display' }); page.llAnnots.catch(() => { page.llAnnots = null; }); }
+  return page.llAnnots;
+}
 async function hlPainted(page, mode) {
   const store_ = page._transport && page._transport.annotationStorage;
-  const all = (await page.getAnnotations({ intent: 'display' })).filter(a => a.subtype === 'Highlight' && a.quadPoints && (a.opacity == null || a.opacity > 0.9));
+  const all = (await hlAnnots(page)).filter(a => a.subtype === 'Highlight' && a.quadPoints && (a.opacity == null || a.opacity > 0.9));
   if (!store_ || !store_.size) return all.map(a => ({ c: a.color, q: a.quadPoints, id: a.id, rect: a.rect }));
   const mine = mode === 3 ? [...(store_.serializable.map || new Map()).values()].filter(x => x && x.pageIndex === page.pageNumber - 1) : [];
   const gone = new Set([...((store_.modifiedIds || {}).ids || []), ...mine.map(x => x.id).filter(Boolean)]);
@@ -976,7 +981,7 @@ async function hlUndo() {
       if (V.doc !== doc) return;
       const at = (x, y) => pv.viewport.convertToViewportPoint(x, y), more = x => (x.layer ? (pv.pdfPage.view[2] - pv.pdfPage.view[0]) * 0.001 : 0);
       const covered = hlCovered(page.concat(layer));
-      hlCut(pv, covered);
+      hlCut(pv, $('#viewer').classList.contains('dark-pages') ? covered : []);
       covered.forEach(({ low, tops }, n) => {
         const mix = tops.filter(t => !!t.layer !== !!low.layer);
         if (mix.length) d += `<clipPath id="llu${i}-${n}"><path d="${quadPath(low.q, at, more(low))}"/></clipPath><path clip-path="url(#llu${i}-${n})" fill="${oppositeOf(low.c)}" d="${mix.map(t => quadPath(t.q, at, more(t))).join('')}"/>`;
@@ -8087,7 +8092,8 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     path.minX = Math.min(path.minX, ev.clientX); path.maxX = Math.max(path.maxX, ev.clientX);
     // (A tap's wobble isn't a drag: it would take a whole word.)
     if (!path.far) { if (Math.hypot(ev.clientX - path.x, ev.clientY - path.y) < dragFrom()) return; path.far = true; }
-    if ((ev.pointerType !== 'pen' && ev.pointerType !== 'touch') || !path.pen || LP.took) return;
+    // (A mouse too, begun on a highlight of another colour.)
+    if (!path.pen || LP.took) return;
     // The Pencil's selection: from where it first touched words to where
     // it is now, on that page or the next. (Over a gap between words the
     // browser can report a spot far off; those are skipped.)
@@ -8410,6 +8416,7 @@ const TONE = { now: store.get('pageTone', store.get('darkPages', false) ? 'dark'
 const isDarkTone = t => t === 'dark' || t === 'darksepia';
 function applyTone() {
   const v = $('#viewer'), t = TONE.now;
+  if (v.classList.contains('dark-pages') !== isDarkTone(t)) hlUndoSoon();
   v.classList.toggle('dark-pages', isDarkTone(t));
   v.classList.toggle('tone-sepia', t === 'sepia');
   v.classList.toggle('tone-darksepia', t === 'darksepia');
@@ -11524,7 +11531,7 @@ function tagType(on) {
   el.classList.toggle('typing', on);
   el.classList.remove('stir');
   inp.hidden = !on;
-  if (on) { inp.value = PTAG.n; inp.focus({ preventScroll: true }); inp.select(); }
+  if (on) { inp.value = PTAG.was = String(PTAG.n); inp.focus({ preventScroll: true }); inp.select(); }
   tagPlace();
 }
 // A page typed (here or in Page and zoom): gone to, with a way back. Said
@@ -11538,6 +11545,13 @@ function pageTyped(inp, close) {
   pushBack();
   V.viewer.currentPageNumber = n;
 }
+// (The same, its box left rather than Return pressed; nothing said.)
+function pageLeft(inp) {
+  const n = parseInt(inp.value, 10);
+  if (!V.doc || !(n >= 1 && n <= V.viewer.pagesCount) || n === V.viewer.currentPageNumber) return;
+  pushBack();
+  V.viewer.currentPageNumber = n;
+}
 (() => {
   const inp = $('#vTagNo'), box = $('#pageKeepBox');
   box.checked = PTAG.on;
@@ -11547,10 +11561,12 @@ function pageTyped(inp, close) {
     if (V.doc && V.viewer) tagShow(V.viewer.currentPageNumber, V.viewer.pagesCount);
   });
   $('#vTagBtn').addEventListener('click', () => tagType(true));
-  inp.addEventListener('blur', () => tagType(false));
+  // (Left with another page typed: gone to. An iPhone's number keys have no
+  // Return.)
+  inp.addEventListener('blur', () => { if (PTAG.typing && inp.value !== PTAG.was) pageLeft(inp); tagType(false); });
   inp.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') { ev.preventDefault(); pageTyped(inp, () => { inp.blur(); tagType(false); }); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); inp.blur(); tagType(false); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); inp.value = PTAG.was; inp.blur(); tagType(false); }
   });
   if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (PTAG.typing) tagPlace(); });
 })();
@@ -11574,8 +11590,10 @@ $('#vView').addEventListener('click', ev => {
   if (b && V.doc) V.viewer.currentScaleValue = b.dataset.fit;
 });
 $('#vView').addEventListener('toggle', () => { if (V.doc) pageShown(V.viewer.currentPageNumber, V.viewer.pagesCount); });
-$('#vPageNo').addEventListener('focus', ev => ev.target.select());
+$('#vPageNo').addEventListener('focus', ev => { ev.target.was = ev.target.value; ev.target.select(); });
+$('#vPageNo').addEventListener('blur', ev => { if (TOUCH_UI.matches && ev.target.value !== ev.target.was) pageLeft(ev.target); });
 $('#vPageNo').addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') ev.target.value = ev.target.was;
   if (ev.key !== 'Enter' || !V.doc) return;
   ev.preventDefault();
   pageTyped(ev.target, () => { ev.target.blur(); $('#vView').open = false; });

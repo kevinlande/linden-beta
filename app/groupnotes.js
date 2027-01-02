@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/groupnotes.js'] = '2027-01-02.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/groupnotes.js'] = '2027-01-02.03';
 /* ------------------------------------------------------------ group notes */
 // A group stands in for a publication where notes are shown and saved
 // (notes.js): an entry with gnote, its name, and a key starting gn:. So it
@@ -14,9 +14,12 @@
 // moment later, the latest kept; but written over by two devices apart,
 // both are kept, joined (putGroupNotes in pages/edits.js).
 const GN_PRE = 'gn:';
-const GN = { items: store.get('groupNotes', {}), pending: store.get('groupNotesPending', {}), held: new Map(), busy: null, timer: 0, loadedAt: 0, stamp: '',
+const GN = { items: store.get('groupNotes', {}), pending: store.get('groupNotesPending', {}), own: new Set(), busy: null, timer: 0, loadedAt: 0, stamp: '',
   open: null, pane: '', reader: '' };
-const gnDevice = () => { let d = store.get('gnDevice', ''); if (!d) { d = Math.random().toString(36).slice(2, 10); store.set('gnDevice', d); } return d; };
+// (Who wrote them: this window, now. Two in one browser are as two devices.)
+const GN_ME = Math.random().toString(36).slice(2, 10);
+const gnMark = x => GN.own.add(x.id + '@' + x.at);
+Object.values(GN.pending).forEach(gnMark);
 // (The library open: two can each have a group of the same name.)
 const gnLib = () => (LIBS.current && LIBS.current.bibId) || store.get('gnLib', '');
 const gnId = name => gnLib() + '|' + name;
@@ -31,23 +34,44 @@ const gnWith = e => gnOf(e).filter(n => gnMd(n).trim() || n === GN.pane);
 const gnCount = name => { const n = ((gnGroup(name) || {}).items || []).length; return n.toLocaleString() + (n === 1 ? ' publication' : ' publications'); };
 
 /* ---- kept in Drive */
-function gnStore() { store.set('groupNotes', GN.items); store.set('groupNotesPending', GN.pending); }
+// (Another window's, still waiting to go: left there.)
+function gnStore() {
+  const theirs = {};
+  Object.entries(store.get('groupNotesPending', {})).forEach(([id, x]) => { if (x && !GN.own.has(id + '@' + x.at)) theirs[id] = x; });
+  store.set('groupNotes', GN.items); store.set('groupNotesPending', Object.assign(theirs, GN.pending));
+}
+// Notes changed here (from old to mine) and elsewhere (to theirs): theirs,
+// with what was old in them as it is here now; or, where it isn't in them
+// as it was, both, mine first.
+function gnJoin(old, theirs, mine) {
+  [old, theirs, mine] = [old, theirs, mine].map(s => String(s || '').trim());
+  if (!theirs || theirs === old || mine.includes(theirs)) return mine;
+  if (mine === old) return theirs;
+  for (let i = old ? theirs.indexOf(old) : -1; i >= 0; i = theirs.indexOf(old, i + 1)) {
+    const to = i + old.length;
+    if ((!i || theirs[i - 1] === '\n') && (to === theirs.length || theirs[to] === '\n')) return (theirs.slice(0, i) + mine + theirs.slice(to)).trim();
+  }
+  return theirs.includes(mine) ? theirs : mine + '\n\n### Also written on another device\n\n' + theirs;
+}
 function gnPut(x) {
   const was = GN.items[x.id], wait = GN.pending[x.id];
-  // (What it was written over: as last had from Drive, or as shown in an
-  // editor since changed elsewhere.)
-  x.base = wait ? wait.base : GN.held.has(x.id) ? GN.held.get(x.id) : (was && was.at) || 0;
-  GN.held.delete(x.id);
+  // (What it was written over: as last had from Drive.)
+  x.base = wait ? wait.base : (was && was.at) || 0;
   x.at = Math.max(Date.now(), ((was && was.at) || 0) + 1);
-  x.by = gnDevice();
+  x.by = GN_ME;
+  gnMark(x);
   GN.items[x.id] = GN.pending[x.id] = x;
   gnStore();
   gnSendSoon();
 }
 function gnSet(name, md) {
   if (!gnLib() || md === gnMd(name).trim()) return;
-  const had = !!gnMd(name).trim();
+  const had = !!gnMd(name).trim(), said = md;
+  // (Changed elsewhere while they were being written in this editor: both.)
+  const ed = gnEditors(name).find(x => x._held != null && htmlToMd(x).trim() === md);
+  if (ed) { md = gnJoin(ed._held, gnMd(name), md); ed._held = null; }
   gnPut({ id: gnId(name), lib: gnLib(), name, md });
+  gnShown(gnItem(name), said);
   if (had !== !!md) renderGroups();
   renderGnBar();
 }
@@ -59,7 +83,7 @@ async function gnSend() {
   if (GN.busy || !Object.keys(items).length) return;
   GN.pending = {};
   gnStore();
-  GN.busy = callServer('putGroupNotes', { items }).then(gnMerge, () => {
+  GN.busy = callServer('putGroupNotes', { items }).then(r => gnMerge(r, items), () => {
     // (Not sent: kept, with what's been changed since written over the same.)
     Object.entries(items).forEach(([id, x]) => { if (!GN.pending[id]) GN.pending[id] = x; else GN.pending[id].base = x.base; });
     gnStore();
@@ -68,35 +92,50 @@ async function gnSend() {
 }
 window.addEventListener('online', gnSendSoon);
 window.addEventListener('liblande-reach', ev => { if (ev.detail && ev.detail.ok) gnSendSoon(); });
-function gnMerge(r) {
+// (sent: what this answers. Written more here since: that's put into what's
+// there now, once, so it's not joined again at each save.)
+function gnMerge(r, sent) {
   const changed = [];
   Object.entries((r && r.items) || {}).forEach(([id, x]) => {
-    const mine = GN.items[id];
+    const mine = GN.items[id], p = GN.pending[id], put = sent && sent[id];
+    if (x && p && put && x.at !== put.at) {
+      const md = p.gone ? p.md : gnJoin(put.md, x.gone ? '' : x.md, p.md), same = md === p.md;
+      const now = GN.items[id] = GN.pending[id] = Object.assign({}, p, { md, base: x.at, at: Math.max(p.at, (x.at || 0) + 1) });
+      gnMark(now);
+      if (!same) changed.push(now);
+      return;
+    }
     // (One waiting to go here: joined with it there, as it's sent.)
     if (!x || GN.pending[id] || (mine && (mine.at || 0) >= (x.at || 0))) return;
     const same = !!mine && !mine.gone === !x.gone && mine.md === x.md;
     GN.items[id] = x;
-    if (!same) changed.push([x, (mine && mine.at) || 0]);
+    if (!same) changed.push(x);
   });
   gnStore();
   if (!changed.length) return;
-  changed.forEach(([x, was]) => { if (x.lib === gnLib()) gnShown(x, was); });
+  changed.forEach(x => { if (x.lib === gnLib()) gnShown(x); });
+  if (Object.keys(GN.pending).length) gnSendSoon();
   if (!ENTRIES.length) return;
   renderGroups();
   renderGnBar();
 }
-// Changed on another device while they're open here: shown as they are now;
-// or, if they're being changed here too, left, and joined as they're saved.
-function gnShown(x, was) {
-  document.querySelectorAll('.notes-rich[data-notes-key]').forEach(ed => {
-    if (ed.dataset.notesKey !== GN_PRE + x.name) return;
-    if (ed._was != null && htmlToMd(ed) !== ed._was) { if (!GN.held.has(x.id)) GN.held.set(x.id, was); return; }
+// Changed on another device, or in another place here (the reader's notes,
+// the details'), while they're open: shown as they are now; or, if they're
+// being changed there too, left, and joined as they're saved. (said: what's
+// just been saved from one of them.)
+const gnEditors = name => [...document.querySelectorAll('.notes-rich[data-notes-key]')].filter(ed => ed.dataset.notesKey === GN_PRE + name);
+function gnShown(x, said) {
+  gnEditors(x.name).forEach(ed => {
+    const now = htmlToMd(ed), words = ed.textContent;
+    if (now.trim() === (x.gone ? '' : String(x.md || '').trim())) { ed._was = now; ed._held = null; return; }
+    if (ed._was != null && now !== ed._was && now.trim() !== said) { if (ed._held == null) ed._held = ed._was; return; }
     const s = getSelection(), at = document.activeElement === ed && s.rangeCount && ed.contains(s.anchorNode) ? nvOffset(ed, s.getRangeAt(0)) : -1;
     ed.innerHTML = mdToHtml(x.gone ? '' : x.md) || '<p><br></p>';
     nvEmpty(ed);
     inkFigs(ed);
     ed._was = htmlToMd(ed);
-    if (at >= 0) { s.removeAllRanges(); s.addRange(nvAtOffset(ed, Math.min(at, ed.textContent.length))); }
+    // (The caret where it was in your words, if they're further down now.)
+    if (at >= 0) { s.removeAllRanges(); s.addRange(nvAtOffset(ed, Math.min(at + Math.max(0, ed.textContent.indexOf(words)), ed.textContent.length))); }
   });
 }
 function gnLoad(force) {
@@ -141,7 +180,8 @@ function renderGnBar() {
     .map((l, i, all) => (i < all.length - 1 && !/[.!?:;,]$/.test(l) ? l + '.' : l)).join(' ').replace(/\]\([^)]*\)/g, '').replace(/[*_\[\]]/g, '').slice(0, 300);
   const h = NOTE_ICON + (words ? '<b>Group notes</b><span>' + esc(words) + '</span>' : '<span>Add notes on this group</span>');
   if (bar.gnHtml !== h) { bar.innerHTML = h; bar.gnHtml = h; }
-  bar.setAttribute('aria-pressed', String(gnOpen()));
+  // (On a phone, only while they're the screen shown.)
+  bar.setAttribute('aria-pressed', String(gnOpen() && !(phoneMQ.matches && app.dataset.view !== 'detail')));
 }
 function gnShow(name) {
   if (state.picking) setPicking(false);

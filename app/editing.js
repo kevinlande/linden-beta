@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2027-01-02.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/editing.js'] = '2027-01-02.03';
 /* ------------------------------------------------------------ add and edit */
 const TYPE_FIELDS = {
   article: ['journal', 'volume', 'number', 'pages'],
@@ -327,19 +327,32 @@ function showSheet(html, saveLabel) {
 // until another is looked up (not in a toast, gone before you reach Add).
 // (With a PDF chosen, and that one without any: the main button attaches
 // it there, unless you say it's to be another entry.)
-function addHave(have) {
+// (found: what was looked up, { doi, people }. One with its title and year
+// but another DOI or first author -- "Introduction", an editorial -- isn't
+// surely it: said so, and the PDF not offered to it.)
+function haveSame(e, found) {
+  const d = pmDoi(found.doi), ed = pmDoi(e.f.doi);
+  if (d && ed) return d === ed;
+  const who = ((e.a && e.a.length ? e.a : e.e) || [])[0], one = pmLet(tsFamily((found.people || [])[0] || ''));
+  return !!who && !!one && pmLet(who[0]) === one;
+}
+function addHave(have, found) {
   const old = $('#addHave');
   if (old) old.remove();
   const add = !!sheet && sheet.mode === 'add';
+  if (add && !(have && have === sheet.have && !found)) sheet.haveSure = !have || !found || haveSame(have, found);
   if (add) sheet.have = have || null;
-  const to = add && have && gs && sheet.pdf && !sheet.chapterOf && !sheet.inboxId && !have.ib && sheet.separate !== have.k && !paHasPdf(have.k);
+  const sure = !add || sheet.haveSure;
+  const to = add && have && sure && gs && sheet.pdf && !sheet.chapterOf && !sheet.inboxId && !have.ib && sheet.separate !== have.k && !paHasPdf(have.k);
   if (add) addAttaches(to ? have : null);
   if (!have) return;
   const n = document.createElement('div');
   n.id = 'addHave';
   n.className = 'dup-note';
-  n.innerHTML = to ? `${ICON.dups}<span><b>Already in your library, without a PDF:</b> \u201c${esc(have.f.title || have.k)}\u201d. <button type="button" data-have-show>Show it</button> <button type="button" data-have-new>Add as a separate entry instead</button></span>`
-    : `${ICON.dups}<span>Already in your library: \u201c${esc(have.f.title || have.k)}\u201d. You can still add it.</span>`;
+  const by = [have.authorsShort, have.f.year].filter(Boolean).join(', '), what = `\u201c${esc(String(have.f.title || have.k).replace(/[{}]/g, ''))}\u201d${by ? ' (' + esc(by.replace(/[{}]/g, '')) + ')' : ''}`;
+  n.innerHTML = to ? `${ICON.dups}<div><b>Already in your library, without a PDF:</b> ${what}.<div class="dup-acts"><button type="button" data-have-show>Show it</button><button type="button" data-have-new>Add as a separate entry instead</button></div></div>`
+    : sure ? `${ICON.dups}<span>Already in your library: ${what}. You can still add it.</span>`
+    : `${ICON.dups}<span>Your library has one with the same title: ${what}. If this is another, add it.</span>`;
   const row = $('#doiLookup') && ($('#doiLookup').closest('.doi-row') || $('#doiLookup').parentElement);
   if (row) row.after(n);
 }
@@ -942,13 +955,18 @@ async function lookupIntoForm() {
   if (s) { s.extra = {}; s.pdfBy = ''; }
   const doi = $('#doiLookup').value.trim();
   if (!doi) { sheetMsg('Type a title, or paste a DOI or ISBN, first.', true); return; }
+  // (Another PDF chosen, or something else typed, while it's looked up: what
+  // comes back isn't for this any more.)
+  const pdf = s && s.pdf, my = s ? (s.looks = (s.looks || 0) + 1) : 0;
+  const past = () => sheet !== s || (!!s && (s.looks !== my || (!!by && s.pdf !== pdf) || $('#doiLookup').value.trim() !== doi));
+  const dropped = () => { if (sheet === s && s && s.looks === my) { if (!by) sheetMsg(''); else if (s.pdf === pdf) pdfSay(''); } return false; };
   // (From its PDF: said on the PDF's card.)
   const say = (m, bad) => { if (by) pdfSay(m, bad ? 'bad' : /\u2026$/.test(m) ? 'busy' : 'ok'); else sheetMsg(m, bad); };
   $('#doiGo').disabled = true;
   say(/^\s*(isbn|\d{9})/i.test(doi) ? 'Looking up the ISBN\u2026' : 'Looking up the DOI\u2026');
   try {
     const r = await callServer('lookupDoi', doi);
-    if (sheet !== s) return false;
+    if (past()) return dropped();
     const typed = by ? addTyped() : {};
     $('#addType').value = TYPE_CHOICES.some(([v]) => v === r.type) ? r.type : 'misc';
     if (by) addFill(r.fields, typed); else renderAddFields(r.fields);
@@ -956,14 +974,16 @@ async function lookupIntoForm() {
     const have = (r.fields.doi && ENTRIES.find(x => (x.f.doi || '').toLowerCase() === r.fields.doi.toLowerCase())) ||
       (r.fields.isbn && ENTRIES.find(x => String(x.f.isbn || '').split(/[,;\s]+/).map(digits).includes(r.fields.isbn))) ||
       (by && paInLib(r));
-    addHave(have);
+    const same = v => digits(v) === r.fields.isbn;
+    addHave(have, have && r.fields.isbn && String(have.f.isbn || '').split(/[,;\s]+/).some(same) ? null : { doi: r.fields.doi, people: String(r.fields.author || r.fields.editor || '').split(/\s+and\s+/i) });
     say(by ? 'Found by its ' + by : 'Filled in from ' + (r.source || 'Crossref') + '.');
     return true;
   } catch (err) {
-    if (sheet === s) say(errText(err), true);
+    if (past()) return dropped();
+    say(errText(err), true);
     return false;
   } finally {
-    if ($('#doiGo')) $('#doiGo').disabled = false;
+    if ($('#doiGo') && (sheet !== s || !s || s.looks === my)) $('#doiGo').disabled = false;
   }
 }
 // What you've typed in Add's fields yourself (not what a PDF filled in).
@@ -1311,9 +1331,17 @@ function wroteNot(ids) {
 }
 // The rating and Read on the details' date line.
 // Saves at once, then offers Undo (which puts back what was there).
-async function quickSet(e, set, msg, undoing) {
+// (One after another, none lost: Mark as read, pressed while a rating's
+// still being saved. The same thing pressed twice is saved once.)
+const QSET = { last: Promise.resolve(), on: new Set() };
+function quickSet(e, set, msg, undoing) {
+  const id = JSON.stringify([e.k, set]), live = BYKEY.get(e.k) === e;
+  if (QSET.on.has(id)) return QSET.last;
+  QSET.on.add(id);
+  return (QSET.last = QSET.last.then(() => quickSetNow((live && BYKEY.get(e.k)) || e, set, msg, undoing)).catch(err => console.warn(err)).then(() => { QSET.on.delete(id); }));
+}
+async function quickSetNow(e, set, msg, undoing) {
   const meta = detailEl.querySelector('.d-meta') || document.createElement('div');
-  if (meta.classList.contains('busy')) return;
   meta.classList.add('busy');
   const before = {};
   Object.keys(set).forEach(n => { before[n] = rawOf(e, n).trim(); });
