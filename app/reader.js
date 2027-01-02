@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-01.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-02.01';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -10555,11 +10555,10 @@ async function linkChoice(dest, at) {
     const top = document.elementFromPoint(at.x, at.y), pg = top && top.closest('#vPages .page');
     ({ dest, where } = await destNote(dest, where, n, pg ? +pg.dataset.pageNumber : 0));
   } catch (err) { /* go there instead */ }
-  if (!where) { pushBack(); V.link.goTo(dest); return; }
-  // (A link to the reference list: the work's card, with these two in it;
+  // (A link to the reference list, or on a citation: the work's card, with these two in it;
   // see citecard.js. Otherwise, on a phone, there at once.)
   if (await ccShowLink(dest, where, at)) return;
-  if (at.phone) { pushBack(); V.link.goTo(dest); return; }
+  if (!where || at.phone) { pushBack(); V.link.goTo(dest); return; }
   const m = document.createElement('div');
   m.className = 'menu-list pdf-menu link-menu';
   m.id = 'linkMenu';

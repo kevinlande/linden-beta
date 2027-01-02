@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-01.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-02.01';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -1172,13 +1172,15 @@ async function ccForCite(t) {
 }
 // A link's destination's entry: the lines at that place on its page (from
 // the destination's top down, in its column), to where the next starts.
-async function ccDestText(dest, where, fam) {
+// With a number (num), the entry that has it, near there: some publishers'
+// destinations say only how high on the page, and not quite; '' if none has.
+async function ccDestText(dest, where, fam, num) {
   const page = await V.doc.getPage(where.page), tc = await page.getTextContent();
   let d = dest;
   if (typeof d === 'string') d = await V.doc.getDestination(d);
   const left = Array.isArray(d) && d[1] && d[1].name === 'XYZ' && typeof d[2] === 'number' ? d[2] : null;
   const top = where.top == null ? Infinity : where.top + 2;
-  const items = tc.items.filter(it => it.str && it.str.trim() && it.transform[5] <= top && (left == null || it.transform[4] >= left - 6));
+  const items = tc.items.filter(it => it.str && it.str.trim() && (num || (it.transform[5] <= top && (left == null || it.transform[4] >= left - 6))));
   let rows = [];
   items.sort((a, b) => b.transform[5] - a.transform[5] || a.transform[4] - b.transform[4]).forEach(it => {
     const y = it.transform[5], row = rows.find(r => Math.abs(r.y - y) < 2);
@@ -1191,16 +1193,25 @@ async function ccDestText(dest, where, fam) {
     const done = () => r.segs.push({ x: run[0].transform[4], text: run.map(it => it.str).join(' ').replace(/\s+/g, ' ').trim() });
     for (let i = 1; i < r.items.length; i++) {
       const p = run[run.length - 1], it = r.items[i];
-      if (it.transform[4] - (p.transform[4] + (p.width || 0)) > 12) { done(); run = [it]; } else run.push(it);
+      const gap = it.transform[4] - (p.transform[4] + (p.width || 0));
+      // (The next column's entry, close by: its number starts it.)
+      if (gap > 12 || (num && gap > 4 && (/^(?:\[\d{1,3}\]|\d{1,3}\.)(?!\d)/.test(it.str.trim()) || it.str.trim() === String(num)))) { done(); run = [it]; } else run.push(it);
     }
     done();
   });
   if (!rows.length) return '';
+  let own = null;
+  if (num) {
+    const re = new RegExp('^\\W{0,2}' + num + '(?:\\s?[\\].)]|\\s+(?=[\\p{L}\u201c"]))', 'u'), y = where.top == null ? page.view[3] : where.top;
+    rows.forEach(r => r.segs.forEach(g => { if (re.test(g.text)) { const far = Math.abs(r.y + 8 - y) + (left != null && Math.abs(g.x - left) > 40 ? 200 : 0); if (!own || far < own.far) own = { y: r.y, x: g.x, far }; } }));
+    if (!own) return '';
+    rows = rows.filter(r => r.y <= own.y + 1);
+  }
   // (Its column: where the name cited starts a line, near the top -- a
   // destination as wide as the page (Elsevier's) says only how high; else
   // the first.)
-  let x0 = rows[0].segs[0].x;
-  if (fam) {
+  let x0 = own ? own.x : rows[0].segs[0].x;
+  if (fam && !own) {
     const f = srchFold(fam);
     const hit = rows.slice(0, 4).flatMap(r => r.segs).find(g => srchFold(g.text).slice(0, 60).includes(f));
     if (hit) x0 = hit.x;
@@ -1213,7 +1224,7 @@ async function ccDestText(dest, where, fam) {
   for (let i = 1; i < rows.length && i < 7; i++) {
     const r = rows[i];
     if (rows[i - 1].y - r.y > 30) break;
-    if (r.x <= xs + 1 && (/^\s*(\[\d+\]|\d+\.)\s/.test(r.text) || (/\.\s*$/.test(rows[i - 1].text) && CC_ENTRY_START.test(r.text)))) break;
+    if (r.x <= xs + (own ? 8 : 1) && (/^\s*(\[\d+\]|\d+\.)\s/.test(r.text) || (/\.\s*$/.test(rows[i - 1].text) && CC_ENTRY_START.test(r.text)))) break;
     out.push(r.text);
   }
   return out.join(' ').replace(/-\s+(?=\p{Ll})/gu, '');
@@ -1223,9 +1234,11 @@ async function ccDestText(dest, where, fam) {
 function ccLinkCite(t) {
   const r = t.rects && t.rects[0];
   if (!r) return null;
-  const hit = ccSpanAt(r.left + Math.min(4, r.width / 2), r.top + r.height / 2), win = hit && ccWindow(hit);
-  const c = win && ccCiteAt(win);
-  if (c) return { fam: c.fam, ini: c.ini, year: c.year, letter: c.letter, who: c.who };
+  // (At its start, or past a bracket there; else its middle.)
+  for (const x of [Math.min(4, r.width / 2), Math.min(12, r.width / 2), r.width / 2]) {
+    const hit = ccSpanAt(r.left + x, r.top + r.height / 2), win = hit && ccWindow(hit), c = win && ccCiteAt(win);
+    if (c) return { fam: c.fam, ini: c.ini, year: c.year, letter: c.letter, who: c.who };
+  }
   const fam = ccLinkFam(t);
   return fam ? { fam, year: null } : null;
 }
@@ -1253,6 +1266,48 @@ function ccLinkFam(t) {
   return m ? ccFam(m) : '';
 }
 const ccIsRef = where => !!(where && V.endPage && where.page >= V.endPage);
+// Whether a link is a citation though it doesn't go to the list as found (the
+// list not found yet, or begun before where it seemed to, or the link's
+// place not in the PDF): it's on a name and year; or on a number, and goes
+// to an entry with that number (not one of the paper's notes).
+async function ccRefLink(t) {
+  const c = ccLinkCite(t);
+  if (c && c.year) return true;
+  // (Or its place is named as a reference's: LaTeX's "cite.smith2015",
+  // Elsevier's "bib0065", Springer's "CR12".)
+  if (t.where && typeof t.name === 'string' && /^(?:cite\.|r?bib[\w.-]*\d|cr\d+$|ref[-_]?\d+$)/i.test(t.name)) return true;
+  const n = ccLinkNum(t), r = t.rects && t.rects[0];
+  if (!n || !t.where) return false;
+  const hit = ccSpanAt(r.left + r.width / 2, r.top + r.height / 2), d = hit ? hit.node.data : '';
+  const inBrackets = /\[[\d\s,;\u2013-]*$/.test(d.slice(0, hit ? hit.off : 0)) && /^[\d\s,;\u2013-]*\]/.test(d.slice(hit ? hit.off : 0));
+  if (!inBrackets) {
+    const ni = ccNotes();
+    if (!ni || !ni.ready || ni.notes.some(x => x.n === n && Math.abs(x.page - t.where.page) <= 1)) return false;
+  }
+  const text = await ccDestText(t.dest, t.where).catch(() => ''), m = new RegExp('^\\s*(\\[)?' + n + '(?!\\d)[\\].]?\\s*').exec(text);
+  if (!m || !/(?:^|\D)(?:1[5-9]|20)\d\d(?:\D|$)/.test(text)) return false;
+  return !!m[1] || inBrackets || CC_ENTRY_START.test(text.slice(m[0].length));
+}
+// The entry a numbered link is for: from the paper's list, read by number;
+// else the one with that number on the page it goes to (or beside it).
+// (null: the link has no number.)
+async function ccLinkNumText(t) {
+  const r = t.rects && t.rects[0], hit = r && ccSpanAt(r.left + Math.min(3, r.width / 2), r.top + r.height / 2);
+  let n = ccLinkNum(t);
+  if (!n && hit && r.width < 60) { const m = /^\W{0,2}(\d{1,3})(?!\d)/.exec(hit.node.data.slice(Math.max(0, hit.off - (/\d/.test(hit.node.data[hit.off - 1] || '') ? 1 : 0)))); n = m ? +m[1] : 0; }
+  if (!n) return null;
+  t.num = n;
+  const map = ccNums(), got = map && map.get(n);
+  if (got) { t.where = { page: got.page, top: got.page === (t.where || {}).page ? t.where.top : null }; return n + '. ' + got.text; }
+  for (const d of [0, 1, -1]) {
+    const p = (t.where ? t.where.page : 0) + d;
+    if (p < 1 || p > V.doc.numPages || !t.where) continue;
+    const text = await ccDestText(d ? [p - 1, { name: 'XYZ' }, null, null, null] : t.dest, d ? { page: p, top: null } : t.where, '', n);
+    if (text) { if (d) { t.where = { page: p, top: null }; t.dest = [p - 1, { name: 'XYZ' }, null, null, null]; } return text; }
+  }
+  return '';
+}
+const ccToRef = t => t.ref || ccIsRef(t.where);
 
 /* ---- the card */
 function ccNames(c) {
@@ -1311,11 +1366,11 @@ const ccPrinted = t => { const s = t.kind === 'note' ? '' : t.entry ? t.entry.te
 // The note (or the reference list's entry) shown above the work's card:
 // its words, or none.
 const ccNumEnt = t => (t.kind === 'num' && CC.list[CC.at] && CC.list[CC.at].num ? CC.list[CC.at] : null);
-const ccHeadText = t => (t.note ? t.note.text : t.kind === 'num' ? (ccNumEnt(t) || { ent: { text: '' } }).ent.text : t.kind === 'link' && ccIsRef(t.where) && t.text ? t.text : '');
+const ccHeadText = t => (t.note ? t.note.text : t.kind === 'num' ? (ccNumEnt(t) || { ent: { text: '' } }).ent.text : t.kind === 'link' && ccToRef(t) && t.text ? t.text : '');
 function ccHead(t, c) {
   const text = ccHeadText(t);
   if (!text) return '';
-  const note = t.note, num = ccNumEnt(t), n = note ? note.n : num ? num.num : ccLinkNum(t), page = note ? note.page : num ? num.ent.page : t.where.page;
+  const note = t.note, num = ccNumEnt(t), n = note ? note.n : num ? num.num : t.num || ccLinkNum(t), page = note ? note.page : num ? num.ent.page : t.where ? t.where.page : 0;
   const pager = num && CC.list.length > 1 ? ccPager() : '';
   const label = note ? 'Note ' + n : 'Reference' + (n ? ' ' + n : '');
   const where = page === t.page ? 'this page' : (note && note.end ? 'Notes, page ' : 'page ') + page;
@@ -1425,11 +1480,16 @@ async function ccShow(t, pinned) {
       Object.assign(t, await destNote(t.dest, t.where, ccLinkNum(t), t.page).catch(() => null));
     }
     if (my !== CC.seq) return;
-    if (!ccIsRef(t.where) && !t.note) {
+    if (!ccToRef(t) && !t.note) {
+      t.name = t.name || (t.a ? ccLinkDest(t.a) : t.dest);
+      t.ref = await ccRefLink(t).catch(() => false);
+      if (my !== CC.seq) return;
+    }
+    if (!ccToRef(t) && !t.note) {
       t.note = await ccLinkNote(t).catch(() => null);
       if (my !== CC.seq) return;
     }
-    if (!ccIsRef(t.where) && !t.note) { if (CC.el) ccClose(); return; }
+    if (!ccToRef(t) && !t.note) { if (CC.el) ccClose(); return; }
   }
   // (Rested on, not asked for: a word that only looks like a citation, "Press,
   // 2003", neither in the list nor a work of yours, brings no card.)
@@ -1489,9 +1549,24 @@ async function ccShow(t, pinned) {
       // hasn't them is looked for in the list by them instead, and of the
       // works found, those that fit them, if any do.)
       const c = ccLinkCite(t);
-      t.text = await ccDestText(t.dest, t.where, c && c.fam);
-      if (c && c.year && !(t.text && ccHasCite(t.text, c))) { const en = await ccEntryFor(c.fam, c.year, t.a ? ccPageOf(t.a) : 0, c.ini, c.letter, c.who); if (en) t.text = en.text; }
+      const byNum = c && c.year ? null : await ccLinkNumText(t);
+      if (my !== CC.seq) return;
+      t.text = byNum != null ? byNum : t.where ? await ccDestText(t.dest, t.where, c && c.fam) : '';
+      // (A list with no numbers printed: where the link goes, if it says just where.)
+      if (byNum === '' && t.where && t.where.top != null) {
+        const text = await ccDestText(t.dest, t.where), d = typeof t.dest === 'string' ? await V.doc.getDestination(t.dest) : t.dest;
+        if (!/^\W{0,2}\d{1,3}\s?[\].)]/.test(text) && Array.isArray(d) && d[1] && d[1].name === 'XYZ' && d[2]) t.text = text;
+      }
+      if (c && c.year && !(t.text && ccHasCite(t.text, c))) {
+        const en = await ccEntryFor(c.fam, c.year, t.a ? ccPageOf(t.a) : 0, c.ini, c.letter, c.who);
+        // (A link whose place isn't in the PDF, or isn't the list: the
+        // entry's page instead; its words there not the entry's.)
+        if (en) { t.text = en.text; if (!ccIsRef(t.where)) { t.where = { page: en.page, top: null }; t.dest = [en.page - 1, { name: 'XYZ' }, null, null, null]; } }
+        else if (!ccIsRef(t.where)) t.text = '';
+      }
+      if (my !== CC.seq) return;
       list = t.text ? await ccForText(t.text) : [];
+      if (!list.length && c && c.year) list = await ccForCite(Object.assign({ page: t.page }, c));
       if (c && c.year) { const fit = list.filter(x => ccFits(x, c)); if (fit.length) list = fit; }
     } else if (t.kind === 'entry') list = await ccForText(t.text);
     else if (t.kind === 'note') {
@@ -1792,7 +1867,9 @@ async function ccShowLink(dest, where, at) {
   const top = document.elementFromPoint(at.x, at.y), a = top && top.closest('.annotationLayer a');
   const rects = a ? [...a.getClientRects()] : [new DOMRect(at.x - 6, at.y - 8, 12, 16)];
   const t = { kind: 'link', key: 'L:' + (a ? a.getAttribute('href') : String(at.x)) + ':click', dest, where, a, page: a ? ccPageOf(a) : 0, rects };
-  if (!ccIsRef(where)) {
+  t.name = a ? ccLinkDest(a) : dest;
+  if (!ccIsRef(where)) t.ref = await ccRefLink(t).catch(() => false);
+  if (!ccToRef(t)) {
     // (Slow to read -- the notes not found yet, a big scan: the card at
     // once, its number and page, then the note. None after all: the
     // link's menu, as for any other link.)

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2027-01-01.02';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2027-01-02.01';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -579,7 +579,7 @@ new MutationObserver(() => {
 // Bibliography, Works Cited or the like, in the second half of the PDF
 // (so a mention earlier on doesn't count). Spaced-out capitals
 // ("R E F E R E N C E S") count too.
-const REF_HEAD = /^(?:[\dIVX]+\.?\s*)?(?:references?|bibliography|works cited|literature cited|reference list|cited works|references and notes|notes and references)\s*:?$/i;
+const REF_HEAD = /^(?:[\dIVX]+\.?\s*)?(?:references?|bibliography|works cited|literature cited|reference list|cited works|references and notes|references and (?:recommended|further|suggested) reading|notes and references)\s*:?$/i;
 const refHeading = line => {
   let t = String(line || '').replace(/\s+/g, ' ').trim();
   if (/^(?:[A-Z] )+[A-Z]$/.test(t)) t = t.replace(/ /g, '');
