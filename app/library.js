@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2027-01-02.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/library.js'] = '2027-01-02.04';
 const $ = s => document.querySelector(s);
 // The version, as the page gives it (index.html, the loading screen): the
 // one place the app's scripts take it from.
@@ -1424,9 +1424,7 @@ function isbnIn(text) {
 // pages (or the last two); or else {query}, its own title and first
 // author's surname, to search by; null if none of these.
 async function idFromPdf(file) {
-  const lib = await loadPdfJs();
-  const pdf = await openPdf(lib, { data: new Uint8Array(await file.arrayBuffer()) }).promise;
-  try {
+  return pmWith(file, async pdf => {
     const textOf = async p => (await (await pdf.getPage(p)).getTextContent()).items.map(i => i.str).join(' ');
     for (let p = 1; p <= Math.min(2, pdf.numPages); p++) {
       const m = /\b(10\.\d{4,9}[/][^\s"<>]+)/.exec(await textOf(p));
@@ -1443,9 +1441,7 @@ async function idFromPdf(file) {
     for (const p of pages) { const isbn = isbnIn(await textOf(p)); if (isbn) return { isbn }; }
     const q = pdfMetaQuery(info.Title || xmp['dc:title'], info.Author || xmp['dc:creator']);
     return q ? { query: q } : null;
-  } finally {
-    closePdf(pdf);
-  }
+  });
 }
 
 // A PDF's own title and author, as a title search ("title: ... author:

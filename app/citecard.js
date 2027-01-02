@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-02.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/citecard.js'] = '2027-01-02.04';
 /* ------------------------------------------------------------ a citation's card */
 // Rest the pointer on a citation in the text, "Siegel (2010)" or "(Burge,
 // 2010; Siegel, 2010)" (each name and year its own), on a link to the
@@ -520,6 +520,14 @@ function ccNoteAt(hit, x, y) {
   // small lines (which may be the page's first).)
   if (small) { if (a === 0 && lines.some(L => L.b <= col[0].t && ccSameCol(L, me) && col[0].t - L.b < lh * 0.5)) return null; }
   else if (!gapAbove(a) && !col.slice(0, a).some((L, j) => gapAbove(j + 1) && j + 1 <= a)) return null;
+  // (As large as the page's own type, and not begun as a note is, with its
+  // number or mark, or a scan's misreading of one: it's a paragraph, if
+  // it's under a heading, or the paper has a list of references. Its
+  // citations among its words, the whole of it was lit as a reference.)
+  if (!small && !/^\s*[^\p{L}\s(\u201c\u2018"'\[]/u.test(col[a].text)) {
+    const up = col[a - 1], head = up && gapAbove(a) && gapAbove(a - 1) && up.r - up.l < 0.7 * Math.max(...col.map(L => L.r - L.l));
+    if (V.endPage || head) return null;
+  }
   const part = col.slice(a, b + 1), w = ccJoin(part);
   const hs2 = w.segs.find(q => q.node === hit.node);
   if (!hs2) return null;
@@ -1183,7 +1191,7 @@ async function ccForCite(t) {
 // the destination's top down, in its column), to where the next starts.
 // With a number (num), the entry that has it, near there: some publishers'
 // destinations say only how high on the page, and not quite; '' if none has.
-async function ccDestText(dest, where, fam, num) {
+async function ccDestText(dest, where, fam, num, yr) {
   const page = await V.doc.getPage(where.page), tc = await page.getTextContent();
   let d = dest;
   if (typeof d === 'string') d = await V.doc.getDestination(d);
@@ -1228,6 +1236,17 @@ async function ccDestText(dest, where, fam, num) {
   rows = rows.map(r => { const g = r.segs.find(q => Math.abs(q.x - x0) <= 40); return g && { y: r.y, x: g.x, text: g.text }; }).filter(Boolean);
   // (From the line with the name, if it's a little below the top.)
   if (fam) { const f = srchFold(fam), i = rows.slice(0, 4).findIndex(r => srchFold(r.text).slice(0, 60).includes(f)); if (i > 0) rows = rows.slice(i); }
+  // (A publisher's destination can be a line or two high, on the end of the
+  // entry before, or on the same author's of the year before: the entry with
+  // the year cited, "2010b", if one starts just below.)
+  if (yr && !own) {
+    const starts = i => CC_FIRST.test(rows[i].text) || CC_ENTRY_START.test(rows[i].text), f = fam ? srchFold(fam) : '', re = new RegExp('(^|[^\\d])' + yr + '(?![\\da-z])', 'i');
+    const fit = rows.slice(0, 6).map((r, i) => (starts(i) ? r.text + (rows[i + 1] && !starts(i + 1) ? ' ' + rows[i + 1].text : '') : '')).map(s => (re.test(s.slice(0, 220)) ? srchFold(s) : ''));
+    // (By the name too, if one has it: for a year alone, the name can be a
+    // word that only comes after it.)
+    const i = f && fit.some(s => s.includes(f)) ? fit.findIndex(s => s.includes(f)) : fit.findIndex(Boolean);
+    if (i > 0) rows = rows.slice(i);
+  }
   if (!rows.length) return '';
   const out = [rows[0].text], xs = rows[0].x;
   for (let i = 1; i < rows.length && i < 7; i++) {
@@ -1252,6 +1271,15 @@ function ccLinkCite(t) {
   }
   const fam = ccLinkFam(t);
   return fam ? { fam, year: null } : null;
+}
+// The year a link is on, with its letter, "2010b" ('' if on none).
+function ccLinkYear(t) {
+  for (const r of (t.rects || []).slice(0, 2)) {
+    const hit = ccSpanAt(r.left + r.width / 2, r.top + r.height / 2);
+    if (!hit) continue;
+    for (const m of hit.node.data.matchAll(CC_YEAR)) { const at = m.index + m[1].length; if (hit.off >= at && hit.off < m.index + m[0].length) return m[2] + (m[3] || ''); }
+  }
+  return '';
 }
 // (Its words: the name in them, and the year, both there.)
 const ccHasCite = (text, c) => { const f = srchFold(String(text)); return f.includes(c.fam) && (!c.year || new RegExp('(^|\\D)' + c.year + '(\\D|$)').test(text)); };
@@ -1402,7 +1430,8 @@ function ccHead(t, c) {
     `<p class="cc-nt${long ? (CC.noteOpen ? ' open' : ' clamp') : ''}">${note ? `<span class="cc-nn">${n}</span>` : ''}${words}</p>` +
     (long ? `<button type="button" class="cc-more" data-cc="nall" aria-expanded="${!!CC.noteOpen}">${CC.noteOpen ? 'Less' + ccIcon('up') : 'Show all' + ccIcon('down')}</button>` : '') + `</div>` +
     `<div class="cc-acts">${ccBtn('ngo', 'go', 'Go to ' + what)}${handheld() ? '' : ccBtn('npeek', 'peek', 'Show in split screen')}<span class="cc-sp"></span>` +
-    `<button type="button" class="cc-ib" data-cc="ncopy" title="Copy the ${what}" aria-label="Copy the ${what}">${ICON.copy}</button></div>`;
+    // (A work in your library has its own, for its reference in your style.)
+    (!note && c && c.e ? '' : `<button type="button" class="cc-ib" data-cc="ncopy" title="Copy the ${what}" aria-label="Copy the ${what}">${ICON.copy}</button>`) + `</div>`;
 }
 const ccPager = () => `<span class="cc-pager"><button type="button" data-cc="prev" aria-label="Previous">${ccIcon('l')}</button>${CC.at + 1} of ${CC.list.length}<button type="button" data-cc="next" aria-label="Next">${ccIcon('r')}</button></span>`;
 function ccDraw() {
@@ -1579,7 +1608,7 @@ async function ccShow(t, pinned) {
       const c = cited;
       const byNum = c && c.year ? null : await ccLinkNumText(t);
       if (my !== CC.seq) return;
-      t.text = byNum != null ? byNum : t.where ? await ccDestText(t.dest, t.where, c && c.fam) : '';
+      t.text = byNum != null ? byNum : t.where ? await ccDestText(t.dest, t.where, c && c.fam, 0, ccLinkYear(t) || (c && c.year ? c.year + (c.letter || '') : '')) : '';
       // (A list with no numbers printed: where the link goes, if it says just where.)
       if (byNum === '' && t.where && t.where.top != null) {
         const text = await ccDestText(t.dest, t.where), d = typeof t.dest === 'string' ? await V.doc.getDestination(t.dest) : t.dest;

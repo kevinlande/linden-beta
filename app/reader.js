@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-02.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/reader.js'] = '2027-01-02.04';
 // A press in the margin's comments (commentsview.js) isn't on the page: no
 // tool, tap or gesture of the pages' starts from one.
 (() => {
@@ -750,6 +750,16 @@ function ensureViewer(lib, VL) {
     if (d.hasSelectedEditor && V.newHighlight && V.ui) {
       V.newHighlight = false;
       setTimeout(() => { if (V.ui) V.ui.unselectAll(); }, 0);
+    // (Nor picked up a moment later, when PDF.js gives it back the focus it
+    // took moving it among the page's words: a passage highlighted while
+    // reading stayed picked up, and a tap on the page then only put it down.)
+    } else if (d.hasSelectedEditor && V.tool === 'read' && V.ui && Date.now() - (V.madeAt || 0) < 2500 && TAP.t < V.madeAt) {
+      setTimeout(() => {
+        const el = document.activeElement;
+        if (V.tool !== 'read' || !V.ui || TAP.t > V.madeAt) return;
+        if (el && el.matches('#vPages .highlightEditor')) el.blur();
+        V.ui.unselectAll();
+      }, 0);
     }
     paletteState();
   };
@@ -768,7 +778,7 @@ function ensureViewer(lib, VL) {
   bus.on('pagechanging', () => { if (sideOpen() && SIDE.tab === 'related') relPageSoon(); });
   bus.on('pagesloaded', () => softSoon(400));
   bus.on('annotationlayerrendered', e => { sectionLines(e.pageNumber); decorateLines(); });
-  bus.on('annotationeditoruimanager', e => { V.ui = e.uiManager; watchChanges(V.ui); });
+  bus.on('annotationeditoruimanager', e => { V.ui = e.uiManager; watchChanges(V.ui); deleteJoined(V.ui); });
   // A jump to a page (a link, the outline, a bookmark) lands below the bars
   // at the top while they're showing.
   const scrollTo = viewer.scrollPageIntoView.bind(viewer);
@@ -965,6 +975,26 @@ function hlCut(pv, list) {
     else if (el.llClip != null) { el.style.clipPath = el.llClip; el.llClip = null; }
   }
 }
+// (In dark sepia the page's picture is nearly all brown, its highlights too:
+// each one's own colour is multiplied back over it. A strong one, red, is
+// lightened for that, or its words would be lost.)
+function hlTint(list, at, vp) {
+  const area = x => quadBoxes(x.q).reduce((n, [l, b, r, t]) => n + (r - l) * (t - b), 0);
+  const paths = list.filter(x => x.c && x.q).sort((a, b) => area(b) - area(a)).map(x => {
+    const c = Array.from(x.c, v => v / 255), lum = 0.213 * c[0] + 0.715 * c[1] + 0.072 * c[2], k = lum < 0.7 ? (0.7 - lum) / (1 - lum) : 0;
+    return `<path fill="rgb(${c.map(v => Math.round(255 * (v + (1 - v) * k))).join(',')})" d="${quadPath(x.q, at, 0)}"/>`;
+  }).join('');
+  return paths && `<svg viewBox="0 0 ${vp.width} ${vp.height}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>`;
+}
+function hlTinted(pv, html) {
+  let box = pv.div.querySelector(':scope > .ll-tint');
+  if (!html) { if (box) box.remove(); return; }
+  const layer = pv.div.querySelector(':scope > .annotationLayer');
+  if (!layer) return;
+  if (!box) { box = document.createElement('div'); box.className = 'll-tint'; }
+  if (box.llHtml !== html) { box.innerHTML = html; box.llHtml = html; }
+  if (layer.nextElementSibling !== box) layer.after(box);
+}
 async function hlUndo() {
   const v = V.viewer, doc = V.doc;
   if (!v || !doc || !V.ui) return;
@@ -973,7 +1003,7 @@ async function hlUndo() {
     const pv = v.getPageView(i), wrap = pv && pv.div && pv.div.querySelector('.canvasWrapper');
     if (!wrap) continue;
     const was = wrap.querySelector(':scope > .ll-undo'), group = wrap.querySelector(':scope > .ll-hls');
-    let d = '';
+    let d = '', tint = '';
     if (idle && pv.pdfPage && ((group && group.children.length) || pv.div.querySelector('.annotationLayer > .highlightAnnotation'))) {
       const layer = [...V.ui.getEditors(i)].filter(e => e.div && e.div.isConnected && e.div.classList.contains('highlightEditor') && !e.deleted)
         .map(e => { try { return e.serialize(false); } catch (err) { return null; } }).filter(x => x && x.quadPoints && !(x.opacity <= 0.9)).map(x => ({ c: x.color, q: x.quadPoints, layer: true }));
@@ -982,12 +1012,14 @@ async function hlUndo() {
       const at = (x, y) => pv.viewport.convertToViewportPoint(x, y), more = x => (x.layer ? (pv.pdfPage.view[2] - pv.pdfPage.view[0]) * 0.001 : 0);
       const covered = hlCovered(page.concat(layer));
       hlCut(pv, $('#viewer').classList.contains('dark-pages') ? covered : []);
+      tint = $('#viewer').classList.contains('tone-darksepia') ? hlTint(page, at, pv.viewport) : '';
       covered.forEach(({ low, tops }, n) => {
         const mix = tops.filter(t => !!t.layer !== !!low.layer);
         if (mix.length) d += `<clipPath id="llu${i}-${n}"><path d="${quadPath(low.q, at, more(low))}"/></clipPath><path clip-path="url(#llu${i}-${n})" fill="${oppositeOf(low.c)}" d="${mix.map(t => quadPath(t.q, at, more(t))).join('')}"/>`;
       });
       if (d) d = `<svg viewBox="0 0 ${pv.viewport.width} ${pv.viewport.height}" preserveAspectRatio="none" aria-hidden="true">${d}</svg>`;
     }
+    hlTinted(pv, tint);
     if (!d) { if (was) was.remove(); continue; }
     const box = was || document.createElement('div');
     if (box.llHtml !== d) { box.className = 'll-undo'; box.innerHTML = d; box.llHtml = d; }
@@ -5346,10 +5378,10 @@ async function commentToNotes(mine) {
   if (!ed || !note || $('#vCommentPut').hidden || box._adding) return;
   box._adding = true;
   let w = null;
-  if (box._what === 'highlight' && ed.id) { try { w = await markWords(ed.id); } catch (err) { w = null; } }
+  if (box._what === 'highlight' && ed.id) { try { w = await markPassage(ed.id); } catch (err) { w = null; } }
   const n = w ? w.n : (ed.pageIndex != null ? ed.pageIndex : (ed.parent && ed.parent.pageIndex)) + 1;
   let at = { page: n || '', sure: true };
-  try { if (w) at = pageAs(n, w.found); else if (n) at = await printedPage(n); } catch (err) { /* the PDF's own */ }
+  try { if (w) at = passageAt(w); else if (n) at = await printedPage(n); } catch (err) { /* the PDF's own */ }
   box._adding = false;
   if (!V.entry || V.entry.k !== k) return;
   const add = page => commentAdd(ed, w, page, note, k, mine, report);
@@ -6710,6 +6742,9 @@ function colourList(tb) {
   if (!pickers.length || !ed) return;
   const text = div.classList.contains('freeTextEditor'), ink = isInk(ed), line = lineKindOfEd(ed), hl = div.classList.contains('highlightEditor') && !line;
   const first = pickers[0], now = hexOf(first.matches('input') ? first.value : ed.color);
+  // (Over a page break: the rest of it, on the other pages, found now.)
+  let mates = null;
+  const found = (hl && !isNoteEd(ed) ? joinedRest(ed) : Promise.resolve([])).then(l => (mates = l), () => (mates = []));
   const list = (hl ? HL_COLORS : PEN_COLORS).slice(), P = V.lib.AnnotationEditorParamsType;
   // (Its own colour, if not one of them.)
   if (!list.some(([, c]) => nearHex(c, now)) && /^#[0-9a-f]{6}$/.test(now)) list.push(['This colour', now]);
@@ -6770,7 +6805,11 @@ function colourList(tb) {
     } else if (hl) {
       // (A note stays a note: its own faint opacity kept.)
       if (isNoteEd(ed) && typeof ed._updateColorAndOpacity === 'function') ed._updateColorAndOpacity(c, NOTE_OPACITY, P.HIGHLIGHT_COLOR);
-      else ed.updateParams(P.HIGHLIGHT_COLOR, c);
+      else if (mates && mates.length) paintMarks([ed, ...mates.filter(x => !x.deleted)], c);
+      else {
+        ed.updateParams(P.HIGHLIGHT_COLOR, c);
+        if (!mates) found.then(l => { if (l.length && g.dataset.now === c) paintMarks(l.filter(x => !x.deleted), c); });
+      }
     } else {
       ed.updateParams(text ? P.FREETEXT_COLOR : P.INK_COLOR, c);
     }
@@ -6874,13 +6913,13 @@ function markQuoteButtons(tb) {
   // (Its words read now: Safari copies only at once, on the tap itself,
   // not after waiting for the page's text.)
   const words = { w: null };
-  markWords(div.id).then(w => { words.w = w; }, () => {});
+  markPassage(div.id).then(w => { words.w = w; }, () => {});
   make('ll-mq-quote', 'Quote: copy the words as a quotation, with the citation', QUOTE_SVG, 'Quote', row.querySelector('.ll-style + *') || row.firstElementChild, 'copy');
   if (gs && V.entry && notesEntry()) make('ll-mq-note', toNotesWord() + ', as a quotation with its page', rpShown() ? REPORT_SVG : NOTE_SVG, rpShown() ? 'Report' : 'Notes', null, 'notes');
   if (gs && V.entry && notesEntry() && rpShown()) make('ll-mq-mine', 'Add to your own notes on this draft, not the report', NOTE_SVG, 'My notes', null, 'mine');
   // (A draft's highlight quoted in its report: to that point, in place of
   // adding it again.)
-  if (V.entry && V.entry.review) markWords(div.id).then(w => {
+  if (V.entry && V.entry.review) markPassage(div.id).then(w => {
     if (!w || !tb.isConnected || tb.querySelector('.ll-mq-rp') || !rpPointFor(w.text)) return;
     const add = rpShown() && row.querySelector('.ll-mq-note'), next = add && add.nextElementSibling;
     if (add) add.remove();
@@ -7321,11 +7360,145 @@ async function markWords(id) {
   const found = await pageFound(n);
   return { text, letters, n, found, page: pageAs(n, found).page };
 }
+/* ---- one highlight over a page break */
+// A PDF's highlight is on one page, so a passage over a page break has one
+// on each. They're known as one by their places, with nothing kept in the
+// PDF: of a colour, the first to the end of its page's text, the next from
+// the start of its own (running heads, page numbers and footnotes aside).
+// Quoted, added to notes, given another colour or deleted, they go together.
+// A page's highlights, saved or not: {n, ed, id, quads, color}.
+async function pageHls(n) {
+  const page = await V.doc.getPage(n), anns = (await page.getAnnotations()).filter(a => a.subtype === 'Highlight' && a.quadPoints && a.quadPoints.length);
+  const out = [], seen = new Set();
+  for (const ed of V.ui.getEditors(n - 1)) {
+    if (ed.annotationElementId) seen.add(ed.annotationElementId);
+    if (ed.deleted || !ed.div || !ed.div.classList.contains('highlightEditor') || ed.div.classList.contains('free')) continue;
+    if (lineKindOfEd(ed) || isNoteEd(ed) || proofKindOfEd(ed)) continue;
+    let s = null;
+    try { s = ed.serialize(false); } catch (err) { s = null; }
+    const quads = (s && s.quadPoints) || (anns.find(a => a.id === ed.annotationElementId) || {}).quadPoints;
+    if (quads) out.push({ n, ed, id: ed.annotationElementId || null, quads, color: hexOf(ed.color) });
+  }
+  for (const a of anns) {
+    if (seen.has(a.id) || TAKEN.has(a.id) || V.ui.isDeletedAnnotationElement?.(a.id) || a.it === 'InkHighlight') continue;
+    if (isNoteOpacity(a.opacity) || lineKindOf(a.opacity) || proofKindOfAnnot(a)) continue;
+    out.push({ n, ed: null, id: a.id, quads: a.quadPoints, color: rgbHex(a.color) });
+  }
+  return out;
+}
+// The first and last letters of a page's text, as points on it.
+async function bodyEnds(n) {
+  const e = await pageEdges(n), L = /[\p{L}\p{N}]/u;
+  if (!e) return null;
+  const items = (await (await V.doc.getPage(n)).getTextContent({ includeMarkedContent: true })).items.filter(it => it.str);
+  const body = items.filter((it, i) => !e.edge.has(i) && !e.note.has(i) && it.transform && L.test(it.str));
+  if (!body.length) return null;
+  const at = (it, i) => [it.transform[4] + (it.width || 0) * (i + 0.5) / it.str.length, it.transform[5] + Math.hypot(it.transform[2], it.transform[3]) * 0.25];
+  const a = body[0], z = body[body.length - 1];
+  let k = z.str.length - 1;
+  while (!L.test(z.str[k])) k--;
+  return { first: at(a, a.str.search(L)), last: at(z, k) };
+}
+const inQuads = (q, [x, y]) => {
+  for (let i = 0; i + 7 < q.length; i += 8) {
+    const xs = [q[i], q[i + 2], q[i + 4], q[i + 6]], ys = [q[i + 1], q[i + 3], q[i + 5], q[i + 7]];
+    if (x >= Math.min(...xs) && x <= Math.max(...xs) && y >= Math.min(...ys) && y <= Math.max(...ys)) return true;
+  }
+  return false;
+};
+// The highlights a passage is made of, first page to last (just its own,
+// if it's on one page; none if it isn't a highlight of words).
+async function joinedMarks(ed) {
+  if (!ed || !V.doc || !V.ui || ed.pageIndex == null) return [];
+  const doc = V.doc, me = (await pageHls(ed.pageIndex + 1)).find(m => m.ed === ed);
+  if (!me) return [];
+  const out = [me];
+  for (const step of [1, -1]) {
+    for (let m = me; m;) {
+      const n = m.n + step;
+      if (n < 1 || n > doc.numPages || V.doc !== doc) break;
+      const here = await bodyEnds(m.n);
+      if (!here || !inQuads(m.quads, step > 0 ? here.last : here.first)) break;
+      const next = await bodyEnds(n);
+      m = next && (await pageHls(n)).find(x => nearHex(x.color, me.color) && inQuads(x.quads, step > 0 ? next.first : next.last));
+      if (m) { if (step > 0) out.push(m); else out.unshift(m); }
+    }
+  }
+  return V.doc === doc ? out : [];
+}
+// The words of the whole passage a highlight is part of, as markWords gives
+// one's; with its last page's too (n2, found2), if it has more than one.
+async function markPassage(id) {
+  const ed = V.ui && V.ui.getEditor(id), list = ed ? await joinedMarks(ed).catch(() => []) : [];
+  if (list.length < 2) return markWords(id);
+  const all = [], seen = [];
+  for (const m of list) {
+    const items = await textItems(await V.doc.getPage(m.n));
+    const L = await markLetters(m.n, m.quads, true).catch(() => null) || [...textInQuads(items, m.quads)].map(c => ({ c, s: 0 }));
+    if (all.length) all.push({ c: '\n', s: 0 });
+    all.push(...L);
+    seen.push(items.map(it => it.str + (it.hasEOL ? '\n' : '')).join(''));
+  }
+  const letters = tidyLetters(all, norm(seen.join('\n'))), text = letters.map(x => x.c).join('');
+  if (!text) return markWords(id);
+  const n = list[0].n, n2 = list[list.length - 1].n, found = await pageFound(n), found2 = await pageFound(n2);
+  return { text, letters, n, found, n2, found2, page: pageAs(n, found).page };
+}
+// Its page as printed, or its pages.
+function passageAt(w) {
+  const a = pageAs(w.n, w.found), b = w.n2 ? pageAs(w.n2, w.found2) : null;
+  return b && b.page !== a.page ? { page: a.page + '-' + b.page, sure: a.sure && b.sure } : a;
+}
+// The mark's editor: one on a page not drawn yet is there once it is.
+async function markEditor(m) {
+  const find = () => m.ed || [...V.ui.getEditors(m.n - 1)].find(x => x.annotationElementId === m.id);
+  const doc = V.doc, pv = V.viewer.getPageView(m.n - 1);
+  if (!find() && pv && !pv.renderingState) { try { V.viewer.renderingQueue.renderView(pv); } catch (err) { /* as it is */ } }
+  for (let i = 0; i < 60 && V.doc === doc && !find(); i++) await new Promise(r => setTimeout(r, 50));
+  return V.doc === doc ? find() || null : null;
+}
+// The rest of the passage a highlight is part of: its highlights on other
+// pages, to change or delete with it.
+async function joinedRest(ed) {
+  const out = [];
+  for (const m of await joinedMarks(ed).catch(() => [])) if (m.ed !== ed) out.push(await markEditor(m));
+  return out.filter(x => x && !x.deleted);
+}
+// PDF.js's own delete (its button, the Delete key, and where Linden calls
+// it): of a highlight that goes on over a page break, all of it, as one
+// step for Undo.
+function deleteJoined(ui) {
+  if (Object.prototype.hasOwnProperty.call(ui, 'delete')) return;
+  const own = ui.delete.bind(ui);
+  ui.delete = () => {
+    const ed = ui.firstSelectedEditor, div = ed && ed.div;
+    if (!div || !div.classList.contains('highlightEditor') || div.classList.contains('free') || document.querySelectorAll('#vPages .selectedEditor').length > 1 ||
+      lineKindOfEd(ed) || isNoteEd(ed) || proofKindOfEd(ed)) return own();
+    const doc = V.doc;
+    joinedRest(ed).then(rest => {
+      if (V.doc !== doc || V.ui !== ui || ed.deleted || !ed.div) return;
+      const all = [ed, ...rest], back = o => { const layer = ui.getLayer(o.pageIndex); if (layer) putMark(layer, o, true); else ui.rebuild(o); };
+      ui.addCommands({ cmd: () => all.forEach(o => o.remove()), undo: () => all.forEach(back), mustExec: true });
+      markDrawing();
+      refreshAllPins();
+    }).catch(err => console.warn('Deleting a highlight:', err));
+  };
+}
+// Highlights given a colour together, as one step for Undo.
+function paintMarks(eds, c) {
+  const ui = V.ui, steps = [], own = Object.prototype.hasOwnProperty.call(ui, 'addCommands'), was = ui.addCommands;
+  ui.addCommands = s => { steps.push(s); if (s.mustExec) s.cmd(); };
+  try { eds.forEach(ed => ed.updateParams(V.lib.AnnotationEditorParamsType.HIGHLIGHT_COLOR, c)); } finally { if (own) ui.addCommands = was; else delete ui.addCommands; }
+  if (!steps.length) return;
+  const post = () => steps.forEach(s => { if (s.post) s.post(); });
+  ui.addCommands({ cmd: () => steps.forEach(s => s.cmd()), undo: () => steps.slice().reverse().forEach(s => s.undo()), post, mustExec: false });
+  post();
+}
 async function markQuote(id, how, ready, by, ask) {
-  const w = ready || await markWords(id);
+  const w = ready || await markPassage(id);
   if (!w) { toast('Couldn\u2019t read the words under this highlight.', 3000); return; }
   // (Its page only a guess, or held to change it: asked first.)
-  const at = pageAs(w.n, w.found);
+  const at = passageAt(w);
   if (by && (ask || !at.sure)) { pageAsk(by, { page: at.page, sure: at.sure, from: w.n }, how === 'copy' ? 'Copy' : 'Add', page => markQuoteAt(w, how, page)); return; }
   markQuoteAt(w, how, at.page);
 }
@@ -7832,7 +8005,14 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     } catch (err) { return null; }
     return r.collapsed ? null : r;
   };
-  const inText = r => { const n = r.commonAncestorContainer; return !!(n && (n.nodeType === 3 ? n.parentNode : n).closest('.textLayer, .page')); };
+  // (Or over a page break: then it's the pages' own container.)
+  const inText = r => { const n = r.commonAncestorContainer; return !!(n && (n.nodeType === 3 ? n.parentNode : n).closest('.textLayer, .page')) || !!pagesOver(r); };
+  // (Where it's been dragged, moved with the page as it scrolls: a line
+  // taken before scrolling on is still one dragged over.)
+  const withScroll = () => {
+    const d = path ? sc.scrollTop - path.top : 0;
+    if (d) { path.top += d; path.minY -= d; path.maxY -= d; path.y -= d; }
+  };
   // The range's boxes joined into one bar per line.
   const bars = r => {
     const boxes = textRects(r).filter(b => b.width >= 1 && b.height >= 1)
@@ -8078,7 +8258,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     // the iPad doesn't let the Pencil select web text, and a phone only
     // does after a long press.
     const direct = ev.pointerType === 'pen' || ev.pointerType === 'touch' || !!onHl;
-    path = { minY: ev.clientY, maxY: ev.clientY, minX: ev.clientX, maxX: ev.clientX, x: ev.clientX, y: ev.clientY, far: false, page: ev.target.closest('.page'), pen: direct };
+    path = { minY: ev.clientY, maxY: ev.clientY, minX: ev.clientX, maxX: ev.clientX, x: ev.clientX, y: ev.clientY, far: false, page: ev.target.closest('.page'), pen: direct, top: sc.scrollTop };
     // (Highlights let presses through now, so the words under them are found.)
     $('#viewer').classList.add('hl-drag');
     if (direct) {
@@ -8088,6 +8268,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
   }, true);
   sc.addEventListener('pointermove', ev => {
     if (!dragging || !path) return;
+    withScroll();
     path.minY = Math.min(path.minY, ev.clientY); path.maxY = Math.max(path.maxY, ev.clientY);
     path.minX = Math.min(path.minX, ev.clientX); path.maxX = Math.max(path.maxX, ev.clientX);
     // (A tap's wobble isn't a drag: it would take a whole word.)
@@ -8121,6 +8302,7 @@ $('#vPages').addEventListener('pointerdown', ev => { if (ev.target.closest('.not
     // of the other column don't come along); and not a highlight that then
     // still runs well above or below where you dragged (a selection that
     // jumped): that's a mistake, not what you meant.
+    withScroll();
     TEXT_CLIP = path ? dragColumn(path) : null;
     try {
       if (made && path) {
@@ -8246,7 +8428,7 @@ async function quoteLetters(range) {
 }
 // The letters under a highlight, from its page as shown (null if it isn't
 // drawn), each with its style, tidied just as a passage selected is.
-async function markLetters(n, qp) {
+async function markLetters(n, qp, raw) {
   const page = document.querySelector('#vPages .page[data-page-number="' + n + '"]'), pv = V.viewer && V.viewer.getPageView(n - 1);
   const cw = page && page.querySelector('.canvasWrapper'), spans = page ? layerSpans(page) : [];
   if (!pv || !cw || !spans.length) return null;
@@ -8273,6 +8455,7 @@ async function markLetters(n, qp) {
     }
     last = { cy, right: sr.right };
   });
+  if (raw) return all.length ? snapEnds(all).filter(x => x.in) : null;
   const L = tidyLetters(snapEnds(all).filter(x => x.in), norm((page.querySelector('.textLayer') || {}).innerText || ''));
   return L.length ? L : null;
 }
@@ -8416,7 +8599,7 @@ const TONE = { now: store.get('pageTone', store.get('darkPages', false) ? 'dark'
 const isDarkTone = t => t === 'dark' || t === 'darksepia';
 function applyTone() {
   const v = $('#viewer'), t = TONE.now;
-  if (v.classList.contains('dark-pages') !== isDarkTone(t)) hlUndoSoon();
+  if (v.classList.contains('dark-pages') !== isDarkTone(t) || v.classList.contains('tone-darksepia') !== (t === 'darksepia')) hlUndoSoon();
   v.classList.toggle('dark-pages', isDarkTone(t));
   v.classList.toggle('tone-sepia', t === 'sepia');
   v.classList.toggle('tone-darksepia', t === 'darksepia');
@@ -8535,6 +8718,17 @@ const EDGE_NOTICE = /\u00a9|\(c\)\s*(?:19|20)\d\d|copyright|all rights reserved|
 const EDGE_NUMBER = /^[\s\-\u2013\u2014|\[\]]*(?:p(?:age|\.)?\s*)?(?:\d{1,5}|[ivxlc]{1,7})(?:\s*(?:of|\/)\s*\d{1,5})?[\s\-\u2013\u2014|\[\]]*$/i;
 const NOTE_START = /^\s*(?:\(?\d{1,3}\)?|[*\u2020\u2021\u00a7\u00b6]+)[.\s]*[\p{Lu}\u2018\u201c'"(]/u;
 const edgeKey = t => t.toLowerCase().replace(/^[\d\s.,:;|\-\u2013\u2014]+|[\d\s.,:;|\-\u2013\u2014]+$/g, '').replace(/^[ivxlc]+\s+|\s+[ivxlc]+$/g, '').replace(/\s+/g, ' ').trim();
+// (A scan's words are misread a little differently on each page: run
+// together, "InputSystemsasModules47", a letter wrong, "Taxonomy 4S", or
+// twice over. So the same head by most of its pairs of letters.)
+const edgePairs = t => { const s = t.toLowerCase().replace(/\S*\d\S*$|^\S*\d\S*\s/, m => m.replace(/\d.*$/, '')).replace(/[^\p{L}]+/gu, ''); return new Set(Array.from(s).slice(1).map((c, i) => s[i] + c)); };
+function edgeLike(a, b) {
+  const p = a.pairs || (a.pairs = edgePairs(a.text)), q = b.pairs || (b.pairs = edgePairs(b.text));
+  if (p.size < 8 || q.size < 8) return false;
+  let both = 0;
+  p.forEach(x => { if (q.has(x)) both++; });
+  return 2 * both / (p.size + q.size) >= 0.75;
+}
 async function edgeLines(doc, n) {
   const cache = V.edgeLines || (V.edgeLines = new Map());
   if (!cache.has(n)) cache.set(n, (async () => {
@@ -8604,6 +8798,7 @@ async function pageEdges(n) {
         if (Math.abs((q.y - p.y0) - (r.y - me.y0)) > H * 0.02) continue;
         if (q.text === r.text && r.text.length < 90) return true;
         if (key.length >= 4 && edgeKey(q.text) === key) return true;
+        if ((outer || apart) && r.text.length < 90 && q.text.length < 90 && !/[.,;?!]$/.test(r.text) && edgeLike(r, q)) return true;
         if (apart && Math.abs(k - n) <= 2 && mine.length && r.text.length < 90 && nums(q.text).some(v => mine.includes(v - (k - n)))) return true;
       }
     }
@@ -8774,6 +8969,7 @@ function markRangeOn(range, colour) {
         sel.removeAllRanges();
         sel.addRange(range);
         V.newHighlight = true;
+        V.madeAt = Date.now();
         ui.highlightSelection('main_toolbar');
       } catch (err) { res(null); return; }
       // (The new one: PDF.js selects it as it's made. Else the highlight
@@ -9550,7 +9746,11 @@ const ERASER_SIZES = [6, 12, 24];
       shapes.delete(div.id);
       if (MARK.eraserMode === 'part' && div.classList.contains('inkEditor')) await eraseStroke(ed, page, x, y);
       else if (MARK.eraserMode === 'part' && div.classList.contains('highlightEditor')) await eraseHighlight(ed, div, page, x, y);
-      else takeAway(ed);
+      else {
+        // (A highlight that goes on over a page break: all of it.)
+        const rest = div.classList.contains('highlightEditor') ? await joinedRest(ed) : [];
+        [ed, ...rest].forEach(takeAway);
+      }
       // (Not for passing by a mark without rubbing any of it out.)
       if (drag.gone.size || drag.made.size) markDrawing();
     }
@@ -11098,8 +11298,14 @@ function barsHidden(on) {
   const v = $('#viewer');
   if (on === v.classList.contains('bars-hidden')) return;
   barsKeep();
+  const sides = [$('#vSide'), $('#vFSide')].filter(s => !s.hidden), from = sides.map(s => s.offsetTop);
   v.classList.toggle('bars-hidden', on);
   topSlide(on);
+  // (The sidebars with them, up or down.)
+  sides.forEach((s, i) => {
+    const d = from[i] - s.offsetTop;
+    if (d && !LESS_MOTION.matches && s.animate) s.animate({ top: [from[i] + 'px', s.offsetTop + 'px'] }, { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  });
   // (The scroll bar grows or shrinks with it: its thumb drawn again, as
   // it slides and once it's there.)
   const t0 = performance.now(), each = () => { drawRail(); if (performance.now() - t0 < 340) requestAnimationFrame(each); };
@@ -11228,8 +11434,18 @@ $('#vPeekNotes').addEventListener('focusin', ev => {
   requestAnimationFrame(() => requestAnimationFrame(go));
   setTimeout(go, 600);
 });
+// (Left again at once, as a passage added to your notes leaves them: no
+// keyboard's coming, and that says nothing of the next time.)
+$('#vPeekNotes').addEventListener('focusout', () => setTimeout(() => {
+  if (!KB.soon || $('#vPeekNotes').contains(document.activeElement)) return;
+  const t = $('#vPeek').getBoundingClientRect().top;
+  kbSoonOff();
+  peekFrom(t);
+}, 0));
 if (window.visualViewport) { visualViewport.addEventListener('resize', kbFit); visualViewport.addEventListener('scroll', kbFit); }
-const keepBars = () => !TOUCH_UI.matches || !$('#vFind').hidden || sideOpen() || fsideOpen() || !$('#vComment').hidden || panelOpen() || $('#vShare').open || $('#vRLMenu').open || V.selected;
+// (The sidebars beside the page don't keep them: they grow up to where the
+// bars were. On a phone they cover the page.)
+const keepBars = () => !TOUCH_UI.matches || !$('#vFind').hidden || (sidePhone() && (sideOpen() || fsideOpen())) || !$('#vComment').hidden || panelOpen() || $('#vShare').open || $('#vRLMenu').open || V.selected;
 // Something open that a tap on the page puts away, as it's pressed (it's
 // gone by the time the tap is known for one): that tap does only that.
 const tapCloses = () => !$('#vComment').hidden || !$('#vProof').hidden || panelOpen() || !!V.selected || !!document.querySelector('#viewer details.menu[open], #vTone, #linkMenu, #openMenu, #tabsMenu, .cc-card, #vRegion:not([hidden])') || !!(QUOTE.el && !QUOTE.el.hidden && !$('#viewer').classList.contains('bars-hidden'));

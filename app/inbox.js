@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2027-01-02.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/inbox.js'] = '2027-01-02.04';
 /* ------------------------------------------------------------ the Inbox */
 // Works you came across (cited in a paper you're reading, say) and want to
 // look at before deciding to keep them: their details, where you found
@@ -91,13 +91,14 @@ function ibLoad(force) {
 // (Read again when back in front, from another app or window, and every
 // two minutes while in front: a Mac's window can stay in front all day
 // while you add to the Inbox on the iPad. Reviews the same.)
-function ibAgain() {
+// (Group notes, seldom changed: on coming back, and every ten minutes.)
+function ibAgain(tick) {
   // (Waiting for you to sign in again: not asked, as it can't answer; asked
   // once you have.)
   if (document.hidden || !ENTRIES.length || window.LIBLANDE_SIGNIN_WAIT) return;
   ibLoad();
   rvLoad();
-  gnLoad();
+  if (tick !== true || Date.now() - GN.loadedAt > 9.5 * 60 * 1000) gnLoad();
 }
 window.addEventListener('liblande-signed-in', () => { INBOX.loadedAt = RV.loadedAt = GN.loadedAt = 0; ibAgain(); });
 document.addEventListener('visibilitychange', ibAgain);
@@ -105,7 +106,7 @@ window.addEventListener('focus', ibAgain);
 // (Left alone (see leftAlone): every ten minutes, and at once when it's
 // used again. Each look costs battery.)
 window.addEventListener('liblande-used-again', ibAgain);
-setInterval(() => { if (!leftAlone() || Date.now() - INBOX.loadedAt > 9.5 * 60 * 1000) ibAgain(); }, 2 * 60 * 1000);
+setInterval(() => { if (!leftAlone() || Date.now() - INBOX.loadedAt > 9.5 * 60 * 1000) ibAgain(true); }, 2 * 60 * 1000);
 // Shown again wherever it shows: the tab's count, the list, the reader's
 // start page and bar.
 function ibChanged() {

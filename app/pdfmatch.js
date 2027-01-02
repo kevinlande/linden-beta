@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2027-01-02.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/pdfmatch.js'] = '2027-01-02.04';
 /* ------------------------------------------------------------ what a PDF says it is */
 // Letters and digits only, in one string: a title broken over lines, with
 // ligatures, accents or odd dashes, still the same.
@@ -168,25 +168,41 @@ function pmWhy(x) {
   }
 }
 // One PDF, opened and read.
+// (A file opened once for all that's read of it at about the same time, its
+// text, its DOI and its picture: shut a second after the last is done.)
+const PM_DOCS = new WeakMap();
+async function pmWith(file, read, ms) {
+  let d = PM_DOCS.get(file);
+  if (!d) {
+    d = { users: 0, timer: 0, task: (async () => openPdf(await loadPdfJs(), { data: new Uint8Array(await file.arrayBuffer()) }))() };
+    PM_DOCS.set(file, d);
+  }
+  clearTimeout(d.timer);
+  d.users++;
+  const got = (async () => read(await (await d.task).promise))();
+  try { return await (ms ? absWithin(got, ms) : got); }
+  finally {
+    if (!--d.users) d.timer = setTimeout(() => {
+      if (PM_DOCS.get(file) === d) PM_DOCS.delete(file);
+      d.task.then(t => t.destroy()).catch(() => { /* closed */ });
+    }, 1000);
+  }
+}
 async function pmOpen(file, name) {
-  const lib = await loadPdfJs(), task = openPdf(lib, { data: new Uint8Array(await file.arrayBuffer()) });
-  try {
-    return await absWithin((async () => {
-      const doc = await task.promise, pages = [];
-      for (let n = 1; n <= Math.min(2, doc.numPages); n++) pages.push({ items: (await (await doc.getPage(n)).getTextContent()).items });
-      let m = null;
-      try { m = await doc.getMetadata(); } catch (err) { m = null; }
-      const info = (m && m.info) || {}, xmp = m && m.metadata && m.metadata.getAll ? m.metadata.getAll() : {};
-      const dois = [...Object.values(xmp), info.Subject, info.Keywords, info.doi].flat().filter(v => typeof v === 'string').join(' ').match(/\b10\.\d{4,9}\/[^\s"<>]+/g) || [];
-      return pmRead(pages, { title: info.Title || [].concat(xmp['dc:title'] || [])[0] || '', author: info.Author || '', dois, pages: doc.numPages }, name);
-    })(), 30000);
-  } finally { try { await task.destroy(); } catch (err) { /* closed */ } }
+  return pmWith(file, async doc => {
+    const pages = [];
+    for (let n = 1; n <= Math.min(2, doc.numPages); n++) pages.push({ items: (await (await doc.getPage(n)).getTextContent()).items });
+    let m = null;
+    try { m = await doc.getMetadata(); } catch (err) { m = null; }
+    const info = (m && m.info) || {}, xmp = m && m.metadata && m.metadata.getAll ? m.metadata.getAll() : {};
+    const dois = [...Object.values(xmp), info.Subject, info.Keywords, info.doi].flat().filter(v => typeof v === 'string').join(' ').match(/\b10\.\d{4,9}\/[^\s"<>]+/g) || [];
+    return pmRead(pages, { title: info.Title || [].concat(xmp['dc:title'] || [])[0] || '', author: info.Author || '', dois, pages: doc.numPages }, name);
+  }, 30000);
 }
 // Its first page, as a picture w pixels wide (for a row, or larger).
 async function pmPicture(file, w) {
-  const lib = await loadPdfJs(), task = openPdf(lib, { data: new Uint8Array(await file.arrayBuffer()) });
-  try {
-    const page = await (await task.promise).getPage(1), k = Math.min(2, window.devicePixelRatio || 1);
+  return pmWith(file, async doc => {
+    const page = await doc.getPage(1), k = Math.min(2, window.devicePixelRatio || 1);
     const vp = page.getViewport({ scale: w * k / page.getViewport({ scale: 1 }).width });
     const c = document.createElement('canvas');
     c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
@@ -194,7 +210,7 @@ async function pmPicture(file, w) {
     const url = c.toDataURL('image/jpeg', 0.8);
     c.width = c.height = 0;
     return url;
-  } finally { try { await task.destroy(); } catch (err) { /* closed */ } }
+  });
 }
 // Files that are the same, byte for byte: all but one of each (the one
 // with the shortest name: "x.pdf", not "x (1).pdf").

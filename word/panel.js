@@ -942,14 +942,15 @@
         const seen = new Set(), list = todo.filter(t => { const key = t.para + '\u0001' + t.text; return !seen.has(key) && seen.add(key); });
         // (Where each is now, but for those in a citation, or partly in one.)
         const places = async (ctx, ts) => {
-          const paras = ctx.document.body.paragraphs, mine = ctx.document.contentControls;
-          paras.load('items'); mine.load('items/tag,items/text');
+          const paras = ctx.document.body.paragraphs, mine = ctx.document.contentControls, fields = ctx.document.body.fields;
+          paras.load('items'); mine.load('items/tag,items/text'); fields.load('items/code');
           await ctx.sync();
+          const zr = fields.items.filter(f => /ZOTERO/.test(f.code || '')).map(f => { const r = f.result; r.load('text'); return r; });
           const found = ts.map(t => { const rs = paras.items[t.para].search(t.text, { matchCase: true }); rs.load('items'); return rs; });
           await ctx.sync();
           const parents = found.map(rs => rs.items.map(r => { const c = r.parentContentControlOrNullObject; c.load('tag'); return c; }));
           await ctx.sync();
-          const cites = mine.items.filter(c => /^LL:/.test(c.tag || '') && c.tag !== 'LL:refs').map(c => ({ text: c.text || '', range: c.getRange('Whole') }));
+          const cites = zr.map(r => ({ text: r.text || '', range: r })).concat(mine.items.filter(c => /^LL:/.test(c.tag || '') && c.tag !== 'LL:refs').map(c => ({ text: c.text || '', range: c.getRange('Whole') })));
           const over = await overlaps(ctx, ts.map((t, i) => ({ text: t.text, ranges: found[i].items })), cites);
           return ts.flatMap((t, i) => found[i].items.filter((r, x) => (parents[i][x].isNullObject || !/^LL:/.test(parents[i][x].tag || '')) && !over[i][x]).map(r => ({ t, r })));
         };
@@ -963,21 +964,28 @@
         } catch (e) {
           if (!jobs.length) throw e;
           // (Word refused one, and with it those after: each on its own, but
-          // for those already made.)
+          // for those already made; and where it's typed twice and one's
+          // refused, at the other.)
           let why = e;
           for (const j of jobs) {
-            try {
-              await Word.run(async ctx => {
-                const have = ctx.document.contentControls.getByTag('LL:' + j.id);
-                have.load('items');
-                await ctx.sync();
-                if (have.items.length) return;
-                const at = await places(ctx, [j.t]);
-                if (!at.length) throw why;
-                put(at[0].r, j.id);
-                await ctx.sync();
-              });
-            } catch (x) { why = x; failed.push(j.id); }
+            let done = false;
+            for (let n = 0, of = 1; n < of && !done; n++) {
+              try {
+                await Word.run(async ctx => {
+                  const have = ctx.document.contentControls.getByTag('LL:' + j.id);
+                  have.load('items');
+                  await ctx.sync();
+                  if (have.items.length) return;
+                  const at = await places(ctx, [j.t]);
+                  of = at.length;
+                  if (!at[n]) throw why;
+                  put(at[n].r, j.id);
+                  await ctx.sync();
+                });
+                done = true;
+              } catch (x) { why = x; }
+            }
+            if (!done) failed.push(j.id);
           }
           if (failed.length) failed.why = why;
         }

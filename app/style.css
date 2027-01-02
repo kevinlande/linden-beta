@@ -1006,7 +1006,7 @@ body:has(#sheet:not([hidden])) .pick-bar { visibility: hidden; }
 .gn-which span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .gn-which .i { width: 15px; height: 15px; flex: none; color: var(--muted); transform: none; }
 .gn-which .i:last-child { width: 13px; height: 13px; }
-.rn > .gn-which { flex: none; margin: 10px 12px 0; }
+.rn > .gn-which { flex: none; align-self: flex-start; margin: 10px 12px 6px; max-width: calc(100% - 24px); }
 @media (hover: hover) { .gn-which:hover { background: var(--side-hover); } }
 @media (pointer: coarse) { .gn-which { min-height: 44px; } }
 .rl-list-bar .rl-count { flex: 1 1 auto; min-width: 0; font-weight: 600; }
@@ -1957,6 +1957,7 @@ details.d-sec[open] summary { margin-bottom: 8px; }
    --top-h is their height. */
 .v-top { position: absolute; z-index: 8; top: 0; left: 0; right: 0; transition: transform .3s cubic-bezier(.2, .8, .2, 1); will-change: transform; }
 .viewer.bars-hidden .v-top { transform: translateY(calc(-100% + var(--bar-keep, 0px))); }
+.viewer.bars-hidden :is(.v-side, .v-fside) { top: max(env(safe-area-inset-top, 0px), var(--bar-keep, 0px)); }
 .viewer.kb-tight .v-top { transform: translateY(-100%); }
 .viewer.kb-tight :is(.v-side, .v-fside) { top: 0; }
 .viewer.kb-tight :is(.v-palette, .vp-show) { opacity: 0; pointer-events: none; }
@@ -2277,6 +2278,14 @@ body.is-offline .fileicon:not(.saved), body.is-offline .pdf:not(.saved) { opacit
    page, only once the page has a layer for its drawing). */
 .viewer.dark-pages.tone-darksepia #vPages .canvasWrapper > canvas, .viewer.dark-pages.tone-darksepia #vPeekPages .canvasWrapper > canvas { filter: invert(1) hue-rotate(180deg) contrast(.86) sepia(.7) brightness(.9); }
 .viewer.dark-pages.tone-darksepia #vPages .page, .viewer.dark-pages.tone-darksepia #vPeekPages .page { background: #17120c; }
+/* (A saved highlight there: its own colour put back, which the browns took
+   out: hlTint.) */
+.viewer.dark-pages.tone-darksepia #vPages .annotationLayer section.highlightAnnotation {
+  -webkit-backdrop-filter: invert(1) hue-rotate(180deg) brightness(1.02); backdrop-filter: invert(1) hue-rotate(180deg) brightness(1.02);
+}
+#vPages .page > .ll-tint { position: absolute; inset: 0; z-index: 3; mix-blend-mode: multiply; pointer-events: none; }
+#vPages .page > .ll-tint > svg { display: block; width: 100%; height: 100%; }
+.viewer:not(.tone-darksepia) #vPages .page > .ll-tint { display: none; }
 #vPeekPages { isolation: isolate; }
 .viewer.tinted :is(#vPages, #vPeekPages) .canvasWrapper::after { content: ""; position: absolute; inset: 0; background: var(--page-tint); mix-blend-mode: multiply; pointer-events: none; }
 /* The moon's choices: the tones, and how warm. */

@@ -2,7 +2,7 @@
 // (One of the app's scripts, which share one scope, loaded in order by
 // index.html: files, library, apa, csl, marks, reader, figures, save, contents, bookmarks, pdflib, editing, cite, ownstyle, notes, citecheck, newpapers, ocr, split, addpages, outline, findpdf, titlesearch, typed, keywords, chapters, related, marksindex, inbox, groupnotes, trash, reviews, citecard, citein, commentsview, abstract, pdfmatch, tour, tryit, start.)
 'use strict';
-(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2027-01-02.03';
+(self.LIBLANDE_PARTS = self.LIBLANDE_PARTS || {})['app/notes.js'] = '2027-01-02.04';
 /* ------------------------------------------------------------ notes */
 // The details pane shows Details or Notes (a switch at its top, or Alt-N;
 // the choice kept). Notes has your notes, in a box you type in, formatted
@@ -988,11 +988,12 @@ function nvCommand(ed, k) {
 function rnHTML(e, where) {
   const b = (k, title, icon) => `<button type="button" data-rn="${k}" title="${esc(title)}" aria-label="${esc(title)}">${icon}</button>`;
   const I = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-  return `<div class="rn">` + (gs ? `<div class="rn-tools">` +
+  return `<div class="rn">` +
+    (gs && where !== 'pane' && !e.review ? gnPick(gnOf(notesEntry()), e.gnote || '', 'reader') : '') +
+    (gs ? `<div class="rn-tools">` +
     NV_BAR(b, I) +
     `<span class="rn-state" aria-live="polite" data-ok>Saved</span>` +
     (handheld() && where !== 'pane' ? `<button type="button" class="rn-done" data-rn="done">Done</button>` : '') + `</div>` : '') +
-    (gs && where !== 'pane' && !e.review ? gnPick(gnOf(notesEntry()), e.gnote || '', 'reader') : '') +
     `<div class="rn-edit notes-rich" role="textbox" aria-multiline="true" aria-label="${e.gnote ? esc('Notes on the group ' + e.gnote) : 'Your notes'}" data-placeholder="${!gs ? 'No notes.' : e.gnote ? 'Write notes on the whole group\u2026' : e.review ? 'Your own notes on the draft: never in the report\u2026' : 'Write your notes\u2026'}"></div>` +
     `<div class="rn-marks" hidden></div>` +
     (gs && where !== 'pane' ? `<div class="rn-foot">` +
