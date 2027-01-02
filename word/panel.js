@@ -270,13 +270,15 @@
   const gunzip = async buf => JSON.parse(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
   async function fetchLibrary(force) {
     const lib = await findLibrary();
-    const have = store.get('libStamp', null);
-    if (!force && have === lib.modifiedTime && S.entries.length) return false;
+    // (Which one is open here: the stamp kept with the copy itself. One kept
+    // apart said "the newest" of an old copy, when a new one wasn't stored.)
+    if (!force && S.stamp === lib.modifiedTime && S.entries.length) { paintOld(false); return false; }
     const buf = isDbx() ? await dbxBytes(lib.id) : await (await drive('files/' + encodeURIComponent(lib.id) + '?alt=media')).arrayBuffer();
     const data = await gunzip(buf);
     if (S.sample) leaveSample();
     useLibrary(data);
-    store.set('libStamp', lib.modifiedTime);
+    S.stamp = lib.modifiedTime;
+    paintOld(false);
     idb.put({ gz: buf, stamp: lib.modifiedTime });
     return true;
   }
@@ -304,7 +306,8 @@
     const { data } = window.buildLibrary_(s.bib, ids, { built: 0, source: 'Sample library', papersPrefix: 'Papers', base64Decode: bytes });
     S.sample = true;
     store.set('sample', true);
-    store.set('libStamp', null);
+    S.stamp = null;
+    paintOld(false);
     useLibrary(data);
     $('sampleBar').hidden = false;
   }
@@ -326,7 +329,18 @@
   const hayOf = e => norm([
     ...(e.a || []).map(n => n[0] + ' ' + (n[1] || '')), ...(e.e || []).map(n => n[0] + ' ' + (n[1] || '')),
     e.f.title, e.f.booktitle, e.f.journal, e.f.year, e.f.keywords, e.k].filter(Boolean).join(' '));
+  // The copy kept here couldn't be checked against Drive (the sign-in there
+  // lasts an hour): which day's it is, and a button to get the newest.
+  function paintOld(on) {
+    const bar = $('oldBar');
+    bar.hidden = !(on && S.entries.length && !S.sample && navigator.onLine);
+    if (bar.hidden) return;
+    const d = new Date(S.built || NaN);
+    $('oldWhen').textContent = isNaN(d) || !S.built ? 'Saved copy of your library'
+      : 'Library from ' + (d.toDateString() === new Date().toDateString() ? 'today, ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' }));
+  }
   function useLibrary(data) {
+    S.built = data.built || 0;
     // (Works added here, kept until the library is built with them: from
     // a .bib saved since, which has them, or has them renamed or gone.)
     const have = new Set((data.entries || []).map(e => e.k));
@@ -2829,7 +2843,11 @@
       b.classList.add('busy');
       hideErr('citeErr'); hideErr('refsErr');
       try {
-        if (tokenOk() && navigator.onLine) { try { await fetchLibrary(false); } catch (e) { /* the copy here will do */ } }
+        // (Signed in again first, if that has run out: without it the old
+        // copy stayed, and nothing said so.)
+        if (navigator.onLine && !S.sample) {
+          try { if (!tokenOk()) await signIn(); if (await fetchLibrary(false)) search(); } catch (e) { paintOld(true); showErr($('pRefs').hidden ? 'citeErr' : 'refsErr', 'Your library wasn\u2019t updated: ' + e.message); }
+        }
         await readSettings();
         await refreshDocument(true);
         search();
@@ -2838,6 +2856,7 @@
       } catch (e) { showErr($('pRefs').hidden ? 'citeErr' : 'refsErr', 'Couldn\u2019t refresh: ' + wordError(e)); }
       b.classList.remove('busy');
     });
+    $('oldGet').addEventListener('click', () => $('refresh').click());
     $('mOpen').addEventListener('click', () => { $('menu').hidden = true; openLibLande(); });
     // (The Privacy Policy, in the browser: Word's own way there, as Open Linden Beta.)
     document.querySelectorAll('[data-privacy]').forEach(a => a.addEventListener('click', ev => {
@@ -2856,7 +2875,7 @@
       ['access', 'exp', 'refresh', 'root'].forEach(k => { dbx[k] = null; store.set('dbx.' + k, null); });
       if (S.sample) leaveSample();
       if (HOST !== 'gdocs') { provider = null; store.set('provider', null); }
-      token = null; store.set('token', null); store.set('email', null); store.set('libStamp', null); store.set('added', null);
+      token = null; store.set('token', null); store.set('email', null); S.stamp = null; store.set('added', null);
       // (Whoever signs in next chooses full or limited access again.)
       if (HOST !== 'gdocs') { access = null; store.set('access', null); }
       await idb.clear();
@@ -2886,7 +2905,7 @@
     // The library kept here opens at once; Drive is asked for a newer one.
     const kept = await idb.get();
     if (kept && kept.gz) {
-      try { useLibrary(await gunzip(kept.gz)); } catch (e) { /* asked for again */ }
+      try { useLibrary(await gunzip(kept.gz)); S.stamp = kept.stamp || null; } catch (e) { /* asked for again */ }
     }
     if (S.style !== 'apa') styleEngine(S.style).catch(() => {});
     S.sort = Object.assign(S.sort, store.get('sorts', {}));
@@ -2896,7 +2915,8 @@
       search();
       $('q').focus();
       refreshDocument().catch(() => {});
-      if (tokenOk() && navigator.onLine) fetchLibrary(false).then(changed => { if (changed) { search(); refreshDocument().catch(() => {}); } }).catch(() => {});
+      if (tokenOk() && navigator.onLine) fetchLibrary(false).then(changed => { if (changed) { search(); refreshDocument().catch(() => {}); } }).catch(() => paintOld(true));
+      else paintOld(true);
     } else if (tokenOk()) reload(false);
     else signinView();
   }
